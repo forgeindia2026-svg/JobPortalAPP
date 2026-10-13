@@ -352,7 +352,7 @@ export const ApplyScreen = ({ route, navigation }) => {
       paymentAmount: feeAmount,
       referredBy: activeReferral || (await getReferralCode()) || null,
       candidateDetails: {
-        userId: initialUser?.id || initialUser?.userId || 'usr_candidate',
+        userId: 'usr_guest',
         name: fullName,
         email,
         mobile: mobileNumber,

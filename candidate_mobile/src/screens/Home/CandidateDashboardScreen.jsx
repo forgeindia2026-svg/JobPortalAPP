@@ -1,90 +1,86 @@
-import React, { useState, useEffect } from 'react';
+﻿import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
+  TextInput,
   ScrollView,
   TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
   RefreshControl,
   StatusBar,
+  Alert,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { fetchCandidateApplications, fetchCandidateInterviews } from '../../services/applicationService';
-import { fetchCandidateNotifications } from '../../services/notificationService';
-import { updateProfile } from '../../services/profileService';
-import { AuthModal } from '../../components/AuthModal';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { fetchCandidateApplications } from '../../services/applicationService';
 
 export const CandidateDashboardScreen = ({ navigation }) => {
   const insets = useSafeAreaInsets();
-  const [currentUser, setCurrentUser] = useState(null);
-  const [authModalVisible, setAuthModalVisible] = useState(false);
-  const [activeTab, setActiveTab] = useState('applications'); // 'applications', 'notifications', 'profile'
-
+  const [candidateMobile, setCandidateMobile] = useState('');
+  const [candidateName, setCandidateName] = useState('');
+  const [inputMobile, setInputMobile] = useState('');
   const [applications, setApplications] = useState([]);
-  const [interviews, setInterviews] = useState([]);
-  const [notifications, setNotifications] = useState([]);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
-  // Profile Edit fields
-  const [mobile, setMobile] = useState('');
-  const [location, setLocation] = useState('');
-  const [qualification, setQualification] = useState('');
-  const [experience, setExperience] = useState('');
-  const [updatingProfile, setUpdatingProfile] = useState(false);
-  const [profileMsg, setProfileMsg] = useState('');
+  // Auto-load saved candidate mobile on mount
+  useEffect(() => {
+    loadSavedMobileAndApps();
+  }, []);
 
-  const loadUserData = async (user) => {
-    if (!user) return;
-    setLoading(true);
-    const candId = user.candidateId || user.id;
+  const loadSavedMobileAndApps = async () => {
     try {
-      const [apps, ints, notifs] = await Promise.all([
-        fetchCandidateApplications(candId),
-        fetchCandidateInterviews(candId),
-        fetchCandidateNotifications(candId),
-      ]);
+      const savedMobile = await AsyncStorage.getItem('candidate_mobile');
+      const savedName = await AsyncStorage.getItem('candidate_name');
+      if (savedName) setCandidateName(savedName);
+      if (savedMobile) {
+        setCandidateMobile(savedMobile);
+        setInputMobile(savedMobile);
+        fetchApps(savedMobile);
+      }
+    } catch (e) {
+      console.log('Error reading storage:', e);
+    }
+  };
+
+  const fetchApps = async (mob) => {
+    const cleanMob = String(mob || '').replace(/\D/g, '');
+    if (!cleanMob || cleanMob.length < 10) return;
+
+    setLoading(true);
+    try {
+      const apps = await fetchCandidateApplications(cleanMob);
       setApplications(apps);
-      setInterviews(ints);
-      setNotifications(notifs);
+      if (apps.length > 0 && apps[0].candidateName && !candidateName) {
+        setCandidateName(apps[0].candidateName);
+      }
     } catch (err) {
-      console.error('Error loading dashboard data:', err);
+      console.error('Error fetching applications:', err);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
   };
 
-  useEffect(() => {
-    if (currentUser) {
-      setMobile(currentUser.mobile || '');
-      setLocation(currentUser.location || '');
-      setQualification(currentUser.qualification || '');
-      setExperience(currentUser.experience || '');
-      loadUserData(currentUser);
+  const handleSearch = async () => {
+    const clean = inputMobile.replace(/\D/g, '');
+    if (clean.length < 10) {
+      Alert.alert('Invalid Number', 'Please enter a valid 10-digit mobile number.');
+      return;
     }
-  }, [currentUser]);
+    setCandidateMobile(clean);
+    await AsyncStorage.setItem('candidate_mobile', clean);
+    fetchApps(clean);
+  };
 
-  const handleUpdateProfile = async () => {
-    if (!currentUser) return;
-    setUpdatingProfile(true);
-    setProfileMsg('');
-    try {
-      const res = await updateProfile(currentUser.id, {
-        name: currentUser.name,
-        mobile,
-        location,
-        qualification,
-        experience,
-      });
-      setCurrentUser(res.user);
-      setProfileMsg('Profile updated successfully!');
-    } catch (err) {
-      setProfileMsg(err.message || 'Failed to update profile.');
-    } finally {
-      setUpdatingProfile(false);
-    }
+  const handleClear = async () => {
+    setCandidateMobile('');
+    setInputMobile('');
+    setCandidateName('');
+    setApplications([]);
+    await AsyncStorage.removeItem('candidate_mobile');
+    await AsyncStorage.removeItem('candidate_name');
   };
 
   const getStatusStyle = (status) => {
@@ -93,187 +89,159 @@ export const CandidateDashboardScreen = ({ navigation }) => {
     if (s.includes('interview')) return { bg: '#FEF3C7', text: '#B45309' };
     if (s.includes('shortlisted')) return { bg: '#E0F2FE', text: '#0369A1' };
     if (s.includes('rejected')) return { bg: '#FEE2E2', text: '#B91C1C' };
-    return { bg: '#F1F5F9', text: '#475569' };
+    return { bg: '#EFF6FF', text: '#1D4ED8' };
   };
 
   return (
     <View style={styles.container}>
       <StatusBar barStyle="light-content" backgroundColor="#0A1128" translucent />
-      {/* Top Header */}
+      {/* Header Bar */}
       <View
         style={[
           styles.header,
           { paddingTop: Math.max(insets.top, StatusBar.currentHeight || 0, 36) + 8 },
         ]}
       >
-        <View>
-          <Text style={styles.headerTitle}>Candidate Dashboard</Text>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.headerTitle}>My Applications</Text>
           <Text style={styles.headerSub}>
-            {currentUser ? `Welcome back, ${currentUser.name || 'Candidate'}` : 'Sign in to track applications & profile'}
+            {candidateName ? `Welcome back, ${candidateName}` : 'Track your applied job statuses'}
           </Text>
         </View>
 
-        {currentUser ? (
-          <TouchableOpacity style={styles.logoutBtn} onPress={() => setCurrentUser(null)}>
-            <Text style={styles.logoutBtnText}>Sign Out</Text>
+        {candidateMobile ? (
+          <TouchableOpacity style={styles.switchBtn} onPress={handleClear}>
+            <Text style={styles.switchBtnText}>Change Number</Text>
           </TouchableOpacity>
-        ) : (
-          <TouchableOpacity style={styles.signInBtn} onPress={() => setAuthModalVisible(true)}>
-            <Text style={styles.signInBtnText}>Sign In / Register</Text>
-          </TouchableOpacity>
-        )}
+        ) : null}
       </View>
 
-      {!currentUser ? (
-        <View style={styles.guestContainer}>
-          <Text style={styles.guestIcon}>👤</Text>
-          <Text style={styles.guestTitle}>Manage Your Career Profile</Text>
-          <Text style={styles.guestDesc}>
-            Sign in with your candidate account to view applied job status, interview schedules, notifications, and profile details.
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.content}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => {
+              setRefreshing(true);
+              if (candidateMobile) fetchApps(candidateMobile);
+              else setRefreshing(false);
+            }}
+          />
+        }
+      >
+        {/* Mobile Number Search / Input Card */}
+        <View style={styles.searchCard}>
+          <Text style={styles.searchTitle}>Track Using Mobile Number</Text>
+          <Text style={styles.searchSub}>
+            Enter the 10-digit mobile number used when applying. No login or password required.
           </Text>
-          <TouchableOpacity style={styles.loginCta} onPress={() => setAuthModalVisible(true)}>
-            <Text style={styles.loginCtaText}>Sign In to Candidate Account</Text>
-          </TouchableOpacity>
+          <View style={styles.searchRow}>
+            <TextInput
+              style={styles.mobileInput}
+              placeholder="e.g. 9876543210"
+              placeholderTextColor="#94A3B8"
+              keyboardType="phone-pad"
+              maxLength={10}
+              value={inputMobile}
+              onChangeText={setInputMobile}
+            />
+            <TouchableOpacity style={styles.trackBtn} onPress={handleSearch} disabled={loading}>
+              <Text style={styles.trackBtnText}>{loading ? 'Searching...' : 'Track'}</Text>
+            </TouchableOpacity>
+          </View>
         </View>
-      ) : (
-        <View style={{ flex: 1 }}>
-          {/* KPI Cards */}
+
+        {/* KPI Summary (shown when candidate has applications) */}
+        {candidateMobile && applications.length > 0 ? (
           <View style={styles.kpiRow}>
             <View style={styles.kpiCard}>
               <Text style={styles.kpiVal}>{applications.length}</Text>
               <Text style={styles.kpiLabel}>Total Applied</Text>
             </View>
             <View style={styles.kpiCard}>
-              <Text style={styles.kpiVal}>{interviews.length}</Text>
+              <Text style={[styles.kpiVal, { color: '#B45309' }]}>
+                {applications.filter((a) => (a.status || '').toLowerCase().includes('interview')).length}
+              </Text>
               <Text style={styles.kpiLabel}>Interviews</Text>
             </View>
             <View style={styles.kpiCard}>
-              <Text style={styles.kpiVal}>
-                {applications.filter((a) => (a.status || '').toLowerCase() === 'selected').length}
+              <Text style={[styles.kpiVal, { color: '#15803D' }]}>
+                {applications.filter((a) => (a.status || '').toLowerCase().includes('selected')).length}
               </Text>
-              <Text style={styles.kpiLabel}>Selections</Text>
+              <Text style={styles.kpiLabel}>Selected</Text>
             </View>
           </View>
+        ) : null}
 
-          {/* Sub Navigation Tabs */}
-          <View style={styles.tabRow}>
+        {/* Applications List */}
+        {loading ? (
+          <ActivityIndicator size="large" color="#0284C7" style={{ marginTop: 30 }} />
+        ) : applications.length > 0 ? (
+          <View style={{ marginTop: 8 }}>
+            <Text style={styles.sectionHeader}>Applications on Record ({applications.length})</Text>
+            {applications.map((app) => {
+              const statusStyle = getStatusStyle(app.status);
+              return (
+                <View key={app.id || app._id} style={styles.appCard}>
+                  <View style={styles.appHeader}>
+                    <View style={{ flex: 1, paddingRight: 8 }}>
+                      <Text style={styles.appTitle}>{app.jobTitle || 'Job Role'}</Text>
+                      <Text style={styles.appCompany}>{app.companyName || 'FIC Partner Company'}</Text>
+                    </View>
+                    <View style={[styles.statusBadge, { backgroundColor: statusStyle.bg }]}>
+                      <Text style={[styles.statusText, { color: statusStyle.text }]}>
+                        {app.status || 'Applied'}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.appFooter}>
+                    <Text style={styles.appNumber}>
+                      App #{app.applicationNumber || app.id?.slice(-8) || 'N/A'}
+                    </Text>
+                    <Text style={styles.appDate}>
+                      {new Date(app.appliedAt || app.createdAt || Date.now()).toLocaleDateString('en-IN', {
+                        day: 'numeric',
+                        month: 'short',
+                        year: 'numeric',
+                      })}
+                    </Text>
+                  </View>
+                </View>
+              );
+            })}
+          </View>
+        ) : candidateMobile ? (
+          <View style={styles.emptyCard}>
+            <Text style={{ fontSize: 36, marginBottom: 8 }}>📋</Text>
+            <Text style={styles.emptyTitle}>No Applications Found</Text>
+            <Text style={styles.emptySub}>
+              No applications found for mobile number +91 {candidateMobile}.
+            </Text>
             <TouchableOpacity
-              style={[styles.tabBtn, activeTab === 'applications' && styles.tabActive]}
-              onPress={() => setActiveTab('applications')}
+              style={styles.browseBtn}
+              onPress={() => navigation.navigate('JobsTab')}
             >
-              <Text style={[styles.tabText, activeTab === 'applications' && styles.tabTextActive]}>Applications</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.tabBtn, activeTab === 'notifications' && styles.tabActive]}
-              onPress={() => setActiveTab('notifications')}
-            >
-              <Text style={[styles.tabText, activeTab === 'notifications' && styles.tabTextActive]}>
-                Notifications ({notifications.length})
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.tabBtn, activeTab === 'profile' && styles.tabActive]}
-              onPress={() => setActiveTab('profile')}
-            >
-              <Text style={[styles.tabText, activeTab === 'profile' && styles.tabTextActive]}>My Profile</Text>
+              <Text style={styles.browseBtnText}>Browse Available Jobs</Text>
             </TouchableOpacity>
           </View>
-
-          {/* Content Area */}
-          <ScrollView
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.content}
-            refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => loadUserData(currentUser)} />}
-          >
-            {loading ? (
-              <ActivityIndicator size="large" color="#0284C7" style={{ marginTop: 20 }} />
-            ) : activeTab === 'applications' ? (
-              applications.length === 0 ? (
-                <View style={styles.emptyCard}>
-                  <Text style={{ fontSize: 32, marginBottom: 8 }}>💼</Text>
-                  <Text style={styles.emptyTitle}>No Applications Yet</Text>
-                  <Text style={styles.emptySub}>Browse available jobs and apply to track them here.</Text>
-                </View>
-              ) : (
-                applications.map((app) => {
-                  const statusStyle = getStatusStyle(app.status);
-                  return (
-                    <View key={app.id} style={styles.appCard}>
-                      <View style={styles.appHeader}>
-                        <View style={{ flex: 1 }}>
-                          <Text style={styles.appTitle}>{app.jobTitle || 'Job Role'}</Text>
-                          <Text style={styles.appCompany}>{app.companyName || 'Company'}</Text>
-                        </View>
-                        <View style={[styles.statusBadge, { backgroundColor: statusStyle.bg }]}>
-                          <Text style={[styles.statusText, { color: statusStyle.text }]}>{app.status || 'Applied'}</Text>
-                        </View>
-                      </View>
-                      <Text style={styles.appDate}>Applied: {new Date(app.appliedAt || Date.now()).toLocaleDateString()}</Text>
-                    </View>
-                  );
-                })
-              )
-            ) : activeTab === 'notifications' ? (
-              notifications.length === 0 ? (
-                <View style={styles.emptyCard}>
-                  <Text style={{ fontSize: 32, marginBottom: 8 }}>🔔</Text>
-                  <Text style={styles.emptyTitle}>No New Notifications</Text>
-                  <Text style={styles.emptySub}>Interview invites and status updates will show up here.</Text>
-                </View>
-              ) : (
-                notifications.map((notif) => (
-                  <View key={notif.id} style={styles.notifCard}>
-                    <Text style={styles.notifTitle}>{notif.title}</Text>
-                    <Text style={styles.notifMsg}>{notif.message}</Text>
-                    <Text style={styles.notifDate}>{new Date(notif.date).toLocaleString()}</Text>
-                  </View>
-                ))
-              )
-            ) : (
-              /* Profile Tab */
-              <View style={styles.profileCard}>
-                <Text style={styles.sectionTitle}>Edit Profile Information</Text>
-
-                {profileMsg ? (
-                  <Text style={[styles.msgText, profileMsg.includes('success') ? styles.successMsg : styles.errorMsg]}>
-                    {profileMsg}
-                  </Text>
-                ) : null}
-
-                <Text style={styles.label}>Email Address (Read-only)</Text>
-                <Text style={styles.readOnlyVal}>{currentUser.email}</Text>
-
-                <Text style={styles.label}>Mobile Number</Text>
-                <TextInput style={styles.input} value={mobile} onChangeText={setMobile} placeholder="Mobile" />
-
-                <Text style={styles.label}>Location</Text>
-                <TextInput style={styles.input} value={location} onChangeText={setLocation} placeholder="Location" />
-
-                <Text style={styles.label}>Qualification</Text>
-                <TextInput style={styles.input} value={qualification} onChangeText={setQualification} placeholder="Qualification" />
-
-                <Text style={styles.label}>Experience</Text>
-                <TextInput style={styles.input} value={experience} onChangeText={setExperience} placeholder="Experience" />
-
-                <TouchableOpacity style={styles.saveBtn} onPress={handleUpdateProfile} disabled={updatingProfile}>
-                  {updatingProfile ? (
-                    <ActivityIndicator color="#FFF" />
-                  ) : (
-                    <Text style={styles.saveBtnText}>Save Profile Updates</Text>
-                  )}
-                </TouchableOpacity>
-              </View>
-            )}
-          </ScrollView>
-        </View>
-      )}
-
-      {/* Auth Modal */}
-      <AuthModal
-        visible={authModalVisible}
-        onClose={() => setAuthModalVisible(false)}
-        onAuthSuccess={(user) => setCurrentUser(user)}
-      />
+        ) : (
+          <View style={styles.emptyCard}>
+            <Text style={{ fontSize: 36, marginBottom: 8 }}>💼</Text>
+            <Text style={styles.emptyTitle}>View Your Applications</Text>
+            <Text style={styles.emptySub}>
+              Enter your mobile number above to see all the jobs you have applied for, interview schedules, and application numbers.
+            </Text>
+            <TouchableOpacity
+              style={styles.browseBtn}
+              onPress={() => navigation.navigate('JobsTab')}
+            >
+              <Text style={styles.browseBtnText}>Browse Open Jobs</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+      </ScrollView>
     </View>
   );
 };
@@ -292,88 +260,94 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   headerTitle: {
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: '800',
     color: '#FFFFFF',
   },
   headerSub: {
     fontSize: 12,
-    color: 'rgba(255, 255, 255, 0.75)',
+    color: '#94A3B8',
     marginTop: 2,
   },
-  signInBtn: {
-    backgroundColor: '#0284C7',
+  switchBtn: {
+    backgroundColor: 'rgba(255, 255, 255, 0.15)',
     paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingVertical: 6,
     borderRadius: 8,
   },
-  signInBtnText: {
-    color: '#FFFFFF',
+  switchBtnText: {
+    color: '#E2E8F0',
+    fontSize: 11,
     fontWeight: '700',
-    fontSize: 12,
   },
-  logoutBtn: {
-    backgroundColor: '#DC2626',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 8,
+  content: {
+    padding: 16,
+    paddingBottom: 32,
   },
-  logoutBtnText: {
-    color: '#FFFFFF',
-    fontWeight: '700',
-    fontSize: 12,
-  },
-  guestContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 30,
-  },
-  guestIcon: {
-    fontSize: 48,
+  searchCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
     marginBottom: 16,
   },
-  guestTitle: {
-    fontSize: 20,
+  searchTitle: {
+    fontSize: 15,
     fontWeight: '800',
     color: '#0F172A',
-    marginBottom: 8,
-    textAlign: 'center',
+    marginBottom: 4,
   },
-  guestDesc: {
-    fontSize: 14,
+  searchSub: {
+    fontSize: 12,
     color: '#64748B',
-    textAlign: 'center',
-    lineHeight: 20,
-    marginBottom: 24,
+    marginBottom: 12,
+    lineHeight: 16,
   },
-  loginCta: {
+  searchRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  mobileInput: {
+    flex: 1,
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    fontSize: 15,
+    color: '#0F172A',
+    backgroundColor: '#F8FAFC',
+    fontWeight: '600',
+  },
+  trackBtn: {
     backgroundColor: '#0284C7',
-    paddingHorizontal: 24,
-    paddingVertical: 14,
-    borderRadius: 12,
+    paddingHorizontal: 20,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderRadius: 10,
   },
-  loginCtaText: {
+  trackBtnText: {
     color: '#FFFFFF',
     fontWeight: '800',
-    fontSize: 15,
+    fontSize: 14,
   },
   kpiRow: {
     flexDirection: 'row',
-    padding: 16,
-    gap: 12,
+    gap: 10,
+    marginBottom: 16,
   },
   kpiCard: {
     flex: 1,
     backgroundColor: '#FFFFFF',
-    padding: 14,
+    padding: 12,
     borderRadius: 12,
     alignItems: 'center',
     borderWidth: 1,
     borderColor: '#E2E8F0',
   },
   kpiVal: {
-    fontSize: 22,
+    fontSize: 20,
     fontWeight: '800',
     color: '#0F172A',
   },
@@ -383,55 +357,17 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     marginTop: 2,
   },
-  tabRow: {
-    flexDirection: 'row',
-    paddingHorizontal: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
-  },
-  tabBtn: {
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderBottomWidth: 2,
-    borderBottomColor: 'transparent',
-  },
-  tabActive: {
-    borderBottomColor: '#0284C7',
-  },
-  tabText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#64748B',
-  },
-  tabTextActive: {
-    color: '#0284C7',
+  sectionHeader: {
+    fontSize: 14,
     fontWeight: '800',
-  },
-  content: {
-    padding: 16,
-  },
-  emptyCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
-    padding: 30,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  emptyTitle: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: '#0F172A',
-  },
-  emptySub: {
-    fontSize: 13,
-    color: '#64748B',
-    marginTop: 4,
-    textAlign: 'center',
+    color: '#334155',
+    marginBottom: 10,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
   },
   appCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 12,
+    borderRadius: 14,
     padding: 16,
     marginBottom: 12,
     borderWidth: 1,
@@ -439,116 +375,79 @@ const styles = StyleSheet.create({
   },
   appHeader: {
     flexDirection: 'row',
+    justifyContent: 'space-between',
     alignItems: 'flex-start',
-    marginBottom: 8,
+    marginBottom: 12,
   },
   appTitle: {
     fontSize: 16,
     fontWeight: '800',
     color: '#0F172A',
+    lineHeight: 20,
   },
   appCompany: {
     fontSize: 13,
     color: '#64748B',
-    marginTop: 2,
+    marginTop: 4,
+    fontWeight: '600',
   },
   statusBadge: {
     paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 6,
+    paddingVertical: 5,
+    borderRadius: 8,
   },
   statusText: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '800',
+  },
+  appFooter: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+    paddingTop: 10,
+  },
+  appNumber: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#0284C7',
   },
   appDate: {
     fontSize: 11,
     color: '#94A3B8',
   },
-  notifCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    padding: 16,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  notifTitle: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: '#0F172A',
-    marginBottom: 4,
-  },
-  notifMsg: {
-    fontSize: 13,
-    color: '#334155',
-    lineHeight: 18,
-    marginBottom: 8,
-  },
-  notifDate: {
-    fontSize: 11,
-    color: '#94A3B8',
-  },
-  profileCard: {
+  emptyCard: {
     backgroundColor: '#FFFFFF',
     borderRadius: 14,
-    padding: 20,
+    padding: 28,
+    alignItems: 'center',
     borderWidth: 1,
     borderColor: '#E2E8F0',
+    marginTop: 8,
   },
-  sectionTitle: {
+  emptyTitle: {
     fontSize: 16,
     fontWeight: '800',
     color: '#0F172A',
-    marginBottom: 16,
-  },
-  label: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#475569',
-    marginTop: 10,
     marginBottom: 4,
   },
-  readOnlyVal: {
-    fontSize: 14,
-    color: '#64748B',
-    backgroundColor: '#F1F5F9',
-    padding: 10,
-    borderRadius: 8,
-  },
-  input: {
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 14,
-    color: '#0F172A',
-  },
-  saveBtn: {
-    backgroundColor: '#0284C7',
-    borderRadius: 10,
-    paddingVertical: 14,
-    alignItems: 'center',
-    marginTop: 20,
-  },
-  saveBtnText: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '800',
-  },
-  msgText: {
-    padding: 10,
-    borderRadius: 8,
+  emptySub: {
     fontSize: 13,
-    marginBottom: 10,
+    color: '#64748B',
+    textAlign: 'center',
+    lineHeight: 18,
+    marginBottom: 16,
   },
-  successMsg: {
-    backgroundColor: '#DCFCE7',
-    color: '#15803D',
+  browseBtn: {
+    backgroundColor: '#0284C7',
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    borderRadius: 10,
   },
-  errorMsg: {
-    backgroundColor: '#FEE2E2',
-    color: '#B91C1C',
+  browseBtnText: {
+    color: '#FFFFFF',
+    fontWeight: '800',
+    fontSize: 13,
   },
 });

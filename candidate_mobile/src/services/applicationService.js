@@ -1,6 +1,7 @@
-import api from './api';
+﻿import api from './api';
 import { API_CONFIG } from '../constants/config';
-import { getReferralCode, clearReferralCode } from './referralService';
+import { getReferralCode } from './referralService';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export const submitApplication = async (jobId, applicationData) => {
   try {
@@ -17,7 +18,20 @@ export const submitApplication = async (jobId, applicationData) => {
     };
     const response = await api.post(API_CONFIG.ENDPOINTS.APPLY, payload);
 
-    // Preserve referral code so all job applications submitted by this candidate are attributed to the HR
+    // Save mobile number and name to AsyncStorage so candidate doesn't need to log in
+    try {
+      const mob = applicationData?.phone || applicationData?.candidateMobile || applicationData?.candidateDetails?.mobile;
+      if (mob) {
+        await AsyncStorage.setItem('candidate_mobile', String(mob).replace(/\D/g, ''));
+      }
+      const name = applicationData?.fullName || applicationData?.candidateName || applicationData?.candidateDetails?.name;
+      if (name) {
+        await AsyncStorage.setItem('candidate_name', String(name).trim());
+      }
+    } catch (e) {
+      // Ignore async storage error
+    }
+
     return {
       success: true,
       data: response.data,
@@ -31,9 +45,16 @@ export const submitApplication = async (jobId, applicationData) => {
   }
 };
 
-export const fetchCandidateApplications = async (candidateId) => {
+export const fetchCandidateApplications = async (identifier) => {
   try {
-    const response = await api.get(`${API_CONFIG.ENDPOINTS.APPLICATIONS}?candidateId=${candidateId}`);
+    if (!identifier) return [];
+    const cleanNum = String(identifier).replace(/\D/g, '');
+    const isMobile = cleanNum.length >= 10;
+    const url = isMobile
+      ? `${API_CONFIG.ENDPOINTS.APPLICATIONS}?mobile=${cleanNum}`
+      : `${API_CONFIG.ENDPOINTS.APPLICATIONS}?candidateId=${identifier}`;
+
+    const response = await api.get(url);
     return Array.isArray(response.data) ? response.data : [];
   } catch (error) {
     console.error('Error fetching candidate applications:', error);
