@@ -80,7 +80,7 @@ export const JobDetailsScreen = ({ route, navigation }) => {
   const insets = useSafeAreaInsets();
   const scrollViewRef = useRef(null);
 
-  const { jobId, job: routeJob, itProcesses: routeProcesses, category: routeCategory } =
+  const { jobId, job: routeJob, itProcesses: routeProcesses, category: routeCategory, isFicFlow } =
     route.params || {};
 
   const [job, setJob] = useState(routeJob || null);
@@ -722,6 +722,7 @@ export const JobDetailsScreen = ({ route, navigation }) => {
                 companyName: activeCompany,
                 location: activeLocation,
                 salary: activeSalary,
+                isFicFlow: Boolean(isFicFlow || routeJob?.isFicFlow),
               },
             });
           }}

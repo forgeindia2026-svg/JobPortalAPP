@@ -30,7 +30,7 @@ const getCompanyColor = (name) => {
 
 export const JobsScreen = ({ route, navigation }) => {
   const insets = useSafeAreaInsets();
-  const { companyId, companyName, search } = route.params || {};
+  const { companyId, companyName, search, isFicFlow } = route.params || {};
 
   const [jobsList, setJobsList] = useState([]);
   const [targetCompany, setTargetCompany] = useState(null);
@@ -160,10 +160,10 @@ export const JobsScreen = ({ route, navigation }) => {
                     company: compName || 'FIC Partner',
                   }}
                   companyColor={compColor}
-                  onViewDetails={() => navigation.navigate('JobDetails', { jobId: job.id })}
+                  onViewDetails={() => navigation.navigate('JobDetails', { jobId: job.id, isFicFlow: !!isFicFlow })}
                   onApplyNow={() => {
                     console.log('JobsScreen: onApplyNow called for job:', job.title);
-                    navigation.navigate('Apply', { job: { ...job, company: compName || 'FIC Partner' } });
+                    navigation.navigate('Apply', { job: { ...job, company: compName || 'FIC Partner', isFicFlow: !!isFicFlow } });
                   }}
                 />
               );

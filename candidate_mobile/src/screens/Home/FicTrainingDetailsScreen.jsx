@@ -358,6 +358,7 @@ export const FicTrainingDetailsScreen = ({ route, navigation }) => {
                 navigation.navigate('Jobs', {
                   companyId: selectedBank.id,
                   companyName: selectedBank.name,
+                  isFicFlow: true,
                 })
               }
               activeOpacity={0.85}

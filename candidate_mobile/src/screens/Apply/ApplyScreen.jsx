@@ -53,14 +53,17 @@ export const ApplyScreen = ({ route, navigation }) => {
 
   const expOptions = ['Fresher', '0 - 1 Year', '1 - 3 Years', '3+ Years'];
 
-  // Fee calculation (matching website logic)
-  const isInternship =
-    (job?.title || '').toLowerCase().includes('free') ||
-    (job?.title || '').toLowerCase().includes('internship') ||
-    (job?.company || '').toLowerCase().includes('free') ||
-    (job?.company || '').toLowerCase().includes('internship');
+  // Fee calculation (matching website logic & user rules)
+  const isCasaProcess =
+    (job?.title || '').toLowerCase().includes('casa') ||
+    (job?.role || '').toLowerCase().includes('casa') ||
+    (job?.programName || '').toLowerCase().includes('casa') ||
+    (job?.description || '').toLowerCase().includes('casa');
 
-  const feeAmount = job?.isFicFlow && !isInternship ? 1499 : isInternship ? 0 : 49;
+  const isFicFlow = Boolean(job?.isFicFlow);
+
+  // 1. CASA Process: 149, 2. FIC Training 100% Placement flow: 1499, 3. Free Internship Roles & regular jobs: 49
+  const feeAmount = isCasaProcess ? 149 : (isFicFlow ? 1499 : 49);
 
   // Step 1: Validate, save "Payment Pending" record to database, and move to payment step
   const handleProceedToPayment = async () => {
