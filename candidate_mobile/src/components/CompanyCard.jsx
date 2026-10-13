@@ -52,7 +52,7 @@ export const CompanyCard = ({ company, onPress }) => {
         <View style={styles.titleCol}>
           <Text style={styles.bankName}>{company.name}</Text>
           <Text style={styles.positionsText}>
-            {company.openPositionsCount || 0} Open Positions
+            {company.openPositionsCount === 1 ? '1 Open Position' : `${company.openPositionsCount || 0} Open Positions`}
           </Text>
         </View>
       </View>

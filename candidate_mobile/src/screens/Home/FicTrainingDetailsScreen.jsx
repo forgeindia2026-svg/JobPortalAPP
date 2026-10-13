@@ -49,6 +49,35 @@ const getCompanyColor = (name) => {
   return '#475569';
 };
 
+const getJobsForCompany = (comp, jobsList) => {
+  const cName = (comp?.name || '').toLowerCase();
+  const matchKey = cName.includes('mahindra finance')
+    ? 'mahindra finance'
+    : cName.includes('kotak')
+    ? 'kotak'
+    : cName.includes('aditya')
+    ? 'aditya'
+    : cName.includes('idfc')
+    ? 'idfc'
+    : cName.includes('axis')
+    ? 'axis'
+    : cName.includes('bandhan')
+    ? 'bandhan'
+    : cName.includes('hdfc')
+    ? 'hdfc'
+    : cName.includes('yes')
+    ? 'yes'
+    : cName.includes('tata')
+    ? 'tata'
+    : cName.split(' ')[0];
+
+  return (jobsList || []).filter(
+    (j) =>
+      j.companyId === comp.id ||
+      (j.companyName || '').toLowerCase().includes(matchKey)
+  );
+};
+
 export const FicTrainingDetailsScreen = ({ route, navigation }) => {
   const insets = useSafeAreaInsets();
   const { initialBankName } = route?.params || {};
@@ -61,12 +90,17 @@ export const FicTrainingDetailsScreen = ({ route, navigation }) => {
     let isMounted = true;
     Promise.all([fetchCompanies(), fetchJobs()]).then(([comps, jobs]) => {
       if (isMounted) {
-        const mapped = comps.map((c) => ({
-          ...c,
-          bgColor: getCompanyColor(c.name),
-        }));
+        const jbs = jobs || [];
+        const mapped = comps.map((c) => {
+          const compJobs = getJobsForCompany(c, jbs);
+          return {
+            ...c,
+            openPositionsCount: compJobs.length,
+            bgColor: getCompanyColor(c.name),
+          };
+        });
         setPlacementBanks(mapped);
-        setAllJobs(jobs || []);
+        setAllJobs(jbs);
         if (initialBankName) {
           const found = mapped.find((b) =>
             b.name.toLowerCase().includes(initialBankName.toLowerCase())
@@ -377,7 +411,7 @@ export const FicTrainingDetailsScreen = ({ route, navigation }) => {
                 <View style={styles.bankInfoCol}>
                   <Text style={styles.bankNameText}>{company.name}</Text>
                   <Text style={styles.bankPositionsText}>
-                    📍 {company.openPositionsCount || 1} Open Positions
+                    📍 {company.openPositionsCount === 1 ? '1 Open Position' : `${company.openPositionsCount || 0} Open Positions`}
                   </Text>
                 </View>
 
