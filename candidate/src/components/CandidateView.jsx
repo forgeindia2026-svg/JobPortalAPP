@@ -18,6 +18,7 @@ const getCompanyColor = (name) => {
   if (lowerName.includes('axis')) return '#831843';
   if (lowerName.includes('icici')) return '#ea580c';
   if (lowerName.includes('yes bank')) return '#0284c7';
+  if (lowerName.includes('tata aig')) return '#1e3a8a';
   return '#475569';
 };
 
@@ -531,6 +532,7 @@ export default function CandidateView({ API_URL, currentUser }) {
       'Mahindra Finance': '/logos/mahindra_finance.svg',
       'Tech Mahindra': '/logos/tech_mahindra.svg',
       'HDFC Life': '/logos/Hdfc.jpg',
+      'TATA AIG': '/logos/tata_aig.png',
       'FIC IT Training & Placement': '/logo.png',
       'FIC IT Training': '/logo.png',
       'FIC': '/logo.png'
@@ -650,7 +652,8 @@ export default function CandidateView({ API_URL, currentUser }) {
     'Aditya Birla Capital': 4,
     'Kotak Mahindra Bank': 5,
     'Mahindra Finance': 6,
-    'Axis Bank': 7
+    'Axis Bank': 7,
+    'TATA AIG': 8
   };
 
   const rawCompanies = selectedCategory
@@ -658,9 +661,14 @@ export default function CandidateView({ API_URL, currentUser }) {
     : companies;
 
   const filteredCompanies = [...rawCompanies].sort((a, b) => {
-    const pA = companyPriorityMap[a.name] !== undefined ? companyPriorityMap[a.name] : 99;
-    const pB = companyPriorityMap[b.name] !== undefined ? companyPriorityMap[b.name] : 99;
-    return pA - pB;
+    const orderA = a.displayOrder !== undefined && a.displayOrder !== null && a.displayOrder !== ''
+      ? Number(a.displayOrder)
+      : (companyPriorityMap[a.name] !== undefined ? companyPriorityMap[a.name] : 99);
+    const orderB = b.displayOrder !== undefined && b.displayOrder !== null && b.displayOrder !== ''
+      ? Number(b.displayOrder)
+      : (companyPriorityMap[b.name] !== undefined ? companyPriorityMap[b.name] : 99);
+    if (orderA !== orderB) return orderA - orderB;
+    return (a.name || '').localeCompare(b.name || '');
   });
 
   const filteredJobs = jobs.filter(job => {
@@ -761,13 +769,22 @@ export default function CandidateView({ API_URL, currentUser }) {
 
             {/* BANK LIST CARDS */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-              {(companies && companies.length > 0 ? companies : [
+              {[...(companies && companies.length > 0 ? companies : [
                 { id: 'b1', name: 'Axis Bank', description: 'Major Indian banking institution.' },
                 { id: 'b2', name: 'IDFC First Bank', description: 'Leading Indian private sector bank offering personal and business banking.' },
                 { id: 'b3', name: 'Kotak Mahindra Bank', description: 'Top Indian banking and financial services firm.' },
                 { id: 'b4', name: 'Bandhan Bank', description: 'Premier private bank with nationwide commercial network.' },
                 { id: 'b5', name: 'Aditya Birla Capital', description: 'Leading financial services provider across insurance, wealth and loans.' }
-              ]).map(comp => {
+              ])].sort((a, b) => {
+                const orderA = a.displayOrder !== undefined && a.displayOrder !== null && a.displayOrder !== ''
+                  ? Number(a.displayOrder)
+                  : (companyPriorityMap[a.name] !== undefined ? companyPriorityMap[a.name] : 99);
+                const orderB = b.displayOrder !== undefined && b.displayOrder !== null && b.displayOrder !== ''
+                  ? Number(b.displayOrder)
+                  : (companyPriorityMap[b.name] !== undefined ? companyPriorityMap[b.name] : 99);
+                if (orderA !== orderB) return orderA - orderB;
+                return (a.name || '').localeCompare(b.name || '');
+              }).map(comp => {
                 const cn = comp.name.toLowerCase();
                 const matchKey = cn.includes('mahindra finance') ? 'mahindra finance' : cn.includes('kotak') ? 'kotak' : cn.includes('aditya') ? 'aditya' : cn.includes('idfc') ? 'idfc' : cn.split(' ')[0];
                 const bankJobsCount = jobs.filter(j => j.companyId === comp.id || (j.companyName || '').toLowerCase().includes(matchKey)).length;
@@ -813,7 +830,7 @@ export default function CandidateView({ API_URL, currentUser }) {
                           {comp.name}
                         </h4>
                         <span style={{ fontSize: '0.825rem', color: 'rgba(255,255,255,0.9)', fontWeight: 700, display: 'block', marginTop: '2px' }}>
-                          🔥 {bankJobsCount > 0 ? `${bankJobsCount} Open Positions` : '1 Open Positions'}
+                          🔥 {bankJobsCount === 1 ? '1 Open Position' : `${bankJobsCount} Open Positions`}
                         </span>
                       </div>
                     </div>
@@ -1162,9 +1179,16 @@ export default function CandidateView({ API_URL, currentUser }) {
                       View Details
                     </button>
                     {applied ? (
-                      <span className="applied-pill" onClick={(e) => e.stopPropagation()}>
-                        ✓ Applied
-                      </span>
+                      <button
+                        className="btn-primary-gradient"
+                        style={{ padding: '8px 16px', fontSize: '0.85rem' }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleApplyClick(jobObj);
+                        }}
+                      >
+                        ✓ Applied (Apply Again)
+                      </button>
                     ) : (
                       <button
                         className="btn-primary-gradient"
@@ -1265,9 +1289,13 @@ export default function CandidateView({ API_URL, currentUser }) {
                               View Details
                             </button>
                             {applied ? (
-                              <span className="applied-pill" onClick={(e) => e.stopPropagation()}>
-                                ✓ Applied
-                              </span>
+                              <button
+                                className="btn-primary-gradient"
+                                style={{ padding: '8px 16px', fontSize: '0.85rem' }}
+                                onClick={(e) => { e.stopPropagation(); handleApplyClick(job); }}
+                              >
+                                ✓ Applied (Apply Again)
+                              </button>
                             ) : (
                               <button className="btn-primary-gradient" onClick={(e) => { e.stopPropagation(); handleApplyClick(job); }}>
                                 Apply Now
@@ -1466,7 +1494,7 @@ export default function CandidateView({ API_URL, currentUser }) {
                           )}
                           <div className="comp-info">
                             <h4 className="comp-title" style={{ color: '#ffffff' }}>{comp.name}</h4>
-                            <span className="comp-count-tag" style={{ color: 'rgba(255,255,255,0.9)' }}>{compJobs.length} Open Positions</span>
+                            <span className="comp-count-tag" style={{ color: 'rgba(255,255,255,0.9)' }}>{compJobs.length === 1 ? '1 Open Position' : `${compJobs.length} Open Positions`}</span>
                           </div>
                         </div>
 
@@ -1913,9 +1941,13 @@ export default function CandidateView({ API_URL, currentUser }) {
                             View Details
                           </button>
                           {applied ? (
-                            <span className="applied-pill" style={{ background: 'rgba(34, 197, 94, 0.2)', color: '#4ade80', border: '1px solid rgba(34, 197, 94, 0.3)' }} onClick={(e) => e.stopPropagation()}>
-                              ✓ Applied
-                            </span>
+                            <button
+                              className="btn-primary-gradient"
+                              style={{ background: '#ffffff', color: compColor, border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.15)', fontSize: '0.85rem', padding: '8px 14px' }}
+                              onClick={(e) => { e.stopPropagation(); handleApplyClick(job); }}
+                            >
+                              ✓ Applied (Apply Again)
+                            </button>
                           ) : (
                             <button className="btn-primary-gradient" style={{ background: '#ffffff', color: compColor, border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.15)' }} onClick={(e) => { e.stopPropagation(); handleApplyClick(job); }}>
                               Apply Now

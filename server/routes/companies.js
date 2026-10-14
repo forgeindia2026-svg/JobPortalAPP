@@ -1,40 +1,81 @@
 const express = require('express');
 const router = express.Router();
-const { CompanyModel, readDBAsync } = require('../db');
+const { CompanyModel } = require('../db');
+
+// Fallback priority map for companies if displayOrder not explicitly stored yet
+const defaultCompanyPriorityMap = {
+  'YES Bank': 1,
+  'IDFC First Bank': 2,
+  'Bandhan Bank': 3,
+  'HDFC Life': 4,
+  'Aditya Birla Capital': 5,
+  'Kotak Mahindra Bank': 6,
+  'Mahindra Finance': 7,
+  'Axis Bank': 8,
+  'TATA AIG': 9
+};
 
 // GET /api/companies (optional query ?categoryId=xxx)
 router.get('/', async (req, res) => {
   try {
     const { categoryId } = req.query;
-    const db = await readDBAsync();
-    let companies = db.companies || [];
-    if (categoryId) {
-      companies = companies.filter(c => c.categoryId === categoryId);
-    }
+    const filter = categoryId ? { categoryId } : {};
+    const companies = await CompanyModel.find(filter).sort({ displayOrder: 1, name: 1 }).lean();
     const baseUrl = `${req.protocol}://${req.get('host')}`;
-    const formatted = companies.map(c => {
+    const formatted = (companies || []).map(c => {
       let logo = c.logo || '';
       if (logo.startsWith('http://localhost:5000')) {
         logo = logo.replace('http://localhost:5000', baseUrl);
       } else if (logo.startsWith('/')) {
         logo = `${baseUrl}${logo}`;
       }
-      return { ...c, logo };
+      const order = c.displayOrder !== undefined && c.displayOrder !== null && c.displayOrder !== ''
+        ? Number(c.displayOrder)
+        : (defaultCompanyPriorityMap[c.name] ?? 99);
+      return { ...c, logo, displayOrder: order };
     });
+
+    formatted.sort((a, b) => (a.displayOrder - b.displayOrder) || (a.name || '').localeCompare(b.name || ''));
+
     res.json(formatted);
   } catch (err) {
-    console.error('Companies fetch error:', err);
-    res.status(500).json({ error: 'Failed to fetch companies.' });
+    res.status(500).json({ error: 'Failed to fetch companies from MongoDB Atlas.' });
+  }
+});
+
+// PUT /api/companies/reorder (Batch reorder)
+router.put('/reorder', async (req, res) => {
+  try {
+    const { orders } = req.body; // array of { id, displayOrder }
+    if (!Array.isArray(orders)) {
+      return res.status(400).json({ error: 'orders array is required' });
+    }
+
+    const updates = orders.map(({ id, displayOrder }) =>
+      CompanyModel.updateOne(
+        { id },
+        { $set: { displayOrder: Number(displayOrder), updatedAt: new Date().toISOString() } }
+      )
+    );
+    await Promise.all(updates);
+
+    res.json({ message: 'Companies reordered successfully' });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to reorder companies.' });
   }
 });
 
 // POST /api/companies
 router.post('/', async (req, res) => {
   try {
-    const { categoryId, name, logo, description, website, status = 'Active' } = req.body;
+    const { categoryId, name, logo, description, website, status = 'Active', displayOrder } = req.body;
     if (!name || !categoryId) {
       return res.status(400).json({ error: 'Company name and category ID are required.' });
     }
+
+    const orderNum = displayOrder !== undefined && displayOrder !== null && displayOrder !== ''
+      ? Number(displayOrder)
+      : (defaultCompanyPriorityMap[name] ?? 99);
 
     const newCompany = {
       id: 'comp_' + Date.now(),
@@ -44,6 +85,7 @@ router.post('/', async (req, res) => {
       description: description || '',
       website: website || '',
       status,
+      displayOrder: orderNum,
       createdAt: new Date().toISOString()
     };
 
@@ -59,6 +101,9 @@ router.put('/:id', async (req, res) => {
   try {
     const { id } = req.params;
     const updateData = { ...req.body, updatedAt: new Date().toISOString() };
+    if (updateData.displayOrder !== undefined && updateData.displayOrder !== null && updateData.displayOrder !== '') {
+      updateData.displayOrder = Number(updateData.displayOrder);
+    }
     const updated = await CompanyModel.findOneAndUpdate({ id }, { $set: updateData }, { new: true }).lean();
 
     if (!updated) {

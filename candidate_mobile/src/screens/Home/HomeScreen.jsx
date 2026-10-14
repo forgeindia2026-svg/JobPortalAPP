@@ -141,9 +141,14 @@ export const HomeScreen = ({ navigation }) => {
           bgColor: getCompanyColor(c.name),
         };
       }).sort((a, b) => {
-        const pA = companyPriorityMap[a.name] !== undefined ? companyPriorityMap[a.name] : 99;
-        const pB = companyPriorityMap[b.name] !== undefined ? companyPriorityMap[b.name] : 99;
-        return pA - pB;
+        const orderA = a.displayOrder !== undefined && a.displayOrder !== null && a.displayOrder !== ''
+          ? Number(a.displayOrder)
+          : (companyPriorityMap[a.name] !== undefined ? companyPriorityMap[a.name] : 99);
+        const orderB = b.displayOrder !== undefined && b.displayOrder !== null && b.displayOrder !== ''
+          ? Number(b.displayOrder)
+          : (companyPriorityMap[b.name] !== undefined ? companyPriorityMap[b.name] : 99);
+        if (orderA !== orderB) return orderA - orderB;
+        return (a.name || '').localeCompare(b.name || '');
       });
 
       setCompanies(mappedComps);

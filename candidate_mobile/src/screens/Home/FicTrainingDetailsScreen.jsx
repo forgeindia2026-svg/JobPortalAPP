@@ -98,6 +98,15 @@ export const FicTrainingDetailsScreen = ({ route, navigation }) => {
             openPositionsCount: compJobs.length,
             bgColor: getCompanyColor(c.name),
           };
+        }).sort((a, b) => {
+          const orderA = a.displayOrder !== undefined && a.displayOrder !== null && a.displayOrder !== ''
+            ? Number(a.displayOrder)
+            : 99;
+          const orderB = b.displayOrder !== undefined && b.displayOrder !== null && b.displayOrder !== ''
+            ? Number(b.displayOrder)
+            : 99;
+          if (orderA !== orderB) return orderA - orderB;
+          return (a.name || '').localeCompare(b.name || '');
         });
         setPlacementBanks(mapped);
         setAllJobs(jbs);
