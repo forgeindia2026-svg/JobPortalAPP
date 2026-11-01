@@ -35,6 +35,15 @@ import AdminInterviewsScreen from '../screens/Admin/AdminInterviewsScreen';
 import AdminReportsScreen from '../screens/Admin/AdminReportsScreen';
 import AdminIncentivesScreen from '../screens/Admin/AdminIncentivesScreen';
 import AdminPaymentsScreen from '../screens/Admin/AdminPaymentsScreen';
+import AdminHierarchyScreen from '../screens/Admin/AdminHierarchyScreen';
+import BranchManagerDashboardScreen from '../screens/BranchManager/BranchManagerDashboardScreen';
+import HrManagerDashboardScreen from '../screens/HrManager/HrManagerDashboardScreen';
+import OffersTargetsScreen from '../screens/OffersTargets/OffersTargetsScreen';
+import HrJobOpeningsScreen from '../screens/Hr/HrJobOpeningsScreen';
+import TeamLeaderDashboardScreen from '../screens/TeamLeader/TeamLeaderDashboardScreen';
+import AdminClientDashboardScreen from '../screens/Admin/AdminClientDashboardScreen';
+import ClientDashboardScreen from '../screens/Client/ClientDashboardScreen';
+import clientService from '../services/clientService';
 
 // HR Screens
 import HrOverviewScreen from '../screens/Hr/HrOverviewScreen';
@@ -315,7 +324,12 @@ const renderBottomIcon = (key, color, size = 22) => {
     case 'overview':
     case 'home':
       return <HomeIcon color={color} size={size} />;
-    case 'applications':
+    case 'client_dashboard':
+          return {
+            title: 'Client Portal & Accounts',
+            content: <AdminClientDashboardScreen navigation={{}} />,
+          };
+        case 'applications':
     case 'applied':
       return <AppliedIcon color={color} size={size} />;
     case 'payments':
@@ -328,7 +342,22 @@ const renderBottomIcon = (key, color, size = 22) => {
     case 'interviews':
     case 'interview':
       return <CalendarIcon color={color} size={size} />;
-    case 'incentives':
+    case 'offer_targets':
+          return {
+            title: 'Offers & Targets 🔥',
+            content: <OffersTargetsScreen currentUser={currentUser} onNavigateTab={(t) => setAdminTab(t)} />,
+          };
+        case 'offers_targets':
+        return {
+          title: 'Offers & Targets 🔥',
+          content: <OffersTargetsScreen currentUser={currentUser} />,
+        };
+      case 'job_openings':
+        return {
+          title: 'Job Openings & Referral Links',
+          content: <HrJobOpeningsScreen currentUser={currentUser} />,
+        };
+      case 'incentives':
       return <GiftIcon color={color} size={size} />;
     case 'settings':
     case 'menu':
@@ -357,6 +386,7 @@ export default function AppNavigator() {
     jobs: 0,
     itPrograms: 0,
     companies: 0,
+    clients: 0,
   });
 
   // HR Navigation State
@@ -377,13 +407,14 @@ export default function AppNavigator() {
 
   const loadCounts = useCallback(async () => {
     try {
-      const [apps, ints, hrs, jobs, itProc, comps] = await Promise.all([
+      const [apps, ints, hrs, jobs, itProc, comps, clientsList] = await Promise.all([
         applicationService.getApplications().catch(() => []),
         interviewService.getInterviews().catch(() => []),
         hrService.getHrs().catch(() => []),
         jobService.getJobs().catch(() => []),
         itTrainingService.getItProcesses().catch(() => []),
         companyService.getCompanies().catch(() => []),
+        clientService.getClients().catch(() => []),
       ]);
       const appsList = Array.isArray(apps) ? apps : [];
       const pendingCount = appsList.filter(
@@ -402,6 +433,7 @@ export default function AppNavigator() {
         jobs: Array.isArray(jobs) ? jobs.length : 0,
         itPrograms: Array.isArray(itProc) ? itProc.length : 0,
         companies: Array.isArray(comps) ? comps.length : 0,
+        clients: Array.isArray(clientsList) ? clientsList.length : 0,
       });
     } catch (e) {
       console.warn('Error fetching navigation counts:', e);
@@ -413,7 +445,7 @@ export default function AppNavigator() {
   }, []);
 
   useEffect(() => {
-    if (currentUser?.role === 'admin') {
+    if (currentUser?.role === 'admin' || currentUser?.role === 'hr') {
       loadCounts();
     }
   }, [currentUser, loadCounts]);
@@ -478,7 +510,7 @@ export default function AppNavigator() {
         case 'employees':
           return {
             title: 'HR Management',
-            content: <AdminHrScreen />,
+            content: <AdminHrScreen onNavigateTab={(t) => setAdminTab(t)} />,
           };
         case 'partners':
           return {
@@ -505,6 +537,16 @@ export default function AppNavigator() {
             title: 'Hiring Companies',
             content: <AdminCompaniesScreen />,
           };
+        case 'hierarchy':
+          return {
+            title: 'Branch & Team Hierarchy',
+            content: <AdminHierarchyScreen initialTab="team_leaders" />,
+          };
+        case 'hr_managers':
+          return {
+            title: '👑 Centralized HR Managers',
+            content: <AdminHierarchyScreen initialTab="hr_managers" />,
+          };
         case 'reports':
           return {
             title: 'Analytics & Pipeline Reports',
@@ -524,6 +566,7 @@ export default function AppNavigator() {
     const navItems = [
       { key: 'dashboard', label: 'Dashboard', icon: '⊞' },
       { key: 'applications', label: `Applied (${counts.applications})`, icon: '📄' },
+      { key: 'client_dashboard', label: `Client Dashboard (${counts.clients || 1})`, icon: '🏢' },
       {
         key: 'payments',
         label: counts.pendingPayments > 0 ? `Payments (${counts.pendingPayments} Pending)` : 'Payments',
@@ -531,7 +574,10 @@ export default function AppNavigator() {
       },
       { key: 'interviews', label: `Interviews (${counts.interviews})`, icon: '📅' },
       { key: 'employees', label: `HR (${counts.hrs})`, icon: '👥' },
+      { key: 'hr_managers', label: '👑 HR Managers', icon: '👑' },
+      { key: 'hierarchy', label: 'Branch & Teams', icon: '🏢' },
       { key: 'partners', label: 'Partners', icon: '👤+' },
+      { key: 'offer_targets', label: 'Offers & Targets 🔥', icon: '🎯' },
       { key: 'incentives', label: 'Incentives & Payouts', icon: '🎁' },
       { key: 'jobs', label: `Job Openings (${counts.jobs})`, icon: '💼' },
       { key: 'it_training', label: `IT Programs (${counts.itPrograms})`, icon: '🎓' },
@@ -561,6 +607,7 @@ export default function AppNavigator() {
               badge: counts.pendingPayments,
             },
             { key: 'employees', label: 'HR' },
+      { key: 'hierarchy', label: 'Branch & Teams', icon: '🏢' },
             { key: 'menu', label: 'Menu' },
           ].map((item) => {
             const isMenu = item.key === 'menu';
@@ -723,6 +770,37 @@ export default function AppNavigator() {
     );
   }
 
+    // ------------------------------------
+  // BRANCH MANAGER PORTAL
+  // ------------------------------------
+  // ------------------------------------
+  // CORPORATE CLIENT PORTAL
+  // ------------------------------------
+  if (currentUser.role === 'client') {
+    return <ClientDashboardScreen currentUser={currentUser} onLogout={handleLogout} />;
+  }
+
+  // ------------------------------------
+  // HR MANAGER PORTAL (CENTRALIZED)
+  // ------------------------------------
+  if (currentUser.role === 'hr_manager') {
+    return <HrManagerDashboardScreen currentUser={currentUser} onLogout={handleLogout} />;
+  }
+
+  // ------------------------------------
+  // BRANCH MANAGER PORTAL
+  // ------------------------------------
+  if (currentUser.role === 'branch_manager') {
+    return <BranchManagerDashboardScreen currentUser={currentUser} onLogout={handleLogout} />;
+  }
+
+  // ------------------------------------
+  // TEAM LEADER PORTAL
+  // ------------------------------------
+  if (currentUser.role === 'team_leader') {
+    return <TeamLeaderDashboardScreen currentUser={currentUser} onLogout={handleLogout} />;
+  }
+
   // ------------------------------------
   // HR PORTAL
   // ------------------------------------
@@ -742,6 +820,18 @@ export default function AppNavigator() {
               onOpenMenu={() => setHrMenuOpen(true)}
             />
           ),
+        };
+      case 'bank_jobs':
+      case 'job_openings':
+        return {
+          title: 'Bank Jobs & Referral Links',
+          content: <HrJobOpeningsScreen currentUser={currentUser} initialTab="banking" />,
+        };
+      case 'it_jobs':
+      case 'it_programs':
+        return {
+          title: 'IT Jobs & Referral Links',
+          content: <HrJobOpeningsScreen currentUser={currentUser} initialTab="it" />,
         };
       case 'applied':
         return {
@@ -892,15 +982,18 @@ export default function AppNavigator() {
               <Text style={{ color: '#94a3b8', fontSize: 11, marginTop: 2 }}>Manage your referrals</Text>
             </View>
 
-            {/* Sidebar Navigation Items: Home, Applied, Interview, Partners, Incentive Slot, Incentives, Settings */}
+            {/* Sidebar Navigation Items: Home, Bank Jobs, IT Jobs, Applied, Interview, Partners, Incentive Slot, Incentives, Offers & Targets, Settings */}
             <ScrollView style={styles.drawerListScroll} showsVerticalScrollIndicator={false}>
               {[
-                { key: 'home', label: 'Home', icon: '📊' },
+                { key: 'home', label: 'Overview', icon: '📊' },
+                { key: 'bank_jobs', label: `Bank Jobs (${counts.jobs || 17})`, icon: '💼' },
+                { key: 'it_jobs', label: `IT Jobs (${counts.itPrograms || 35})`, icon: '🎓' },
                 { key: 'applied', label: 'Applied', icon: '👥' },
-                { key: 'interviews', label: 'Interview', icon: '📅' },
+                { key: 'interviews', label: 'Interviews', icon: '📅' },
                 { key: 'partners', label: 'Partners', icon: '🤝' },
                 { key: 'incentive_slot', label: 'Incentive Slot', icon: '💼' },
                 { key: 'incentives', label: 'Incentives', icon: '🎁' },
+                { key: 'offers_targets', label: 'Offers & Targets 🔥', icon: '🎯' },
                 { key: 'settings', label: 'Settings', icon: '⚙️' },
               ].map((item) => {
                 const isSelected =
@@ -908,6 +1001,10 @@ export default function AppNavigator() {
                     ? hrTab === 'home' || hrTab === 'overview'
                     : item.key === 'interviews'
                     ? hrTab === 'interviews' || hrTab === 'interview'
+                    : item.key === 'bank_jobs'
+                    ? hrTab === 'bank_jobs' || hrTab === 'job_openings'
+                    : item.key === 'it_jobs'
+                    ? hrTab === 'it_jobs' || hrTab === 'it_programs'
                     : hrTab === item.key;
 
                 return (
