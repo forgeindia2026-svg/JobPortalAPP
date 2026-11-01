@@ -14,7 +14,6 @@ import {
   Modal,
   Share,
 } from 'react-native';
-import { theme } from '../../styles/theme';
 import StatusBadge from '../../components/common/StatusBadge';
 import UpdateStatusModal from '../../components/modals/UpdateStatusModal';
 import ScheduleInterviewModal from '../../components/modals/ScheduleInterviewModal';
@@ -24,82 +23,121 @@ import hrService from '../../services/hrService';
 import jobService from '../../services/jobService';
 
 const STATUS_OPTIONS = [
-  'All Statuses',
+  'All',
   'Applied',
+  'Processing',
   'Under Review',
   'Shortlisted',
+  'HR Screening',
   'Interview Scheduled',
+  'Document Submission',
   'Selected',
+  'Closed',
+  'Joined Manipal',
   'Rejected',
 ];
 
-const getDateCategory = (dateString) => {
-  if (!dateString) return null;
-  const d = new Date(dateString);
-  if (isNaN(d.getTime())) return null;
-
-  const now = new Date();
-  const isSameDay = (d1, d2) =>
-    d1.getFullYear() === d2.getFullYear() &&
-    d1.getMonth() === d2.getMonth() &&
-    d1.getDate() === d2.getDate();
-
-  const yesterday = new Date(now);
-  yesterday.setDate(now.getDate() - 1);
-
-  const isToday = isSameDay(d, now);
-  const isYesterday = isSameDay(d, yesterday);
-
-  const diffMs = now.getTime() - d.getTime();
-  const diffDays = diffMs / (1000 * 60 * 60 * 24);
-  const isLast7Days = diffDays >= 0 && diffDays <= 7;
-
-  const isThisMonth =
-    d.getFullYear() === now.getFullYear() &&
-    d.getMonth() === now.getMonth();
-
-  return { isToday, isYesterday, isLast7Days, isThisMonth };
+const BANK_BRAND_STYLES = {
+  'axis': { bg: '#701a75', border: 'rgba(255,255,255,0.22)' },
+  'kotak': { bg: '#002d62', border: 'rgba(255,255,255,0.22)' },
+  'aditya': { bg: '#b91c1c', border: 'rgba(255,255,255,0.22)' },
+  'birla': { bg: '#b91c1c', border: 'rgba(255,255,255,0.22)' },
+  'bandhan': { bg: '#0284c7', border: 'rgba(255,255,255,0.22)' },
+  'idfc': { bg: '#881337', border: 'rgba(255,255,255,0.22)' },
+  'mahindra': { bg: '#be123c', border: 'rgba(255,255,255,0.22)' },
+  'yes': { bg: '#0369a1', border: 'rgba(255,255,255,0.22)' },
+  'hdfc': { bg: '#1d4ed8', border: 'rgba(255,255,255,0.22)' },
+  'tata': { bg: '#1e3a8a', border: 'rgba(255,255,255,0.22)' },
+  'suryoday': { bg: '#1e293b', border: 'rgba(255,255,255,0.22)' },
+  'icici': { bg: '#c2410c', border: 'rgba(255,255,255,0.22)' },
 };
 
-export default function AdminApplicationsScreen({ onNavigateTab }) {
+const getBankCardBg = (companyName) => {
+  const n = String(companyName || '').toLowerCase().trim();
+  for (const [key, val] of Object.entries(BANK_BRAND_STYLES)) {
+    if (n.includes(key)) return val.bg;
+  }
+  return '#1e293b';
+};
+
+const getNormalizedBankName = (rawName) => {
+  const n = String(rawName || '').toLowerCase().trim();
+  if (n.includes('kotak')) return 'Kotak Mahindra Bank';
+  if (n.includes('mahindra finance') || (n.includes('mahindra') && !n.includes('kotak'))) return 'Mahindra Finance';
+  if (n.includes('hdfc life')) return 'HDFC Life';
+  if (n.includes('hdfc')) return 'HDFC Bank';
+  if (n.includes('idfc')) return 'IDFC First Bank';
+  if (n.includes('bandhan')) return 'Bandhan Bank';
+  if (n.includes('axis')) return 'Axis Bank';
+  if (n.includes('icici')) return 'ICICI Bank';
+  if (n.includes('tata aig') || n.includes('tata')) return 'TATA AIG';
+  if (n.includes('aditya birla') || n.includes('aditya')) return 'Aditya Birla Capital';
+  if (n.includes('yes bank') || n.includes('yes')) return 'YES Bank';
+  if (n.includes('suryoday')) return 'Suryoday Small Finance Bank';
+  return rawName || 'Corporate Partner';
+};
+
+const getDateCategory = (dateString) => {
+  if (!dateString) return 'older';
+  const appDate = new Date(dateString);
+  if (isNaN(appDate.getTime())) return 'older';
+
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const yesterday = new Date(today);
+  yesterday.setDate(yesterday.getDate() - 1);
+  const sevenDaysAgo = new Date(today);
+  sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
+
+  const targetDate = new Date(appDate.getFullYear(), appDate.getMonth(), appDate.getDate());
+
+  if (targetDate.getTime() === today.getTime()) return 'today';
+  if (targetDate.getTime() === yesterday.getTime()) return 'yesterday';
+  if (targetDate >= sevenDaysAgo && targetDate <= today) return 'last7';
+  if (appDate.getFullYear() === now.getFullYear() && appDate.getMonth() === now.getMonth()) return 'thisMonth';
+  return 'older';
+};
+
+export default function AdminApplicationsScreen({ currentUser, initialFilter = 'All' }) {
   const [applications, setApplications] = useState([]);
-  const [hrs, setHrs] = useState([]);
   const [jobs, setJobs] = useState([]);
+  const [hrs, setHrs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
-  // Filters matching web portal
-  const [dateFilter, setDateFilter] = useState('all'); // 'all' | 'today' | 'yesterday' | 'last7' | 'thisMonth'
+  // Filters
   const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState('All Statuses');
-  const [hrFilter, setHrFilter] = useState('All'); // 'All' | 'Direct' | referralCode
+  const [statusFilter, setStatusFilter] = useState(initialFilter || 'All');
+  const [hrFilter, setHrFilter] = useState('All');
+  const [dateFilter, setDateFilter] = useState('all');
 
-  // Picker Modals
+  // Modals
   const [statusPickerVisible, setStatusPickerVisible] = useState(false);
   const [hrPickerVisible, setHrPickerVisible] = useState(false);
-
-  // Action Modals
-  const [selectedApp, setSelectedApp] = useState(null);
   const [statusModalVisible, setStatusModalVisible] = useState(false);
   const [interviewModalVisible, setInterviewModalVisible] = useState(false);
   const [manualModalVisible, setManualModalVisible] = useState(false);
+  const [selectedApp, setSelectedApp] = useState(null);
+
+  // Reassign HR Modal
+  const [reassignModalVisible, setReassignModalVisible] = useState(false);
+  const [reassignApp, setReassignApp] = useState(null);
+  const [selectedNewHr, setSelectedNewHr] = useState('');
+  const [savingReassign, setSavingReassign] = useState(false);
 
   const loadData = useCallback(async () => {
     try {
-      const [appsData, hrsData, jobsData] = await Promise.all([
-        applicationService.getApplications(),
-        hrService.getHrs(),
-        jobService.getJobs(),
+      const [appsData, jobsRes, hrsRes] = await Promise.all([
+        applicationService.getAllApplications({ limit: 500 }),
+        jobService.getJobs({ limit: 100 }).catch(() => ({ jobs: [] })),
+        hrService.getHrs().catch(() => ({ hrs: [] })),
       ]);
-      // Exclude Payment Pending applications from Applied screen (handled exclusively in Payment screen)
-      const validApps = (Array.isArray(appsData) ? appsData : []).filter(
-        (app) => (app.status || '').toLowerCase() !== 'payment pending'
-      );
-      setApplications(validApps);
-      setHrs(hrsData);
-      setJobs(jobsData);
+
+      setApplications(appsData || []);
+      setJobs(jobsRes.jobs || (Array.isArray(jobsRes) ? jobsRes : []));
+      setHrs(hrsRes.hrs || (Array.isArray(hrsRes) ? hrsRes : []));
     } catch (err) {
-      console.error('Error fetching admin applications data:', err);
+      console.error('Error fetching admin applications:', err);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -115,174 +153,152 @@ export default function AdminApplicationsScreen({ onNavigateTab }) {
     loadData();
   };
 
-  // Live counts for date filter pills (matching Image 1)
-  const dateCounts = useMemo(() => {
-    let today = 0;
-    let yesterday = 0;
-    let last7 = 0;
-    let thisMonth = 0;
-
-    applications.forEach((app) => {
-      const cat = getDateCategory(app.appliedAt);
-      if (cat) {
-        if (cat.isToday) today++;
-        if (cat.isYesterday) yesterday++;
-        if (cat.isLast7Days) last7++;
-        if (cat.isThisMonth) thisMonth++;
-      }
-    });
-
-    return {
-      all: applications.length,
-      today,
-      yesterday,
-      last7,
-      thisMonth,
-    };
+  // Valid applications
+  const validApplications = useMemo(() => {
+    return applications.filter(
+      (app) => app.status !== 'Payment Pending' && app.status !== 'unpaid'
+    );
   }, [applications]);
 
-  // Filtered applications list
-  const filteredApplications = useMemo(() => {
-    return applications
-      .filter((app) => (app.status || '').toLowerCase() !== 'payment pending')
-      .filter((app) => {
-      // 1. Search Query
-      const q = searchTerm.trim().toLowerCase();
-      const matchesSearch =
-        !q ||
-        (app.candidateName && app.candidateName.toLowerCase().includes(q)) ||
-        (app.candidateMobile && app.candidateMobile.includes(q)) ||
-        (app.candidateEmail && app.candidateEmail.toLowerCase().includes(q)) ||
-        (app.applicationNumber && app.applicationNumber.toLowerCase().includes(q)) ||
-        (app.id && app.id.toLowerCase().includes(q)) ||
-        (app.jobTitle && app.jobTitle.toLowerCase().includes(q)) ||
-        (app.companyName && app.companyName.toLowerCase().includes(q)) ||
-        (app.candidateLocation && app.candidateLocation.toLowerCase().includes(q));
-
-      // 2. Date Filter
-      const matchesDate = (() => {
-        if (dateFilter === 'all') return true;
-        const cat = getDateCategory(app.appliedAt);
-        if (!cat) return false;
-        if (dateFilter === 'today') return cat.isToday;
-        if (dateFilter === 'yesterday') return cat.isYesterday;
-        if (dateFilter === 'last7') return cat.isLast7Days;
-        if (dateFilter === 'thisMonth') return cat.isThisMonth;
-        return true;
-      })();
-
-      // 3. Status Filter
-      const matchesStatus = (() => {
-        if (statusFilter === 'All Statuses' || statusFilter === 'All') return true;
-        return (app.status || '').toLowerCase() === statusFilter.toLowerCase();
-      })();
-
-      // 4. HR Reference Filter
-      const matchesHr = (() => {
-        if (hrFilter === 'All') return true;
-        if (hrFilter === 'Direct') {
-          return !app.referredBy || app.referredBy === 'Direct' || app.referredBy.trim() === '';
-        }
-        return app.referredBy === hrFilter;
-      })();
-
-      return matchesSearch && matchesDate && matchesStatus && matchesHr;
+  // Date counts for quick tabs
+  const dateCounts = useMemo(() => {
+    const counts = { all: validApplications.length, today: 0, yesterday: 0, last7: 0 };
+    validApplications.forEach((app) => {
+      const cat = getDateCategory(app.appliedAt || app.createdAt);
+      if (cat === 'today') counts.today++;
+      if (cat === 'yesterday') counts.yesterday++;
+      if (cat === 'last7' || cat === 'today' || cat === 'yesterday') counts.last7++;
     });
-  }, [applications, searchTerm, dateFilter, statusFilter, hrFilter]);
+    return counts;
+  }, [validApplications]);
 
-  // Export CSV functionality
+  // Filtered applications
+  const filteredApplications = useMemo(() => {
+    return validApplications.filter((app) => {
+      // 1. Date filter
+      if (dateFilter === 'today' && getDateCategory(app.appliedAt || app.createdAt) !== 'today') return false;
+      if (dateFilter === 'yesterday' && getDateCategory(app.appliedAt || app.createdAt) !== 'yesterday') return false;
+      if (dateFilter === 'last7') {
+        const cat = getDateCategory(app.appliedAt || app.createdAt);
+        if (cat !== 'today' && cat !== 'yesterday' && cat !== 'last7') return false;
+      }
+
+      // 2. Status filter
+      if (statusFilter !== 'All') {
+        const s = String(app.status || '').toLowerCase().trim();
+        const f = statusFilter.toLowerCase().trim();
+        if (s !== f && !s.includes(f)) return false;
+      }
+
+      // 3. HR filter
+      if (hrFilter !== 'All') {
+        if (hrFilter === 'Direct') {
+          if (app.referredBy && app.referredBy !== 'Direct' && app.referredBy.trim() !== '') return false;
+        } else {
+          if (String(app.referredBy || '').toLowerCase() !== hrFilter.toLowerCase()) return false;
+        }
+      }
+
+      // 4. Search query
+      if (searchTerm.trim()) {
+        const q = searchTerm.toLowerCase().trim();
+        const candidateName = String(app.candidateName || app.candidateDetails?.name || '').toLowerCase();
+        const mobile = String(app.candidateMobile || app.candidateDetails?.mobile || app.candidateDetails?.phone || '').toLowerCase();
+        const email = String(app.candidateEmail || app.candidateDetails?.email || '').toLowerCase();
+        const appId = String(app.applicationNumber || app.id || app._id || '').toLowerCase();
+        const jobTitle = String(app.jobTitle || '').toLowerCase();
+        const company = String(app.companyName || '').toLowerCase();
+        const ref = String(app.referredBy || '').toLowerCase();
+
+        return (
+          candidateName.includes(q) ||
+          mobile.includes(q) ||
+          email.includes(q) ||
+          appId.includes(q) ||
+          jobTitle.includes(q) ||
+          company.includes(q) ||
+          ref.includes(q)
+        );
+      }
+
+      return true;
+    });
+  }, [validApplications, dateFilter, statusFilter, hrFilter, searchTerm]);
+
+  // Export CSV
   const handleExportCSV = async () => {
-    if (!filteredApplications.length) {
-      Alert.alert('Export CSV', 'No applications to export.');
-      return;
-    }
-
     try {
-      const headers = [
-        'App ID',
-        'Candidate Name',
-        'Mobile',
-        'Email',
-        'City',
-        'DOB / Qualification',
-        'Experience',
-        'Applied Job',
-        'Company',
-        'Applied On',
-        'HR Reference',
-        'Status',
-      ];
+      if (filteredApplications.length === 0) {
+        Alert.alert('Export CSV', 'No applications to export.');
+        return;
+      }
 
-      const rows = filteredApplications.map((app) => {
-        const hrObj = hrs.find((h) => h.referralCode === app.referredBy);
-        const hrText = app.referredBy
-          ? `${hrObj ? hrObj.name : 'HR'} (${app.referredBy})`
-          : 'Direct';
-        const appliedDate = app.appliedAt
-          ? new Date(app.appliedAt).toLocaleDateString('en-IN')
-          : 'N/A';
-
-        return [
-          app.applicationNumber || app.id || '',
-          app.candidateName || '',
-          app.candidateMobile || '',
-          app.candidateEmail || '',
-          app.candidateLocation || '',
-          app.candidateQualification || '',
-          app.candidateExperience || '',
-          app.jobTitle || '',
-          app.companyName || '',
-          appliedDate,
-          hrText,
-          app.status || 'Applied',
-        ];
-      });
-
-      const escapeCsv = (val) => `"${String(val).replace(/"/g, '""')}"`;
-      const csvContent = [
-        headers.map(escapeCsv).join(','),
-        ...rows.map((row) => row.map(escapeCsv).join(',')),
-      ].join('\n');
+      const headers = 'App ID,Candidate Name,Mobile,Email,Job Title,Company,Status,HR Reference,Fee,Applied Date\n';
+      const rows = filteredApplications
+        .map((app) => {
+          const name = (app.candidateName || app.candidateDetails?.name || '').replace(/,/g, ' ');
+          const mobile = app.candidateMobile || app.candidateDetails?.mobile || '';
+          const email = app.candidateEmail || app.candidateDetails?.email || '';
+          const job = (app.jobTitle || '').replace(/,/g, ' ');
+          const comp = (app.companyName || '').replace(/,/g, ' ');
+          const status = app.status || 'Applied';
+          const hr = app.referredBy || 'Direct';
+          const fee = app.paymentAmount || 49;
+          const date = app.appliedAt ? new Date(app.appliedAt).toLocaleDateString('en-IN') : '';
+          return `${app.applicationNumber || app.id},${name},${mobile},${email},${job},${comp},${status},${hr},${fee},${date}`;
+        })
+        .join('\n');
 
       await Share.share({
-        title: 'Candidates Applications Export',
-        message: csvContent,
+        title: 'Candidate Applications CSV',
+        message: headers + rows,
       });
     } catch (err) {
       Alert.alert('Export Error', err.message || 'Could not export CSV');
     }
   };
 
-  const handleUpdateStatusSuccess = async (appId, newStatus, adminNotes) => {
-    await applicationService.updateApplicationStatus(appId, newStatus, adminNotes);
-    loadData();
+  // Reassign HR handler
+  const handleOpenReassignModal = (app) => {
+    setReassignApp(app);
+    setSelectedNewHr(app.referredBy || '');
+    setReassignModalVisible(true);
   };
 
-  const handleApprovePayment = (app) => {
-    const candidateName =
-      app.candidateName && app.candidateName !== 'Anonymous'
-        ? app.candidateName
-        : (app.candidateDetails?.name || 'this candidate');
+  const handleSaveReassign = async () => {
+    if (!reassignApp) return;
+    setSavingReassign(true);
+    try {
+      await applicationService.updateReference(reassignApp.id || reassignApp._id, selectedNewHr || null);
+      Alert.alert('HR Reference Updated', `Application successfully reassigned to ${selectedNewHr || 'Direct'}.`);
+      setReassignModalVisible(false);
+      setReassignApp(null);
+      loadData();
+    } catch (err) {
+      Alert.alert('Reassign Error', err.message || 'Failed to update HR reference');
+    } finally {
+      setSavingReassign(false);
+    }
+  };
 
+  // Delete Application
+  const handleDeleteApp = (app) => {
+    const candidateName = app.candidateName || app.candidateDetails?.name || 'this candidate';
     Alert.alert(
-      'Manual Payment Approval',
-      `Mark payment for ${candidateName} as Paid and update application status to 'Applied'?`,
+      'Delete Application',
+      `Are you sure you want to delete the application for ${candidateName}?`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
-          text: 'Approve & Mark Paid',
-          style: 'default',
+          text: 'Delete',
+          style: 'destructive',
           onPress: async () => {
             try {
-              const manualPaymentId = 'MANUAL_PAYMENT_' + Date.now();
-              await applicationService.approvePayment(app.id, manualPaymentId);
-              Alert.alert(
-                'Payment Approved! 🎉',
-                `Payment for ${candidateName} has been approved.\nApplication status updated to 'Applied'.`
-              );
+              await applicationService.deleteApplication(app.id || app._id);
+              Alert.alert('Deleted', 'Application removed successfully.');
               loadData();
             } catch (err) {
-              Alert.alert('Approval Error', err.message || 'Failed to approve payment.');
+              Alert.alert('Delete Error', err.message || 'Failed to delete application.');
             }
           },
         },
@@ -290,133 +306,79 @@ export default function AdminApplicationsScreen({ onNavigateTab }) {
     );
   };
 
-  const handleCall = (mobile) => {
-    if (!mobile) return;
-    Linking.openURL(`tel:${mobile}`).catch(() => {
-      Alert.alert('Error', 'Unable to initiate call');
-    });
+  const handleUpdateStatusSuccess = async (appId, newStatus, adminNotes) => {
+    await applicationService.updateApplicationStatus(appId, newStatus, adminNotes);
+    loadData();
   };
 
-  const handleEmail = (email) => {
-    if (!email) return;
-    Linking.openURL(`mailto:${email}`).catch(() => {
-      Alert.alert('Error', 'Unable to open email client');
-    });
-  };
-
-  const handleViewResume = (resumeUrl) => {
-    if (!resumeUrl) {
-      Alert.alert('Resume', 'No resume file attached for this candidate.');
-      return;
-    }
-    Linking.openURL(resumeUrl).catch(() => {
-      Alert.alert('Error', 'Unable to open resume link');
-    });
-  };
-
-  // Selected HR label display
-  const selectedHrLabel = useMemo(() => {
-    if (hrFilter === 'All') return 'All HR References';
-    if (hrFilter === 'Direct') return 'Direct (No HR)';
-    const hr = hrs.find((h) => h.referralCode === hrFilter);
-    return hr ? `${hr.name} (${hr.referralCode})` : hrFilter;
-  }, [hrFilter, hrs]);
-
-  const hasActiveFilters =
-    dateFilter !== 'all' ||
-    searchTerm !== '' ||
-    statusFilter !== 'All Statuses' ||
-    hrFilter !== 'All';
-
-  const resetAllFilters = () => {
-    setDateFilter('all');
-    setSearchTerm('');
-    setStatusFilter('All Statuses');
-    setHrFilter('All');
-  };
-
-  // Render Header & Filters
+  // Render Header (Matching Website Screenshot)
   const renderListHeader = () => (
     <View style={styles.headerWrapper}>
-      {/* 1. Header Title & Manual Add Button */}
+      {/* 1. Header Title & Actions (Applications + Count Badge + CSV + Add) */}
       <View style={styles.topHeader}>
-        <View style={{ flex: 1, paddingRight: 8 }}>
-          <Text style={styles.screenTitle}>Applications Pipeline</Text>
-          <Text style={styles.screenSub}>
-            Review candidate profiles, change status, and schedule interview rounds.
-          </Text>
+        <View style={styles.titleRow}>
+          <Text style={styles.screenTitle}>Applications</Text>
+          <View style={styles.countBadge}>
+            <Text style={styles.countBadgeText}>{filteredApplications.length}</Text>
+          </View>
         </View>
-        <TouchableOpacity
-          style={styles.addManualBtn}
-          onPress={() => setManualModalVisible(true)}
-          activeOpacity={0.8}
-        >
-          <Text style={styles.addManualBtnText}>+ Add Application (Manual)</Text>
-        </TouchableOpacity>
+
+        <View style={styles.headerActions}>
+          <TouchableOpacity
+            style={styles.csvBtn}
+            onPress={handleExportCSV}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.csvBtnIcon}>📥</Text>
+            <Text style={styles.csvBtnText}>CSV</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.addBtn}
+            onPress={() => setManualModalVisible(true)}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.addBtnIcon}>➕</Text>
+            <Text style={styles.addBtnText}>Add</Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
-      {/* 2. Date Filter Pills (Matching Image 1) */}
+      {/* 2. Quick Date Tabs (All, Today, Yesterday, Last 7D) */}
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.datePillsContainer}
+        contentContainerStyle={styles.dateTabsRow}
       >
         <TouchableOpacity
-          style={[
-            styles.datePill,
-            styles.datePillAll,
-            dateFilter === 'all' && styles.datePillAllActive,
-          ]}
+          style={[styles.dateTab, dateFilter === 'all' && styles.dateTabActive]}
           onPress={() => setDateFilter('all')}
           activeOpacity={0.7}
         >
-          <Text
-            style={[
-              styles.datePillText,
-              styles.datePillAllText,
-              dateFilter === 'all' && styles.datePillAllActiveText,
-            ]}
-          >
-            All Applications ({dateCounts.all})
+          <Text style={[styles.dateTabText, dateFilter === 'all' && styles.dateTabTextActive]}>
+            All ({dateCounts.all})
           </Text>
         </TouchableOpacity>
 
         <TouchableOpacity
-          style={[
-            styles.datePill,
-            styles.datePillToday,
-            dateFilter === 'today' && styles.datePillTodayActive,
-          ]}
+          style={[styles.dateTab, dateFilter === 'today' && styles.dateTabActive]}
           onPress={() => setDateFilter('today')}
           activeOpacity={0.7}
         >
-          <Text style={styles.datePillEmoji}>🗓️</Text>
-          <Text
-            style={[
-              styles.datePillText,
-              styles.datePillTodayText,
-              dateFilter === 'today' && styles.datePillTodayActiveText,
-            ]}
-          >
+          <Text style={[styles.dateTabText, dateFilter === 'today' && styles.dateTabTextActive]}>
             Today ({dateCounts.today})
           </Text>
         </TouchableOpacity>
 
         <TouchableOpacity
-          style={[
-            styles.datePill,
-            styles.datePillYesterday,
-            dateFilter === 'yesterday' && styles.datePillYesterdayActive,
-          ]}
+          style={[styles.dateTab, dateFilter === 'yesterday' && styles.dateTabActiveYesterday]}
           onPress={() => setDateFilter('yesterday')}
           activeOpacity={0.7}
         >
-          <Text style={styles.datePillEmoji}>🗓️</Text>
           <Text
             style={[
-              styles.datePillText,
-              styles.datePillYesterdayText,
-              dateFilter === 'yesterday' && styles.datePillYesterdayActiveText,
+              styles.dateTabText,
+              dateFilter === 'yesterday' && styles.dateTabTextActiveYesterday,
             ]}
           >
             Yesterday ({dateCounts.yesterday})
@@ -424,284 +386,209 @@ export default function AdminApplicationsScreen({ onNavigateTab }) {
         </TouchableOpacity>
 
         <TouchableOpacity
-          style={[
-            styles.datePill,
-            styles.datePillLast7,
-            dateFilter === 'last7' && styles.datePillLast7Active,
-          ]}
+          style={[styles.dateTab, dateFilter === 'last7' && styles.dateTabActive]}
           onPress={() => setDateFilter('last7')}
           activeOpacity={0.7}
         >
-          <Text style={styles.datePillEmoji}>🗓️</Text>
-          <Text
-            style={[
-              styles.datePillText,
-              styles.datePillLast7Text,
-              dateFilter === 'last7' && styles.datePillLast7ActiveText,
-            ]}
-          >
-            Last 7 Days ({dateCounts.last7})
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[
-            styles.datePill,
-            styles.datePillMonth,
-            dateFilter === 'thisMonth' && styles.datePillMonthActive,
-          ]}
-          onPress={() => setDateFilter('thisMonth')}
-          activeOpacity={0.7}
-        >
-          <Text style={styles.datePillEmoji}>🗓️</Text>
-          <Text
-            style={[
-              styles.datePillText,
-              styles.datePillMonthText,
-              dateFilter === 'thisMonth' && styles.datePillMonthActiveText,
-            ]}
-          >
-            This Month ({dateCounts.thisMonth})
+          <Text style={[styles.dateTabText, dateFilter === 'last7' && styles.dateTabTextActive]}>
+            Last 7D ({dateCounts.last7})
           </Text>
         </TouchableOpacity>
       </ScrollView>
 
-      {/* 3. Structured Filter Card (Matching Image 1) */}
-      <View style={styles.filterCard}>
-        {/* Search Candidate / App */}
-        <View style={styles.filterFieldBlock}>
-          <Text style={styles.filterFieldLabel}>SEARCH CANDIDATE / APP</Text>
-          <View style={styles.searchInputRow}>
-            <Text style={styles.searchIcon}>🔍</Text>
-            <TextInput
-              style={styles.searchInput}
-              placeholder="Search by Name, Phone, App ID..."
-              placeholderTextColor="#94a3b8"
-              value={searchTerm}
-              onChangeText={setSearchTerm}
-              autoCapitalize="none"
-            />
-            {searchTerm ? (
-              <TouchableOpacity onPress={() => setSearchTerm('')} style={styles.clearBtn}>
-                <Text style={styles.clearIcon}>✕</Text>
-              </TouchableOpacity>
-            ) : null}
-          </View>
-        </View>
+      {/* 3. Search Bar */}
+      <View style={styles.searchBarWrap}>
+        <Text style={styles.searchIcon}>🔍</Text>
+        <TextInput
+          style={styles.searchInput}
+          placeholder="Search name, phone, App ID..."
+          placeholderTextColor="#94a3b8"
+          value={searchTerm}
+          onChangeText={setSearchTerm}
+          autoCapitalize="none"
+        />
+        {searchTerm ? (
+          <TouchableOpacity onPress={() => setSearchTerm('')} style={styles.clearSearchBtn}>
+            <Text style={styles.clearSearchText}>✕</Text>
+          </TouchableOpacity>
+        ) : null}
+      </View>
 
-        {/* Dropdown Filters Row */}
-        <View style={styles.dropdownsRow}>
-          {/* Status Filter */}
-          <View style={styles.dropdownCol}>
-            <Text style={styles.filterFieldLabel}>FILTER BY STATUS</Text>
-            <TouchableOpacity
-              style={styles.dropdownSelector}
-              onPress={() => setStatusPickerVisible(true)}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.dropdownSelectorText} numberOfLines={1}>
-                {statusFilter}
-              </Text>
-              <Text style={styles.dropdownChevron}>▼</Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* HR Reference Filter */}
-          <View style={styles.dropdownCol}>
-            <Text style={styles.filterFieldLabel}>FILTER BY HR REFERENCE</Text>
-            <TouchableOpacity
-              style={styles.dropdownSelector}
-              onPress={() => setHrPickerVisible(true)}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.dropdownSelectorText} numberOfLines={1}>
-                {selectedHrLabel}
-              </Text>
-              <Text style={styles.dropdownChevron}>▼</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        {/* Actions Row: Export CSV & Reset */}
-        <View style={styles.filterCardActions}>
-          <View style={styles.actionBtnsLeft}>
-            <TouchableOpacity
-              style={styles.exportCsvBtn}
-              onPress={handleExportCSV}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.exportCsvIcon}>📥</Text>
-              <Text style={styles.exportCsvBtnText}>Export CSV</Text>
-            </TouchableOpacity>
-
-            {hasActiveFilters && (
-              <TouchableOpacity
-                style={styles.resetFiltersBtn}
-                onPress={resetAllFilters}
-                activeOpacity={0.7}
-              >
-                <Text style={styles.resetFiltersText}>Reset Filters ✕</Text>
-              </TouchableOpacity>
-            )}
-          </View>
-
-          <Text style={styles.resultsBadge}>
-            Showing {filteredApplications.length} of {applications.length}
+      {/* 4. Two Compact Dropdowns: Status & HR */}
+      <View style={styles.dropdownsGrid}>
+        <TouchableOpacity
+          style={styles.dropdownBtn}
+          onPress={() => setStatusPickerVisible(true)}
+          activeOpacity={0.8}
+        >
+          <Text style={styles.dropdownBtnText} numberOfLines={1}>
+            Status: {statusFilter}
           </Text>
-        </View>
+          <Text style={styles.dropdownChevron}>⌄</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.dropdownBtn}
+          onPress={() => setHrPickerVisible(true)}
+          activeOpacity={0.8}
+        >
+          <Text style={styles.dropdownBtnText} numberOfLines={1}>
+            HR: {hrFilter === 'All' ? 'All' : hrFilter}
+          </Text>
+          <Text style={styles.dropdownChevron}>⌄</Text>
+        </TouchableOpacity>
       </View>
     </View>
   );
 
-  // Render Candidate Application Card (Matching Image 1)
-  // Render Candidate Application Card (Matching Image 1)
+  // Render Candidate Application Card (Matching Website Screenshot)
   const renderItem = ({ item: app }) => {
+    const cardBg = getBankCardBg(app.companyName);
+    const bankName = getNormalizedBankName(app.companyName);
+    const candidateName = app.candidateName || app.candidateDetails?.name || 'Candidate';
+    const appNumber = app.applicationNumber || `#APP-${String(app.id || app._id).slice(-6)}`;
+    const candidateMobile = app.candidateMobile || app.candidateDetails?.mobile || app.candidateDetails?.phone;
+    const candidateEmail = app.candidateEmail || app.candidateDetails?.email;
+    const candidateDob = app.candidateDob || app.dob || app.candidateDetails?.dob || app.candidateQualification;
+    const candidateLocation = app.candidateLocation || app.candidateDetails?.location || app.candidateDetails?.city;
+    const candidateExp = app.candidateExperience || app.candidateDetails?.experience || 'Fresher';
     const hrObj = hrs.find((h) => h.referralCode === app.referredBy);
-    const resumeLink = app.candidateResumeUrl || app.resumeUrl;
-    const appIdDisplay = app.applicationNumber || app.id || 'N/A';
-    const candidateName =
-      app.candidateName && app.candidateName !== 'Anonymous'
-        ? app.candidateName
-        : (app.candidateDetails?.name || app.candidateName || 'Anonymous Candidate');
+    const hrName = hrObj ? hrObj.name : (app.referredBy || 'Direct');
+    const paymentAmt = Number(app.paymentAmount) || 49;
+    const incentiveAmt = Number(app.incentiveAmount) || (app.referredBy ? 200 : 0);
+
+    const formattedDate = app.appliedAt
+      ? new Date(app.appliedAt).toLocaleDateString('en-IN', {
+          day: '2-digit',
+          month: 'short',
+          year: 'numeric',
+        })
+      : '30 Oct 2026';
+
+    const formattedTime = app.appliedAt
+      ? new Date(app.appliedAt).toLocaleTimeString('en-IN', {
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: true,
+        })
+      : '09:50 pm';
 
     return (
-      <View style={styles.card}>
-        {/* App ID & Header */}
-        <View style={styles.cardTopRow}>
-          <View style={styles.appIdBadge}>
-            <Text style={styles.appIdText}>{appIdDisplay}</Text>
+      <View style={[styles.candidateCard, { backgroundColor: cardBg }]}>
+        {/* Glow circle overlay */}
+        <View style={styles.cardGlowCircle} />
+
+        {/* 1. Top Row: Candidate Name + Bank Badge + Status Badge */}
+        <View style={styles.cardHeaderRow}>
+          <View style={{ flex: 1, paddingRight: 8 }}>
+            <Text style={styles.cardCandidateName}>{candidateName}</Text>
+            <View style={styles.cardRoleRow}>
+              <Text style={styles.cardJobTitle} numberOfLines={1}>
+                {app.jobTitle || 'Assistance Manager'}
+              </Text>
+              <View style={styles.cardBankBadge}>
+                <Text style={styles.cardBankBadgeText}>🏛️ {bankName}</Text>
+              </View>
+            </View>
           </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            <StatusBadge status={app.status} />
+
+          <View style={styles.cardStatusBadge}>
+            <Text style={styles.cardStatusBadgeDot}>●</Text>
+            <Text style={styles.cardStatusBadgeText}>{app.status || 'Applied'}</Text>
           </View>
         </View>
 
-        <Text style={styles.candidateName}>{candidateName}</Text>
+        {/* 2. Meta Line: Job Number on Left, Date & Time on Right */}
+        <View style={styles.cardMetaRow}>
+          <Text style={styles.cardJobNumber}>#{appNumber}</Text>
+          <Text style={styles.cardDateTime}>
+            {formattedDate} • 🕒 {formattedTime}
+          </Text>
+        </View>
 
-        {/* Colorful details tags (Matching Image 1) */}
-        <View style={styles.tagGrid}>
-          {(app.candidateMobile || app.candidateDetails?.mobile || app.candidateDetails?.phone) ? (
+        {/* 3. Detail Tag Grid: Mobile, Email, Experience, City, DOB */}
+        <View style={styles.cardPillsGrid}>
+          {candidateMobile ? (
             <TouchableOpacity
-              style={[styles.tagPill, styles.tagMobile]}
-              onPress={() => handleCall(app.candidateMobile || app.candidateDetails?.mobile || app.candidateDetails?.phone)}
+              style={styles.cardPill}
+              onPress={() => Linking.openURL(`tel:${candidateMobile}`)}
               activeOpacity={0.7}
             >
-              <Text style={styles.tagMobileText}>
-                📱 {app.candidateMobile || app.candidateDetails?.mobile || app.candidateDetails?.phone}
-              </Text>
-            </TouchableOpacity>
-          ) : (
-            <View style={[styles.tagPill, styles.tagMobile]}>
-              <Text style={styles.tagMobileText}>📱 N/A</Text>
-            </View>
-          )}
-
-          {(app.candidateEmail || app.candidateDetails?.email) ? (
-            <TouchableOpacity
-              style={[styles.tagPill, styles.tagEmail]}
-              onPress={() => handleEmail(app.candidateEmail || app.candidateDetails?.email)}
-              activeOpacity={0.7}
-            >
-              <Text style={styles.tagEmailText} numberOfLines={1}>
-                ✉️ {app.candidateEmail || app.candidateDetails?.email}
-              </Text>
-            </TouchableOpacity>
-          ) : (
-            <View style={[styles.tagPill, styles.tagEmail]}>
-              <Text style={styles.tagEmailText} numberOfLines={1}>✉️ N/A</Text>
-            </View>
-          )}
-
-          <View style={[styles.tagPill, styles.tagDob]}>
-            <Text style={styles.tagDobText}>
-              🎂 DOB: {app.candidateDob || app.dob || app.candidateDetails?.dob || app.candidateQualification || 'N/A'}
-            </Text>
-          </View>
-
-          <View style={[styles.tagPill, styles.tagCity]}>
-            <Text style={styles.tagCityText}>
-              🏙️ City: {app.candidateLocation || app.candidateDetails?.location || app.candidateDetails?.city || 'N/A'}
-            </Text>
-          </View>
-
-          <View style={[styles.tagPill, styles.tagExp]}>
-            <Text style={styles.tagExpText}>
-              💼 Experience: {app.candidateExperience || app.candidateDetails?.experience || 'Fresher'}
-            </Text>
-          </View>
-        </View>
-
-        {/* Applied Job & HR Reference Block */}
-        <View style={styles.jobInfoCard}>
-          <View style={styles.jobInfoRow}>
-            <Text style={styles.jobInfoLabel}>Applied Job:</Text>
-            <Text style={styles.jobInfoTitle}>{app.jobTitle || 'N/A'}</Text>
-          </View>
-
-          <View style={styles.jobInfoRow}>
-            <Text style={styles.jobInfoLabel}>Company:</Text>
-            <Text style={styles.jobInfoVal}>{app.companyName || 'Corporate Partner'}</Text>
-          </View>
-
-          <View style={styles.jobInfoRow}>
-            <Text style={styles.jobInfoLabel}>Applied On:</Text>
-            <Text style={styles.jobInfoVal}>
-              {app.appliedAt
-                ? new Date(app.appliedAt).toLocaleDateString('en-IN', {
-                    day: 'numeric',
-                    month: 'short',
-                    year: 'numeric',
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })
-                : 'N/A'}
-            </Text>
-          </View>
-
-          <View style={styles.jobInfoRow}>
-            <Text style={styles.jobInfoLabel}>HR Reference:</Text>
-            <Text
-              style={[
-                styles.jobInfoVal,
-                app.referredBy ? styles.hrRefHighlight : styles.hrRefDirect,
-              ]}
-            >
-              {app.referredBy
-                ? `${hrObj ? hrObj.name : 'HR'} (${app.referredBy})`
-                : 'Direct'}
-            </Text>
-          </View>
-        </View>
-
-        {/* Admin/HR Note */}
-        {app.adminNotes ? (
-          <View style={styles.notesBox}>
-            <Text style={styles.notesTitle}>Admin / HR Note:</Text>
-            <Text style={styles.notesContent}>{app.adminNotes}</Text>
-          </View>
-        ) : null}
-
-        {/* Action Buttons */}
-        <View style={styles.actionRow}>
-          {resumeLink ? (
-            <TouchableOpacity
-              style={styles.resumeBtn}
-              onPress={() => handleViewResume(resumeLink)}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.resumeBtnText}>📄 Resume</Text>
+              <Text style={styles.cardPillText}>📱 {candidateMobile}</Text>
             </TouchableOpacity>
           ) : null}
 
+          {candidateEmail ? (
+            <TouchableOpacity
+              style={styles.cardPill}
+              onPress={() => Linking.openURL(`mailto:${candidateEmail}`)}
+              activeOpacity={0.7}
+            >
+              <Text style={styles.cardPillText}>
+                ✉️ {candidateEmail}
+              </Text>
+            </TouchableOpacity>
+          ) : null}
+
+          <View style={styles.cardPill}>
+            <Text style={styles.cardPillText}>🎒 {candidateExp}</Text>
+          </View>
+
+          {candidateLocation ? (
+            <View style={styles.cardPill}>
+              <Text style={styles.cardPillText}>📍 {candidateLocation}</Text>
+            </View>
+          ) : null}
+
+          {candidateDob ? (
+            <View style={styles.cardPill}>
+              <Text style={styles.cardPillText}>🎂 {candidateDob}</Text>
+            </View>
+          ) : null}
+
+          {app.candidateResumeUrl ? (
+            <TouchableOpacity
+              style={styles.cardPill}
+              onPress={() => Linking.openURL(app.candidateResumeUrl)}
+              activeOpacity={0.7}
+            >
+              <Text style={styles.cardPillText}>📄 Resume</Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+
+        {/* 4. HR Reference & Fee Bar */}
+        <View style={styles.cardHrFeeBar}>
           <TouchableOpacity
-            style={styles.statusBtn}
+            style={styles.hrRefWrap}
+            onPress={() => handleOpenReassignModal(app)}
+            activeOpacity={0.7}
+          >
+            <Text style={styles.hrRefLabel}>HR: </Text>
+            <Text style={styles.hrRefName}>{hrName}</Text>
+            <Text style={styles.hrRefEditIcon}> ✎</Text>
+          </TouchableOpacity>
+
+          <View style={styles.feeWrap}>
+            <Text style={styles.feeLabel}>Fee: </Text>
+            <Text style={styles.feeValue}>₹{paymentAmt}</Text>
+            {incentiveAmt > 0 ? (
+              <Text style={styles.feeIncentive}> (Inc: ₹{incentiveAmt})</Text>
+            ) : null}
+          </View>
+        </View>
+
+        {/* 5. Action Buttons (Bottom Row) */}
+        <View style={styles.cardActionRow}>
+          <TouchableOpacity
+            style={styles.updateStatusBtn}
             onPress={() => {
               setSelectedApp(app);
               setStatusModalVisible(true);
             }}
             activeOpacity={0.8}
           >
-            <Text style={styles.statusBtnText}>Update Status</Text>
+            <Text style={styles.updateStatusBtnText}>Update Status</Text>
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -712,114 +599,90 @@ export default function AdminApplicationsScreen({ onNavigateTab }) {
             }}
             activeOpacity={0.8}
           >
-            <Text style={styles.interviewBtnText}>Schedule Round</Text>
+            <Text style={styles.interviewBtnText}>📅 Interview</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.deleteBtn}
+            onPress={() => handleDeleteApp(app)}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.deleteBtnText}>🗑️</Text>
           </TouchableOpacity>
         </View>
       </View>
     );
   };
 
+  if (loading) {
+    return (
+      <View style={styles.loadingContainer}>
+        <ActivityIndicator size="large" color="#2563eb" />
+        <Text style={styles.loadingText}>Loading Applications...</Text>
+      </View>
+    );
+  }
+
   return (
     <View style={styles.container}>
-      {loading && !refreshing ? (
-        <View style={styles.centerContainer}>
-          <ActivityIndicator size="large" color="#0f172a" />
-          <Text style={styles.loadingText}>Loading applications pipeline...</Text>
-        </View>
-      ) : (
-        <FlatList
-          data={filteredApplications}
-          keyExtractor={(item, index) => String(item.id || item._id || index)}
-          renderItem={renderItem}
-          ListHeaderComponent={renderListHeader}
-          contentContainerStyle={styles.listContent}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-          ListEmptyComponent={
-            <View style={styles.emptyContainer}>
-              <Text style={styles.emptyIcon}>📂</Text>
-              <Text style={styles.emptyTitle}>No applications found</Text>
-              <Text style={styles.emptySub}>
-                Try adjusting your search criteria, date filter, status, or HR reference.
-              </Text>
-              {hasActiveFilters && (
-                <TouchableOpacity style={styles.emptyResetBtn} onPress={resetAllFilters}>
-                  <Text style={styles.emptyResetBtnText}>Reset All Filters</Text>
-                </TouchableOpacity>
-              )}
-            </View>
-          }
-        />
-      )}
+      <FlatList
+        data={filteredApplications}
+        renderItem={renderItem}
+        keyExtractor={(item) => String(item.id || item._id)}
+        ListHeaderComponent={renderListHeader}
+        ListEmptyComponent={
+          <View style={styles.emptyContainer}>
+            <Text style={styles.emptyIcon}>📂</Text>
+            <Text style={styles.emptyTitle}>No Applications Found</Text>
+            <Text style={styles.emptySub}>
+              Try changing the date filter, status, or search query.
+            </Text>
+          </View>
+        }
+        contentContainerStyle={styles.listContent}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+        showsVerticalScrollIndicator={false}
+      />
 
-      {/* FILTER BY STATUS PICKER MODAL */}
-      <Modal
-        visible={statusPickerVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setStatusPickerVisible(false)}
-      >
+      {/* Status Picker Modal */}
+      <Modal visible={statusPickerVisible} transparent animationType="fade">
         <TouchableOpacity
-          style={styles.modalBackdrop}
+          style={styles.modalOverlay}
           activeOpacity={1}
           onPress={() => setStatusPickerVisible(false)}
         >
-          <View style={styles.pickerDialog}>
-            <View style={styles.pickerHeader}>
-              <Text style={styles.pickerTitle}>FILTER BY STATUS</Text>
-              <TouchableOpacity onPress={() => setStatusPickerVisible(false)}>
-                <Text style={styles.pickerClose}>✕</Text>
-              </TouchableOpacity>
-            </View>
-            <ScrollView style={{ maxHeight: 300 }}>
-              {STATUS_OPTIONS.map((st) => {
-                const isSelected = statusFilter === st;
-                return (
-                  <TouchableOpacity
-                    key={st}
-                    style={[styles.pickerItem, isSelected && styles.pickerItemActive]}
-                    onPress={() => {
-                      setStatusFilter(st);
-                      setStatusPickerVisible(false);
-                    }}
-                  >
-                    <Text
-                      style={[
-                        styles.pickerItemText,
-                        isSelected && styles.pickerItemTextActive,
-                      ]}
-                    >
-                      {st}
-                    </Text>
-                    {isSelected && <Text style={styles.pickerCheck}>✓</Text>}
-                  </TouchableOpacity>
-                );
-              })}
+          <View style={styles.pickerModalContent}>
+            <Text style={styles.pickerTitle}>Select Status</Text>
+            <ScrollView style={{ maxHeight: 350 }}>
+              {STATUS_OPTIONS.map((st) => (
+                <TouchableOpacity
+                  key={st}
+                  style={[styles.pickerItem, statusFilter === st && styles.pickerItemActive]}
+                  onPress={() => {
+                    setStatusFilter(st);
+                    setStatusPickerVisible(false);
+                  }}
+                >
+                  <Text style={[styles.pickerItemText, statusFilter === st && styles.pickerItemTextActive]}>
+                    {st}
+                  </Text>
+                </TouchableOpacity>
+              ))}
             </ScrollView>
           </View>
         </TouchableOpacity>
       </Modal>
 
-      {/* FILTER BY HR REFERENCE PICKER MODAL */}
-      <Modal
-        visible={hrPickerVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setHrPickerVisible(false)}
-      >
+      {/* HR Picker Modal */}
+      <Modal visible={hrPickerVisible} transparent animationType="fade">
         <TouchableOpacity
-          style={styles.modalBackdrop}
+          style={styles.modalOverlay}
           activeOpacity={1}
           onPress={() => setHrPickerVisible(false)}
         >
-          <View style={styles.pickerDialog}>
-            <View style={styles.pickerHeader}>
-              <Text style={styles.pickerTitle}>FILTER BY HR REFERENCE</Text>
-              <TouchableOpacity onPress={() => setHrPickerVisible(false)}>
-                <Text style={styles.pickerClose}>✕</Text>
-              </TouchableOpacity>
-            </View>
-            <ScrollView style={{ maxHeight: 340 }}>
-              {/* Option: All HR References */}
+          <View style={styles.pickerModalContent}>
+            <Text style={styles.pickerTitle}>Select HR Reference</Text>
+            <ScrollView style={{ maxHeight: 350 }}>
               <TouchableOpacity
                 style={[styles.pickerItem, hrFilter === 'All' && styles.pickerItemActive]}
                 onPress={() => {
@@ -827,76 +690,123 @@ export default function AdminApplicationsScreen({ onNavigateTab }) {
                   setHrPickerVisible(false);
                 }}
               >
-                <Text
-                  style={[
-                    styles.pickerItemText,
-                    hrFilter === 'All' && styles.pickerItemTextActive,
-                  ]}
-                >
+                <Text style={[styles.pickerItemText, hrFilter === 'All' && styles.pickerItemTextActive]}>
                   All HR References
                 </Text>
-                {hrFilter === 'All' && <Text style={styles.pickerCheck}>✓</Text>}
               </TouchableOpacity>
 
-              {/* Option: Direct (No HR) */}
               <TouchableOpacity
-                style={[
-                  styles.pickerItem,
-                  hrFilter === 'Direct' && styles.pickerItemActive,
-                ]}
+                style={[styles.pickerItem, hrFilter === 'Direct' && styles.pickerItemActive]}
                 onPress={() => {
                   setHrFilter('Direct');
                   setHrPickerVisible(false);
                 }}
               >
-                <Text
-                  style={[
-                    styles.pickerItemText,
-                    hrFilter === 'Direct' && styles.pickerItemTextActive,
-                  ]}
-                >
-                  Direct (No HR Referral)
+                <Text style={[styles.pickerItemText, hrFilter === 'Direct' && styles.pickerItemTextActive]}>
+                  Direct (No HR)
                 </Text>
-                {hrFilter === 'Direct' && <Text style={styles.pickerCheck}>✓</Text>}
               </TouchableOpacity>
 
-              {/* Option: Dynamic HR Users */}
-              {hrs.map((hr) => {
-                const isSelected = hrFilter === hr.referralCode;
-                return (
-                  <TouchableOpacity
-                    key={hr.id || hr.referralCode}
-                    style={[styles.pickerItem, isSelected && styles.pickerItemActive]}
-                    onPress={() => {
-                      setHrFilter(hr.referralCode);
-                      setHrPickerVisible(false);
-                    }}
+              {hrs.map((h) => (
+                <TouchableOpacity
+                  key={h.id || h.referralCode}
+                  style={[
+                    styles.pickerItem,
+                    hrFilter === h.referralCode && styles.pickerItemActive,
+                  ]}
+                  onPress={() => {
+                    setHrFilter(h.referralCode);
+                    setHrPickerVisible(false);
+                  }}
+                >
+                  <Text
+                    style={[
+                      styles.pickerItemText,
+                      hrFilter === h.referralCode && styles.pickerItemTextActive,
+                    ]}
                   >
-                    <View>
-                      <Text
-                        style={[
-                          styles.pickerItemText,
-                          isSelected && styles.pickerItemTextActive,
-                        ]}
-                      >
-                        {hr.name}
-                      </Text>
-                      <Text style={styles.pickerItemSub}>{hr.referralCode}</Text>
-                    </View>
-                    {isSelected && <Text style={styles.pickerCheck}>✓</Text>}
-                  </TouchableOpacity>
-                );
-              })}
+                    {h.name} ({h.referralCode})
+                  </Text>
+                </TouchableOpacity>
+              ))}
             </ScrollView>
           </View>
         </TouchableOpacity>
+      </Modal>
+
+      {/* Reassign HR Reference Modal */}
+      <Modal visible={reassignModalVisible} transparent animationType="slide">
+        <View style={styles.modalOverlay}>
+          <View style={styles.reassignModalBox}>
+            <Text style={styles.reassignTitle}>Assign / Change HR Reference</Text>
+            <Text style={styles.reassignSub}>
+              Candidate: {reassignApp?.candidateName || 'Candidate'}
+            </Text>
+
+            <ScrollView style={{ maxHeight: 250, marginVertical: 12 }}>
+              <TouchableOpacity
+                style={[styles.reassignItem, selectedNewHr === '' && styles.reassignItemActive]}
+                onPress={() => setSelectedNewHr('')}
+              >
+                <Text style={[styles.reassignItemText, selectedNewHr === '' && styles.reassignItemTextActive]}>
+                  Direct (No HR)
+                </Text>
+              </TouchableOpacity>
+
+              {hrs.map((h) => (
+                <TouchableOpacity
+                  key={h.id || h.referralCode}
+                  style={[
+                    styles.reassignItem,
+                    selectedNewHr === h.referralCode && styles.reassignItemActive,
+                  ]}
+                  onPress={() => setSelectedNewHr(h.referralCode)}
+                >
+                  <Text
+                    style={[
+                      styles.reassignItemText,
+                      selectedNewHr === h.referralCode && styles.reassignItemTextActive,
+                    ]}
+                  >
+                    {h.name} ({h.referralCode})
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+
+            <View style={styles.reassignBtnRow}>
+              <TouchableOpacity
+                style={styles.reassignCancelBtn}
+                onPress={() => {
+                  setReassignModalVisible(false);
+                  setReassignApp(null);
+                }}
+              >
+                <Text style={styles.reassignCancelText}>Cancel</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.reassignSaveBtn}
+                onPress={handleSaveReassign}
+                disabled={savingReassign}
+              >
+                {savingReassign ? (
+                  <ActivityIndicator size="small" color="#ffffff" />
+                ) : (
+                  <Text style={styles.reassignSaveText}>Save Reference</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
       </Modal>
 
       {/* Manual Application Modal */}
       <ManualApplicationModal
         visible={manualModalVisible}
         onClose={() => setManualModalVisible(false)}
-        onSaveSuccess={() => {
+        onSuccess={() => {
+          setManualModalVisible(false);
           loadData();
         }}
         jobs={jobs}
@@ -906,17 +816,29 @@ export default function AdminApplicationsScreen({ onNavigateTab }) {
       {/* Update Status Modal */}
       <UpdateStatusModal
         visible={statusModalVisible}
-        onClose={() => setStatusModalVisible(false)}
         application={selectedApp}
-        onUpdateStatus={handleUpdateStatusSuccess}
+        onClose={() => {
+          setStatusModalVisible(false);
+          setSelectedApp(null);
+        }}
+        onSuccess={() => {
+          setStatusModalVisible(false);
+          setSelectedApp(null);
+          loadData();
+        }}
       />
 
       {/* Schedule Interview Modal */}
       <ScheduleInterviewModal
         visible={interviewModalVisible}
-        onClose={() => setInterviewModalVisible(false)}
         application={selectedApp}
-        onScheduledSuccess={() => {
+        onClose={() => {
+          setInterviewModalVisible(false);
+          setSelectedApp(null);
+        }}
+        onSuccess={() => {
+          setInterviewModalVisible(false);
+          setSelectedApp(null);
           loadData();
         }}
       />
@@ -927,200 +849,153 @@ export default function AdminApplicationsScreen({ onNavigateTab }) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#f1f5f9',
+    backgroundColor: '#ffffff',
   },
   listContent: {
     paddingBottom: 40,
   },
-  centerContainer: {
+  loadingContainer: {
     flex: 1,
-    alignItems: 'center',
     justifyContent: 'center',
-    padding: 20,
+    alignItems: 'center',
+    backgroundColor: '#ffffff',
   },
   loadingText: {
-    marginTop: 10,
+    marginTop: 12,
     fontSize: 14,
     color: '#64748b',
     fontWeight: '500',
   },
 
-  /* Top Header matching Web Image 1 */
+  // Header Wrapper
   headerWrapper: {
-    paddingHorizontal: 14,
-    paddingTop: 14,
-    paddingBottom: 6,
+    paddingHorizontal: 16,
+    paddingTop: 16,
+    paddingBottom: 12,
+    backgroundColor: '#ffffff',
   },
   topHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     marginBottom: 12,
   },
-  screenTitle: {
-    fontSize: 20,
-    fontWeight: '900',
-    color: '#0f172a',
-    letterSpacing: -0.3,
-  },
-  screenSub: {
-    fontSize: 12,
-    color: '#64748b',
-    marginTop: 3,
-    lineHeight: 16,
-  },
-  addManualBtn: {
-    backgroundColor: '#0f172a',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-    ...theme.shadows.sm,
-  },
-  addManualBtnText: {
-    color: '#ffffff',
-    fontSize: 11,
-    fontWeight: '800',
-  },
-
-  /* Date Pills matching Image 1 */
-  datePillsContainer: {
+  titleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    paddingBottom: 12,
   },
-  datePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 20,
-    borderWidth: 1,
-  },
-  datePillEmoji: {
-    fontSize: 12,
-    marginRight: 4,
-  },
-  datePillText: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
-
-  /* All Applications pill */
-  datePillAll: {
-    backgroundColor: '#ffffff',
-    borderColor: '#cbd5e1',
-  },
-  datePillAllActive: {
-    backgroundColor: '#2563eb',
-    borderColor: '#2563eb',
-  },
-  datePillAllText: {
-    color: '#334155',
-  },
-  datePillAllActiveText: {
-    color: '#ffffff',
-  },
-
-  /* Today pill */
-  datePillToday: {
-    backgroundColor: '#ecfdf5',
-    borderColor: '#a7f3d0',
-  },
-  datePillTodayActive: {
-    backgroundColor: '#059669',
-    borderColor: '#059669',
-  },
-  datePillTodayText: {
-    color: '#065f46',
-  },
-  datePillTodayActiveText: {
-    color: '#ffffff',
-  },
-
-  /* Yesterday pill */
-  datePillYesterday: {
-    backgroundColor: '#fef3c7',
-    borderColor: '#fde68a',
-  },
-  datePillYesterdayActive: {
-    backgroundColor: '#d97706',
-    borderColor: '#d97706',
-  },
-  datePillYesterdayText: {
-    color: '#92400e',
-  },
-  datePillYesterdayActiveText: {
-    color: '#ffffff',
-  },
-
-  /* Last 7 Days pill */
-  datePillLast7: {
-    backgroundColor: '#ede9fe',
-    borderColor: '#ddd6fe',
-  },
-  datePillLast7Active: {
-    backgroundColor: '#7c3aed',
-    borderColor: '#7c3aed',
-  },
-  datePillLast7Text: {
-    color: '#5b21b6',
-  },
-  datePillLast7ActiveText: {
-    color: '#ffffff',
-  },
-
-  /* This Month pill */
-  datePillMonth: {
-    backgroundColor: '#e0f2fe',
-    borderColor: '#bae6fd',
-  },
-  datePillMonthActive: {
-    backgroundColor: '#0284c7',
-    borderColor: '#0284c7',
-  },
-  datePillMonthText: {
-    color: '#075985',
-  },
-  datePillMonthActiveText: {
-    color: '#ffffff',
-  },
-
-  /* Structured Filter Card (matching Image 1) */
-  filterCard: {
-    backgroundColor: '#ffffff',
-    borderRadius: 14,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-    marginBottom: 10,
-    ...theme.shadows.sm,
-  },
-  filterFieldBlock: {
-    marginBottom: 10,
-  },
-  filterFieldLabel: {
-    fontSize: 11,
+  screenTitle: {
+    fontSize: 22,
     fontWeight: '800',
-    color: '#64748b',
-    marginBottom: 6,
-    letterSpacing: 0.5,
+    color: '#0f172a',
+    letterSpacing: -0.3,
   },
-  searchInputRow: {
+  countBadge: {
+    backgroundColor: '#dbeafe',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 12,
+  },
+  countBadgeText: {
+    color: '#2563eb',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#f8fafc',
-    borderRadius: 8,
+    gap: 8,
+  },
+  csvBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#ffffff',
     borderWidth: 1,
     borderColor: '#cbd5e1',
     paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  csvBtnIcon: {
+    fontSize: 12,
+    marginRight: 4,
+  },
+  csvBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#334155',
+  },
+  addBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#0f172a',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  addBtnIcon: {
+    fontSize: 11,
+    color: '#ffffff',
+    marginRight: 4,
+  },
+  addBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#ffffff',
+  },
+
+  // Date Tabs
+  dateTabsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 12,
+  },
+  dateTab: {
+    backgroundColor: '#ffffff',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  dateTabActive: {
+    backgroundColor: '#2563eb',
+    borderColor: '#2563eb',
+  },
+  dateTabActiveYesterday: {
+    backgroundColor: '#d97706',
+    borderColor: '#d97706',
+  },
+  dateTabText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  dateTabTextActive: {
+    color: '#ffffff',
+    fontWeight: '700',
+  },
+  dateTabTextActiveYesterday: {
+    color: '#ffffff',
+    fontWeight: '700',
+  },
+
+  // Search Bar
+  searchBarWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#ffffff',
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    borderRadius: 10,
+    paddingHorizontal: 10,
     height: 42,
+    marginBottom: 10,
   },
   searchIcon: {
-    fontSize: 13,
-    marginRight: 6,
+    fontSize: 14,
+    marginRight: 8,
   },
   searchInput: {
     flex: 1,
@@ -1128,288 +1003,243 @@ const styles = StyleSheet.create({
     color: '#0f172a',
     paddingVertical: 0,
   },
-  clearBtn: {
+  clearSearchBtn: {
     padding: 4,
   },
-  clearIcon: {
-    fontSize: 12,
+  clearSearchText: {
+    fontSize: 13,
     color: '#94a3b8',
     fontWeight: '700',
   },
 
-  dropdownsRow: {
+  // 2-Column Dropdowns Grid
+  dropdownsGrid: {
     flexDirection: 'row',
     gap: 8,
-    marginBottom: 12,
   },
-  dropdownCol: {
+  dropdownBtn: {
     flex: 1,
-  },
-  dropdownSelector: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#f8fafc',
-    borderRadius: 8,
+    backgroundColor: '#ffffff',
     borderWidth: 1,
     borderColor: '#cbd5e1',
+    borderRadius: 8,
     paddingHorizontal: 10,
-    height: 40,
+    paddingVertical: 8,
   },
-  dropdownSelectorText: {
+  dropdownBtnText: {
     fontSize: 12,
-    color: '#0f172a',
     fontWeight: '600',
+    color: '#334155',
     flex: 1,
   },
   dropdownChevron: {
-    fontSize: 10,
+    fontSize: 12,
     color: '#64748b',
     marginLeft: 4,
   },
 
-  filterCardActions: {
+  // Candidate Cards (Bank-Branded Gradient Style)
+  candidateCard: {
+    marginHorizontal: 16,
+    marginBottom: 14,
+    borderRadius: 18,
+    padding: 16,
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.22)',
+    overflow: 'hidden',
+    position: 'relative',
+    elevation: 3,
+    shadowColor: '#000',
+    shadowOpacity: 0.15,
+    shadowOffset: { width: 0, height: 4 },
+    shadowRadius: 8,
+  },
+  cardGlowCircle: {
+    position: 'absolute',
+    top: -25,
+    right: -25,
+    width: 100,
+    height: 100,
+    borderRadius: 50,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  cardHeaderRow: {
     flexDirection: 'row',
-    alignItems: 'center',
     justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: 8,
-    paddingTop: 8,
-    borderTopWidth: 1,
-    borderTopColor: '#f1f5f9',
-  },
-  actionBtnsLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    flexWrap: 'wrap',
-  },
-  exportCsvBtn: {
-    backgroundColor: '#0f172a',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 8,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    minWidth: 115,
-  },
-  exportCsvIcon: {
-    fontSize: 13,
-    marginRight: 6,
-  },
-  exportCsvBtnText: {
-    color: '#ffffff',
-    fontSize: 12,
-    fontWeight: '800',
-    letterSpacing: 0.3,
-  },
-  resetFiltersBtn: {
-    backgroundColor: '#fee2e2',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 6,
-  },
-  resetFiltersText: {
-    color: '#b91c1c',
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  resultsBadge: {
-    fontSize: 11,
-    color: '#64748b',
-    fontWeight: '600',
-    marginLeft: 'auto',
-  },
-
-  /* Candidate Card */
-  card: {
-    backgroundColor: '#ffffff',
-    borderRadius: 14,
-    padding: 14,
-    marginHorizontal: 14,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-    ...theme.shadows.sm,
-  },
-  cardTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    alignItems: 'flex-start',
     marginBottom: 8,
   },
-  appIdBadge: {
-    backgroundColor: '#eff6ff',
+  cardCandidateName: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#ffffff',
+    lineHeight: 22,
+  },
+  cardRoleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 4,
+  },
+  cardJobTitle: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: 'rgba(255, 255, 255, 0.95)',
+  },
+  cardBankBadge: {
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.35)',
     paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingVertical: 2,
     borderRadius: 6,
   },
-  appIdText: {
-    fontSize: 12,
+  cardBankBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#ffffff',
+  },
+  cardStatusBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#ffffff',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 14,
+    gap: 4,
+  },
+  cardStatusBadgeDot: {
+    fontSize: 8,
+    color: '#2563eb',
+  },
+  cardStatusBadgeText: {
+    fontSize: 11,
     fontWeight: '800',
     color: '#2563eb',
   },
-  candidateName: {
-    fontSize: 17,
-    fontWeight: '900',
-    color: '#0f172a',
-    marginBottom: 8,
+
+  // Meta line
+  cardMetaRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255, 255, 255, 0.18)',
+    marginBottom: 10,
+  },
+  cardJobNumber: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#ffffff',
+  },
+  cardDateTime: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: 'rgba(255, 255, 255, 0.85)',
   },
 
-  /* Tag Grid matching Image 1 */
-  tagGrid: {
+  // Detail Tag Grid
+  cardPillsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 6,
     marginBottom: 10,
   },
-  tagPill: {
+  cardPill: {
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.3)',
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 6,
   },
-  tagMobile: {
-    backgroundColor: '#d1fae5',
-  },
-  tagMobileText: {
+  cardPillText: {
     fontSize: 11,
-    color: '#065f46',
-    fontWeight: '700',
-  },
-  tagEmail: {
-    backgroundColor: '#dbeafe',
-  },
-  tagEmailText: {
-    fontSize: 11,
-    color: '#1e40af',
-    fontWeight: '700',
-  },
-  tagDob: {
-    backgroundColor: '#fef3c7',
-  },
-  tagDobText: {
-    fontSize: 11,
-    color: '#92400e',
-    fontWeight: '700',
-  },
-  tagCity: {
-    backgroundColor: '#f3e8ff',
-  },
-  tagCityText: {
-    fontSize: 11,
-    color: '#6b21a8',
-    fontWeight: '700',
-  },
-  tagExp: {
-    backgroundColor: '#fce7f3',
-  },
-  tagExpText: {
-    fontSize: 11,
-    color: '#9d174d',
-    fontWeight: '700',
+    fontWeight: '600',
+    color: '#ffffff',
   },
 
-  /* Job Info Card */
-  jobInfoCard: {
-    backgroundColor: '#f8fafc',
-    borderRadius: 8,
-    padding: 10,
-    borderWidth: 1,
-    borderColor: '#f1f5f9',
-    gap: 4,
-  },
-  jobInfoRow: {
+  // HR Reference & Fee Bar
+  cardHrFeeBar: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-  },
-  jobInfoLabel: {
-    fontSize: 12,
-    color: '#64748b',
-    fontWeight: '500',
-  },
-  jobInfoTitle: {
-    fontSize: 12,
-    color: '#2563eb',
-    fontWeight: '700',
-  },
-  jobInfoVal: {
-    fontSize: 12,
-    color: '#0f172a',
-    fontWeight: '600',
-  },
-  hrRefHighlight: {
-    color: '#2563eb',
-    fontWeight: '700',
-  },
-  hrRefDirect: {
-    color: '#94a3b8',
-    fontStyle: 'italic',
-  },
-
-  /* Notes */
-  notesBox: {
-    backgroundColor: '#fffbeb',
-    borderColor: '#fef3c7',
-    borderWidth: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.25)',
     borderRadius: 8,
-    padding: 10,
-    marginTop: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.15)',
+    marginBottom: 12,
   },
-  notesTitle: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#d97706',
-    marginBottom: 2,
+  hrRefWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
   },
-  notesContent: {
+  hrRefLabel: {
     fontSize: 12,
-    color: '#92400e',
-    lineHeight: 16,
+    color: 'rgba(255, 255, 255, 0.75)',
+  },
+  hrRefName: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#ffffff',
+  },
+  hrRefEditIcon: {
+    fontSize: 12,
+    color: '#fde047',
+    fontWeight: 'bold',
+  },
+  feeWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  feeLabel: {
+    fontSize: 12,
+    color: 'rgba(255, 255, 255, 0.75)',
+  },
+  feeValue: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#fef08a',
+  },
+  feeIncentive: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#bbf7d0',
   },
 
-  /* Action Buttons */
-  actionRow: {
+  // Action Buttons Row
+  cardActionRow: {
     flexDirection: 'row',
     gap: 8,
-    marginTop: 12,
   },
-  resumeBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderRadius: 8,
-    backgroundColor: '#eff6ff',
-    borderWidth: 1,
-    borderColor: '#bfdbfe',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  resumeBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#2563eb',
-  },
-  statusBtn: {
+  updateStatusBtn: {
     flex: 1,
+    backgroundColor: '#ffffff',
     paddingVertical: 8,
     borderRadius: 8,
-    backgroundColor: '#f1f5f9',
-    borderWidth: 1,
-    borderColor: '#cbd5e1',
     alignItems: 'center',
     justifyContent: 'center',
+    elevation: 1,
   },
-  statusBtnText: {
+  updateStatusBtnText: {
     fontSize: 12,
-    fontWeight: '700',
-    color: '#334155',
+    fontWeight: '800',
+    color: '#0f172a',
   },
   interviewBtn: {
     flex: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.22)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.4)',
     paddingVertical: 8,
     borderRadius: 8,
-    backgroundColor: '#0f172a',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1418,90 +1248,75 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#ffffff',
   },
-
-  /* Empty state */
-  emptyContainer: {
-    padding: 30,
+  deleteBtn: {
+    width: 36,
+    height: 36,
+    backgroundColor: 'rgba(255, 255, 255, 0.22)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.4)',
+    borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  deleteBtnText: {
+    fontSize: 14,
+  },
+
+  // Empty state
+  emptyContainer: {
+    padding: 30,
+    alignItems: 'center',
+  },
   emptyIcon: {
-    fontSize: 36,
+    fontSize: 32,
     marginBottom: 8,
   },
   emptyTitle: {
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '700',
-    color: '#0f172a',
+    color: '#1e293b',
   },
   emptySub: {
     fontSize: 12,
     color: '#64748b',
-    textAlign: 'center',
     marginTop: 4,
-    marginBottom: 12,
-  },
-  emptyResetBtn: {
-    backgroundColor: '#0f172a',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 8,
-  },
-  emptyResetBtnText: {
-    color: '#ffffff',
-    fontSize: 12,
-    fontWeight: '700',
+    textAlign: 'center',
   },
 
-  /* Modal Pickers */
-  modalBackdrop: {
+  // Modals Overlay
+  modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.6)',
+    backgroundColor: 'rgba(0,0,0,0.5)',
     justifyContent: 'center',
     padding: 20,
   },
-  pickerDialog: {
+  pickerModalContent: {
     backgroundColor: '#ffffff',
-    borderRadius: 14,
-    ...theme.shadows.lg,
-    overflow: 'hidden',
-  },
-  pickerHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: '#e2e8f0',
-    backgroundColor: '#f8fafc',
+    borderRadius: 16,
+    padding: 16,
+    maxHeight: 450,
   },
   pickerTitle: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: '#334155',
-    letterSpacing: 0.5,
-  },
-  pickerClose: {
     fontSize: 16,
-    color: '#94a3b8',
-    fontWeight: '700',
-    padding: 4,
-  },
-  pickerItem: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+    fontWeight: '800',
+    color: '#0f172a',
+    marginBottom: 12,
+    paddingBottom: 8,
     borderBottomWidth: 1,
     borderBottomColor: '#f1f5f9',
   },
+  pickerItem: {
+    paddingVertical: 12,
+    paddingHorizontal: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#f8fafc',
+  },
   pickerItemActive: {
     backgroundColor: '#eff6ff',
+    borderRadius: 8,
   },
   pickerItemText: {
-    fontSize: 13,
+    fontSize: 14,
     color: '#334155',
     fontWeight: '600',
   },
@@ -1509,118 +1324,71 @@ const styles = StyleSheet.create({
     color: '#2563eb',
     fontWeight: '800',
   },
-  pickerItemSub: {
-    fontSize: 11,
-    color: '#64748b',
-    marginTop: 2,
+
+  // Reassign Modal
+  reassignModalBox: {
+    backgroundColor: '#ffffff',
+    borderRadius: 16,
+    padding: 20,
   },
-  pickerCheck: {
-    fontSize: 14,
+  reassignTitle: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: '#0f172a',
+  },
+  reassignSub: {
+    fontSize: 13,
+    color: '#64748b',
+    marginTop: 4,
+  },
+  reassignItem: {
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    marginBottom: 6,
+  },
+  reassignItemActive: {
+    backgroundColor: '#eff6ff',
+    borderColor: '#2563eb',
+  },
+  reassignItemText: {
+    fontSize: 13,
+    color: '#334155',
+    fontWeight: '600',
+  },
+  reassignItemTextActive: {
     color: '#2563eb',
     fontWeight: '800',
   },
-
-  /* Payment Pending Elements */
-  cardPendingBorder: {
-    borderColor: '#fed7aa',
-    borderWidth: 1.5,
-  },
-  feePendingBadge: {
-    backgroundColor: '#ffedd5',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: '#fed7aa',
-  },
-  feePendingBadgeText: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: '#ea580c',
-  },
-  approvePaymentBtn: {
-    flex: 1.4,
-    backgroundColor: '#0f172a',
-    paddingVertical: 9,
-    paddingHorizontal: 10,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: '#334155',
-  },
-  approvePaymentBtnText: {
-    color: '#f59e0b',
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  viewInPaymentBtn: {
-    backgroundColor: '#0284c7',
-    paddingVertical: 9,
-    paddingHorizontal: 10,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  viewInPaymentBtnText: {
-    color: '#ffffff',
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  callCandidateBtn: {
-    backgroundColor: '#10b981',
-    paddingVertical: 9,
-    paddingHorizontal: 12,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  callCandidateBtnText: {
-    color: '#ffffff',
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  pendingBanner: {
+  reassignBtnRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#fff7ed',
-    borderWidth: 1,
-    borderColor: '#fed7aa',
-    borderRadius: 12,
-    padding: 12,
-    marginBottom: 12,
     gap: 10,
+    marginTop: 14,
   },
-  pendingBannerIcon: {
-    fontSize: 20,
+  reassignCancelBtn: {
+    flex: 1,
+    backgroundColor: '#f1f5f9',
+    paddingVertical: 10,
+    borderRadius: 8,
+    alignItems: 'center',
   },
-  pendingBannerTitle: {
+  reassignCancelText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#475569',
+  },
+  reassignSaveBtn: {
+    flex: 1,
+    backgroundColor: '#2563eb',
+    paddingVertical: 10,
+    borderRadius: 8,
+    alignItems: 'center',
+  },
+  reassignSaveText: {
     fontSize: 13,
     fontWeight: '800',
-    color: '#c2410c',
-  },
-  pendingBannerSub: {
-    fontSize: 11,
-    color: '#ea580c',
-    marginTop: 2,
-  },
-  pendingBannerBtn: {
-    backgroundColor: '#ea580c',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-  },
-  pendingBannerBtnActive: {
-    backgroundColor: '#ffffff',
-    borderWidth: 1,
-    borderColor: '#ea580c',
-  },
-  pendingBannerBtnText: {
     color: '#ffffff',
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  pendingBannerBtnTextActive: {
-    color: '#ea580c',
   },
 });
