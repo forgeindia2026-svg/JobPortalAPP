@@ -27,6 +27,7 @@ const BANK_LOGOS = {
   'tata': require('../../assets/images/logos/tata_aig.png'),
   'yes': require('../../assets/images/logos/Yes_Bank_Logo.jpg'),
   'suryoday': require('../../assets/images/logos/suryoday.webp'),
+  'hero': require('../../assets/images/logos/hero_housing_finance.webp'),
 };
 
 const getBankLogo = (name) => {
@@ -41,6 +42,7 @@ const getBankLogo = (name) => {
   if (n.includes('tata')) return BANK_LOGOS.tata;
   if (n.includes('yes')) return BANK_LOGOS.yes;
   if (n.includes('suryoday')) return BANK_LOGOS.suryoday;
+  if (n.includes('hero')) return BANK_LOGOS.hero;
   return require('../../assets/images/logo.png');
 };
 
@@ -92,6 +94,11 @@ export default function HrJobOpeningsScreen({ currentUser, initialTab = 'banking
   const generalReferralLink = referralCode
     ? portalBaseUrl + '/?ref=' + referralCode
     : portalBaseUrl;
+
+  // Dedicated Banking Jobs Link
+  const bankingReferralLink = referralCode
+    ? portalBaseUrl + '/?category=banking&ref=' + referralCode
+    : portalBaseUrl + '/?category=banking';
 
   const handleCopy = (text, id) => {
     if (Clipboard && Clipboard.setString) {
@@ -216,21 +223,38 @@ export default function HrJobOpeningsScreen({ currentUser, initialTab = 'banking
 
         <View style={styles.referralActions}>
           <TouchableOpacity
+            style={[styles.copyBtn, { backgroundColor: '#059669' }]}
+            onPress={() => handleCopy(bankingReferralLink, 'banking')}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.copyBtnText}>
+              {copiedId === 'banking' ? '✓ Copied!' : '🏦 Copy Banking Link'}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
             style={styles.copyBtn}
             onPress={() => handleCopy(generalReferralLink, 'general')}
             activeOpacity={0.8}
           >
             <Text style={styles.copyBtnText}>
-              {copiedId === 'general' ? '✓ Copied!' : '📋 Copy Portal Link'}
+              {copiedId === 'general' ? '✓ Copied!' : '📋 All-Jobs Link'}
             </Text>
           </TouchableOpacity>
 
           <TouchableOpacity
             style={styles.whatsappBtn}
-            onPress={shareGeneralOnWhatsApp}
+            onPress={() => {
+              const msg = '🔥 Looking for High-Paying Banking Jobs in 2026?\n\n' +
+                'Apply directly across top partner banks (Axis, HDFC, Kotak, Bandhan, Suryoday, IDFC)!\n\n' +
+                '👉 Browse & apply directly here: ' + bankingReferralLink + '\n' +
+                (referralCode ? 'Referral Code: ' + referralCode + '\n\n' : '') +
+                '100% Placement Assistance | Direct Interviews';
+              Share.share({ message: msg }).catch(console.warn);
+            }}
             activeOpacity={0.8}
           >
-            <Text style={styles.whatsappBtnText}>💬 Share on WhatsApp</Text>
+            <Text style={styles.whatsappBtnText}>💬 WhatsApp</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -244,6 +268,9 @@ export default function HrJobOpeningsScreen({ currentUser, initialTab = 'banking
           placeholderTextColor="#94a3b8"
           value={searchTerm}
           onChangeText={setSearchTerm}
+          autoCapitalize="none"
+          returnKeyType="search"
+          blurOnSubmit={false}
         />
         {searchTerm ? (
           <TouchableOpacity onPress={() => setSearchTerm('')}>
