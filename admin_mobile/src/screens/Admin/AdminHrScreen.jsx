@@ -14,10 +14,11 @@ import {
 } from 'react-native';
 import { theme } from '../../styles/theme';
 import HrFormModal from '../../components/modals/HrFormModal';
+import UpdateStatusModal from '../../components/modals/UpdateStatusModal';
 import hrService from '../../services/hrService';
 import applicationService from '../../services/applicationService';
 
-export default function AdminHrScreen() {
+export default function AdminHrScreen({ onNavigateTab, initialHr = null, initialFilter = "all" }) {
   const [hrs, setHrs] = useState([]);
   const [applications, setApplications] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -28,6 +29,20 @@ export default function AdminHrScreen() {
   // Modals
   const [addModalVisible, setAddModalVisible] = useState(false);
   const [selectedHrIncentives, setSelectedHrIncentives] = useState(null);
+  const [selectedHrForCandidates, setSelectedHrForCandidates] = useState(initialHr || null);
+  const [candidateFilter, setCandidateFilter] = useState(initialFilter || 'all');
+
+  useEffect(() => {
+    setSelectedHrForCandidates(initialHr || null);
+  }, [initialHr]);
+
+  useEffect(() => {
+    setCandidateFilter(initialFilter || 'all');
+  }, [initialFilter]);
+  const [candidateSearch, setCandidateSearch] = useState('');
+  const [statusModalApp, setStatusModalApp] = useState(null);
+  const [newStatus, setNewStatus] = useState('');
+  const [statusUpdating, setStatusUpdating] = useState(false);
 
   const loadData = useCallback(async () => {
     try {
@@ -101,19 +116,384 @@ export default function AdminHrScreen() {
     });
   }, [hrs, searchQuery]);
 
-  // Compute applications and closed count for a given HR
-  const getHrMetrics = (referralCode) => {
-    if (!referralCode) return { count: 0, closed: 0, apps: [] };
-    const hrApps = applications.filter((app) => app.referredBy === referralCode);
-    const closed = hrApps.filter(
-      (app) => app.status === 'Selected' || app.status === 'Hired' || app.status === 'Closed'
-    ).length;
+  // Compute applications and closed count for a given HR (including partner agentCodes)
+  const getHrMetrics = (hrOrCode) => {
+    const hr = typeof hrOrCode === 'object' && hrOrCode !== null ? hrOrCode : hrs.find((h) => h.referralCode === hrOrCode);
+    const code = String(typeof hrOrCode === 'object' && hrOrCode !== null ? hrOrCode.referralCode : hrOrCode || '').toLowerCase();
+    if (!code) return { count: 0, closed: 0, apps: [] };
+
+    const agentCodes = hr && Array.isArray(hr.agentCodes) ? hr.agentCodes : [];
+    const matchCodes = [code, ...agentCodes.map((c) => String(c).toLowerCase())].filter(Boolean);
+
+    const hrApps = applications.filter((app) =>
+      matchCodes.includes(String(app.referredBy || '').toLowerCase())
+    );
+    const closed = hrApps.filter((app) => {
+      const s = String(app.status || '').toLowerCase();
+      return ['selected', 'closed', 'joined', 'converted', 'hired'].some((c) => s.includes(c));
+    }).length;
     return { count: hrApps.length, closed, apps: hrApps };
   };
 
-  return (
+  const activeHr = useMemo(() => {
+    if (!selectedHrForCandidates) return null;
+    const refCode = String(selectedHrForCandidates.referralCode || '').trim().toLowerCase();
+    const found = hrs.find((h) => String(h.referralCode || '').trim().toLowerCase() === refCode);
+    return found ? { ...selectedHrForCandidates, ...found } : selectedHrForCandidates;
+  }, [selectedHrForCandidates, hrs]);
+
+  const hrCandidates = useMemo(() => {
+    if (!activeHr) return [];
+    const code = String(activeHr.referralCode || '').toLowerCase().trim();
+    const agentCodes = Array.isArray(activeHr.agentCodes)
+      ? activeHr.agentCodes.map((c) => String(c).toLowerCase().trim())
+      : [];
+    const matchCodes = [code, ...agentCodes].filter(Boolean);
+    const targetName = String(activeHr.name || '').toLowerCase().trim();
+
+    return applications.filter((app) => {
+      const s = String(app.status || '').toLowerCase().trim();
+      // Exclude Payment Pending and Unpaid matching Web validApplications
+      if (s === 'payment pending' || s === 'unpaid') return false;
+      const refBy = String(app.referredBy || '').toLowerCase().trim();
+      const hrN = String(app.hrName || app.referringHrName || '').toLowerCase().trim();
+      return matchCodes.includes(refBy) || (targetName && hrN && hrN === targetName);
+    });
+  }, [activeHr, applications]);
+
+  const hrStats = useMemo(() => {
+    const total = hrCandidates.length;
+    const isDoc = (a) => {
+      const s = String(a.status || '').toLowerCase().trim();
+      return ['document submission', 'document submitted', 'documents submitted', 'documents submission', 'document verification'].includes(s) || s.includes('document');
+    };
+    const isSel = (a) => {
+      const s = String(a.status || '').toLowerCase().trim();
+      if (s.includes('l1') || s.includes('l2')) return false;
+      return ['selected', 'final selected'].includes(s) || (s.includes('select') && !s.includes('l1') && !s.includes('l2'));
+    };
+    const isClo = (a) => {
+      const s = String(a.status || '').toLowerCase().trim();
+      if (['payment pending', 'unpaid', 'rejected', 'not interested', 'cancelled'].includes(s)) return false;
+      if (s.includes('l1') || s.includes('l2')) return false;
+      return ['closed', 'joined', 'converted', 'hired', 'enrollment', 'joined manipal'].includes(s) || s.includes('closed') || s.includes('joined') || s.includes('hired');
+    };
+    const isRej = (a) => {
+      const s = String(a.status || '').toLowerCase().trim();
+      return ['rejected', 'not interested', 'cancelled'].includes(s) || s.includes('reject');
+    };
+
+    const documentSubmitted = hrCandidates.filter((a) => isDoc(a) && !isSel(a) && !isClo(a) && !isRej(a)).length;
+    const selected = hrCandidates.filter((a) => isSel(a)).length;
+    const closed = hrCandidates.filter((a) => isClo(a)).length;
+    const rejected = hrCandidates.filter((a) => isRej(a)).length;
+    const processing = hrCandidates.filter((a) => !isDoc(a) && !isSel(a) && !isClo(a) && !isRej(a)).length;
+    const incentives = Number(activeHr?.incentives) || 0;
+    const upcomingAmount = hrCandidates.reduce((sum, a) => {
+      if (isSel(a) || isClo(a)) return sum;
+      return sum + (Number(a.incentiveAmount) || 500);
+    }, 0);
+
+    return { total, documentSubmitted, selected, closed, rejected, processing, incentives, upcomingAmount };
+  }, [hrCandidates, activeHr]);
+
+  const filteredHrCandidates = useMemo(() => {
+    return hrCandidates.filter((app) => {
+      if (candidateFilter !== 'all') {
+        const s = String(app.status || '').toLowerCase().trim();
+        if (candidateFilter === 'document') {
+          const isDoc = ['document submission', 'document submitted', 'documents submitted', 'documents submission', 'document verification'].includes(s) || s.includes('document');
+          if (!isDoc) return false;
+        } else if (candidateFilter === 'processing') {
+          const procStatuses = ['applied', 'shortlisted', 'follow up', 'under review', 'hr screening', 'processing', 'pending', 'interview scheduled', 'scheduled', 'l1 selected', 'l2 selected'];
+          const isDoc = ['document submission', 'document submitted', 'documents submitted', 'documents submission', 'document verification'].includes(s) || s.includes('document');
+          const isFinalSel = !s.includes('l1') && !s.includes('l2') && (['selected', 'final selected'].includes(s) || (s.includes('select') && !s.includes('l1') && !s.includes('l2')));
+          const isFinalClo = ['closed', 'joined', 'converted', 'hired', 'enrollment', 'joined manipal'].includes(s) || s.includes('closed') || s.includes('joined');
+          const isFinalRej = ['rejected', 'not interested', 'cancelled'].includes(s) || s.includes('reject');
+          if (isDoc || isFinalSel || isFinalClo || isFinalRej) return false;
+        } else if (candidateFilter === 'selected_closed' || candidateFilter === 'selected & closed') {
+          const isFinalSel = !s.includes('l1') && !s.includes('l2') && (['selected', 'final selected'].includes(s) || (s.includes('select') && !s.includes('l1') && !s.includes('l2')));
+          const isFinalClo = !['payment pending', 'unpaid', 'rejected', 'not interested', 'cancelled'].includes(s) &&
+            !s.includes('l1') && !s.includes('l2') &&
+            (['closed', 'joined', 'converted', 'hired', 'enrollment', 'joined manipal'].includes(s) || s.includes('closed') || s.includes('joined') || s.includes('hired'));
+          if (!isFinalSel && !isFinalClo) return false;
+        } else if (candidateFilter === 'selected') {
+          const isFinalSel = !s.includes('l1') && !s.includes('l2') && (['selected', 'final selected'].includes(s) || (s.includes('select') && !s.includes('l1') && !s.includes('l2')));
+          if (!isFinalSel) return false;
+        } else if (candidateFilter === 'closed') {
+          const isFinalClo = !['payment pending', 'unpaid', 'rejected', 'not interested', 'cancelled'].includes(s) &&
+            !s.includes('l1') && !s.includes('l2') &&
+            (['closed', 'joined', 'converted', 'hired', 'enrollment', 'joined manipal'].includes(s) || s.includes('closed') || s.includes('joined') || s.includes('hired'));
+          if (!isFinalClo) return false;
+        } else if (candidateFilter === 'rejected') {
+          const isRej = ['rejected', 'not interested', 'cancelled'].includes(s) || s.includes('reject');
+          if (!isRej) return false;
+        } else {
+          if (s !== candidateFilter.toLowerCase().trim()) return false;
+        }
+      }
+      if (candidateSearch.trim()) {
+        const q = candidateSearch.toLowerCase().trim();
+        const mName = String(app.candidateName || '').toLowerCase().includes(q);
+        const mEmail = String(app.candidateEmail || '').toLowerCase().includes(q);
+        const mMobile = String(app.candidateMobile || '').toLowerCase().includes(q);
+        const mAppNo = String(app.applicationNumber || '').toLowerCase().includes(q);
+        const mJob = String(app.jobTitle || '').toLowerCase().includes(q);
+        const mComp = String(app.companyName || '').toLowerCase().includes(q);
+        if (!mName && !mEmail && !mMobile && !mAppNo && !mJob && !mComp) return false;
+      }
+      return true;
+    });
+  }, [hrCandidates, candidateFilter, candidateSearch]);
+
+  const handleUpdateCandidateStatus = async () => {
+    if (!statusModalApp || !newStatus) return;
+    setStatusUpdating(true);
+    try {
+      await applicationService.updateApplicationStatus(statusModalApp.id || statusModalApp._id, {
+        status: newStatus,
+      });
+      setStatusModalApp(null);
+      loadData();
+    } catch (e) {
+      Alert.alert('Error', e.message || 'Failed to update candidate status');
+    } finally {
+      setStatusUpdating(false);
+    }
+  };
+
+return (
     <View style={styles.container}>
-      {/* Top Header matching Admin Website */}
+      {activeHr ? (
+        <ScrollView
+          style={styles.container}
+          contentContainerStyle={{ padding: 14 }}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+        >
+          <TouchableOpacity
+            style={styles.backBtn}
+            onPress={() => {
+              setSelectedHrForCandidates(null);
+              if (onNavigateTab) {
+                onNavigateTab('employees', 'all', null);
+              }
+            }}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.backBtnText}>← Back to HR List</Text>
+          </TouchableOpacity>
+
+          <View style={styles.detailBanner}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+              <View style={styles.detailAvatar}>
+                <Text style={styles.detailAvatarText}>
+                  {(activeHr.name || 'H').charAt(0).toUpperCase()}
+                </Text>
+              </View>
+              <View style={{ flex: 1 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <Text style={styles.detailName}>{activeHr.name}</Text>
+                  <View style={styles.detailRefBadge}>
+                    <Text style={styles.detailRefText}>Referral: {activeHr.referralCode}</Text>
+                  </View>
+                </View>
+                <Text style={styles.detailContactText}>{activeHr.email}</Text>
+                {activeHr.mobile ? (
+                  <Text style={styles.detailContactText}>📱 {activeHr.mobile}</Text>
+                ) : null}
+                <Text style={styles.detailClicksText}>🔗 {activeHr.linkClicks || 0} link clicks</Text>
+              </View>
+            </View>
+            <View style={styles.detailEarnedBox}>
+              <Text style={styles.detailEarnedLabel}>EARNED INCENTIVES</Text>
+              <Text style={styles.detailEarnedVal}>₹{(activeHr.incentives || 0).toLocaleString()}</Text>
+            </View>
+          </View>
+
+          <View style={styles.kpiGrid}>
+            <View style={[styles.kpiCard, { borderColor: '#99f6e4' }]}>
+              <Text style={[styles.kpiLabel, { color: '#0d9488' }]}>UPCOMING INCENTIVE</Text>
+              <Text style={[styles.kpiVal, { color: '#0f766e' }]}>₹{hrStats.upcomingAmount.toLocaleString()}</Text>
+            </View>
+
+            <TouchableOpacity
+              style={[styles.kpiCard, candidateFilter === 'all' && styles.kpiCardActive]}
+              onPress={() => setCandidateFilter('all')}
+              activeOpacity={0.7}
+            >
+              <Text style={styles.kpiLabel}>TOTAL CANDIDATES</Text>
+              <Text style={styles.kpiVal}>{hrStats.total}</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.kpiCard, candidateFilter === 'document' && styles.kpiCardActive]}
+              onPress={() => setCandidateFilter('document')}
+              activeOpacity={0.7}
+            >
+              <Text style={[styles.kpiLabel, { color: '#0891b2' }]}>DOCUMENT SUBMITTED</Text>
+              <Text style={[styles.kpiVal, { color: '#0e7490' }]}>{hrStats.documentSubmitted}</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.kpiCard, candidateFilter === 'processing' && styles.kpiCardActive]}
+              onPress={() => setCandidateFilter('processing')}
+              activeOpacity={0.7}
+            >
+              <Text style={[styles.kpiLabel, { color: '#ea580c' }]}>IN PROGRESS / REVIEW</Text>
+              <Text style={[styles.kpiVal, { color: '#c2410c' }]}>{hrStats.processing}</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.kpiCard, candidateFilter === 'selected' && styles.kpiCardActive]}
+              onPress={() => setCandidateFilter('selected')}
+              activeOpacity={0.7}
+            >
+              <Text style={[styles.kpiLabel, { color: '#059669' }]}>SELECTED</Text>
+              <Text style={[styles.kpiVal, { color: '#047857' }]}>{hrStats.selected}</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.kpiCard, candidateFilter === 'closed' && styles.kpiCardActive]}
+              onPress={() => setCandidateFilter('closed')}
+              activeOpacity={0.7}
+            >
+              <Text style={[styles.kpiLabel, { color: '#4f46e5' }]}>CLOSED</Text>
+              <Text style={[styles.kpiVal, { color: '#4338ca' }]}>{hrStats.closed}</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.kpiCard, candidateFilter === 'rejected' && styles.kpiCardActive]}
+              onPress={() => setCandidateFilter('rejected')}
+              activeOpacity={0.7}
+            >
+              <Text style={[styles.kpiLabel, { color: '#dc2626' }]}>REJECTED</Text>
+              <Text style={[styles.kpiVal, { color: '#b91c1c' }]}>{hrStats.rejected}</Text>
+            </TouchableOpacity>
+
+            <View style={[styles.kpiCard, { borderColor: '#bbf7d0' }]}>
+              <Text style={[styles.kpiLabel, { color: '#16a34a' }]}>TOTAL INCENTIVES</Text>
+              <Text style={[styles.kpiVal, { color: '#15803d' }]}>₹{hrStats.incentives.toLocaleString()}</Text>
+            </View>
+          </View>
+
+          <View style={styles.searchBox}>
+            <Text style={styles.searchIcon}>🔍</Text>
+            <TextInput
+              style={styles.searchInput}
+              placeholder="Search candidate name, mobile, email, app ID..."
+              placeholderTextColor="#94a3b8"
+              value={candidateSearch}
+              onChangeText={setCandidateSearch}
+              autoCapitalize="none"
+              returnKeyType="search"
+              blurOnSubmit={false}
+            />
+          </View>
+
+          <Text style={styles.showingText}>
+            Showing {filteredHrCandidates.length} of {hrStats.total} candidates
+          </Text>
+
+          {filteredHrCandidates.length === 0 ? (
+            <View style={styles.emptyContainer}>
+              <Text style={styles.emptyIcon}>👥</Text>
+              <Text style={styles.emptyTitle}>No candidates found</Text>
+            </View>
+          ) : (
+            filteredHrCandidates.map((app, idx) => {
+              const bgGradient =
+                idx % 3 === 0
+                  ? ['#1e3a8a', '#172554']
+                  : idx % 3 === 1
+                  ? ['#701a75', '#4a044e']
+                  : ['#134e4a', '#042f2e'];
+              return (
+                <View
+                  key={String(app.id || app._id || idx)}
+                  style={[styles.candidateBankCard, { backgroundColor: bgGradient[0] }]}
+                >
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.candName}>{app.candidateName || 'Candidate'}</Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 3, flexWrap: 'wrap' }}>
+                        <Text style={styles.candJobTitle}>{app.jobTitle || 'Job'}</Text>
+                        {app.companyName ? (
+                          <View style={styles.bankPill}>
+                            <Text style={styles.bankPillText}>🏦 {app.companyName}</Text>
+                          </View>
+                        ) : null}
+                      </View>
+                    </View>
+                    <View style={styles.statusPill}>
+                      <Text style={styles.statusPillText}>{app.status || 'Applied'}</Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.candSubMeta}>
+                    <Text style={styles.candAppNo}>#{app.applicationNumber || 'N/A'}</Text>
+                    <Text style={styles.candDate}>
+                      {app.appliedAt ? new Date(app.appliedAt).toLocaleDateString('en-GB') : '-'}
+                    </Text>
+                  </View>
+
+                  <View style={styles.candBadgeWrap}>
+                    {app.candidateMobile ? (
+                      <View style={styles.metaBadge}>
+                        <Text style={styles.metaBadgeText}>📱 {app.candidateMobile}</Text>
+                      </View>
+                    ) : null}
+                    {app.candidateEmail ? (
+                      <View style={styles.metaBadge}>
+                        <Text style={styles.metaBadgeText}>✉️ {app.candidateEmail}</Text>
+                      </View>
+                    ) : null}
+                    <View style={styles.metaBadge}>
+                      <Text style={styles.metaBadgeText}>💼 {app.candidateExperience || 'Fresher'}</Text>
+                    </View>
+                    {app.candidateLocation ? (
+                      <View style={styles.metaBadge}>
+                        <Text style={styles.metaBadgeText}>📍 {app.candidateLocation}</Text>
+                      </View>
+                    ) : null}
+                  </View>
+
+                  <View style={styles.candBottomRow}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      <Text style={styles.partnerRefTag}>
+                        HR: <Text style={{ fontWeight: '800' }}>{app.hrName || activeHr?.name}</Text>
+                      </Text>
+                      {app.partnerName ? (
+                        <View style={{ backgroundColor: 'rgba(234, 179, 8, 0.2)', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, borderWidth: 1, borderColor: '#eab308' }}>
+                          <Text style={{ color: '#fef08a', fontSize: 10, fontWeight: '700' }}>🤝 Partner: {app.partnerName}</Text>
+                        </View>
+                      ) : null}
+                    </View>
+                    <Text style={styles.candFeeText}>
+                      Fee: ₹{app.paymentAmount || 49} (Inc: ₹{app.incentiveAmount || 500})
+                    </Text>
+                  </View>
+
+                  <View style={{ flexDirection: 'row', gap: 10, marginTop: 10 }}>
+                    <TouchableOpacity
+                      style={styles.updateStatusBtn}
+                      onPress={() => {
+                        setStatusModalApp(app);
+                        setNewStatus(app.status || 'Applied');
+                      }}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={styles.updateStatusBtnText}>Update Status</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              );
+            })
+          )}
+          <View style={{ height: 40 }} />
+        </ScrollView>
+      ) : (
+        <>
+        {/* Top Header matching Admin Website */}
       <View style={styles.topHeader}>
         <View style={styles.titleArea}>
           <Text style={styles.headerTitle}>HR / Employees Management</Text>
@@ -121,13 +501,24 @@ export default function AdminHrScreen() {
             Manage HR accounts and view their referral links.
           </Text>
         </View>
-        <TouchableOpacity
-          style={styles.addHrBtn}
-          onPress={() => setAddModalVisible(true)}
-          activeOpacity={0.8}
-        >
-          <Text style={styles.addHrBtnText}>+ Add HR</Text>
-        </TouchableOpacity>
+        <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+          {onNavigateTab && (
+            <TouchableOpacity
+              style={styles.hrManagerBtn}
+              onPress={() => onNavigateTab('hr_managers')}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.hrManagerBtnText}>👑 HR Managers</Text>
+            </TouchableOpacity>
+          )}
+          <TouchableOpacity
+            style={styles.addHrBtn}
+            onPress={() => setAddModalVisible(true)}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.addHrBtnText}>+ Add HR</Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
       {/* Search & View Controls */}
@@ -140,6 +531,9 @@ export default function AdminHrScreen() {
             placeholderTextColor="#94a3b8"
             value={searchQuery}
             onChangeText={setSearchQuery}
+            autoCapitalize="none"
+            returnKeyType="search"
+            blurOnSubmit={false}
           />
           {searchQuery.length > 0 && (
             <TouchableOpacity onPress={() => setSearchQuery('')} style={styles.clearBtn}>
@@ -276,12 +670,19 @@ export default function AdminHrScreen() {
                       </View>
 
                       {/* Candidates Applied (Bold Green + closed count) */}
-                      <View style={[styles.cell, styles.colCandidates]}>
+                      <TouchableOpacity
+                        style={[styles.cell, styles.colCandidates]}
+                        onPress={() => {
+                          setSelectedHrForCandidates(hr);
+                          setCandidateFilter('all');
+                          setCandidateSearch('');
+                        }}
+                      >
                         <Text style={styles.candidatesCountText}>{metrics.count}</Text>
                         <Text style={styles.candidatesClosedText}>
-                          {metrics.closed} closed
+                          {metrics.closed} closed →
                         </Text>
-                      </View>
+                      </TouchableOpacity>
 
                       {/* Incentives Earned (Bold Green) */}
                       <View style={[styles.cell, styles.colIncentives]}>
@@ -377,11 +778,18 @@ export default function AdminHrScreen() {
                     <Text style={styles.statLabel}>Link Clicks</Text>
                     <Text style={styles.statValBlue}>{hr.linkClicks || 0}</Text>
                   </View>
-                  <View style={styles.statCol}>
+                  <TouchableOpacity
+                    style={styles.statCol}
+                    onPress={() => {
+                      setSelectedHrForCandidates(hr);
+                      setCandidateFilter('all');
+                      setCandidateSearch('');
+                    }}
+                  >
                     <Text style={styles.statLabel}>Candidates</Text>
                     <Text style={styles.statValGreen}>{metrics.count}</Text>
-                    <Text style={styles.statSubText}>{metrics.closed} closed</Text>
-                  </View>
+                    <Text style={styles.statSubText}>{metrics.closed} closed ›</Text>
+                  </TouchableOpacity>
                   <View style={styles.statCol}>
                     <Text style={styles.statLabel}>Incentives</Text>
                     <Text style={styles.statValGreen}>₹{hr.incentives || 0}</Text>
@@ -422,6 +830,8 @@ export default function AdminHrScreen() {
           <View style={{ height: 40 }} />
         </ScrollView>
       )}
+
+      </>)}
 
       {/* Add HR Modal */}
       <HrFormModal
@@ -530,11 +940,68 @@ export default function AdminHrScreen() {
           </View>
         </Modal>
       )}
+
+      {/* Update Candidate Status Modal */}
+      {statusModalApp && (
+        <UpdateStatusModal
+          visible={Boolean(statusModalApp)}
+          application={statusModalApp}
+          onClose={() => setStatusModalApp(null)}
+          onSuccess={() => {
+            setStatusModalApp(null);
+            loadData();
+          }}
+          onUpdateStatus={async (appId, updatedStatus, adminNotes, extra) => {
+            await applicationService.updateApplicationStatus(appId, updatedStatus, adminNotes, null, extra);
+            setStatusModalApp(null);
+            loadData();
+          }}
+        />
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  
+  backBtn: { alignSelf: 'flex-start', paddingVertical: 6, paddingHorizontal: 12, backgroundColor: '#ffffff', borderWidth: 1, borderColor: '#bfdbfe', borderRadius: 8, marginBottom: 12 },
+  backBtnText: { color: '#2563eb', fontWeight: '700', fontSize: 13 },
+  detailBanner: { backgroundColor: '#ffffff', borderRadius: 14, borderWidth: 1, borderColor: '#c7d2fe', padding: 14, marginBottom: 14 },
+  detailAvatar: { width: 50, height: 50, borderRadius: 25, backgroundColor: '#e0e7ff', alignItems: 'center', justifyContent: 'center' },
+  detailAvatarText: { fontSize: 20, fontWeight: '800', color: '#4f46e5' },
+  detailName: { fontSize: 17, fontWeight: '800', color: '#0f172a' },
+  detailRefBadge: { backgroundColor: '#dbeafe', paddingVertical: 2, paddingHorizontal: 8, borderRadius: 10, borderWidth: 1, borderColor: '#bfdbfe' },
+  detailRefText: { fontSize: 11, fontWeight: '700', color: '#1d4ed8' },
+  detailContactText: { fontSize: 12, color: '#64748b', marginTop: 2 },
+  detailClicksText: { fontSize: 12, color: '#2563eb', fontWeight: '700', marginTop: 2 },
+  detailEarnedBox: { marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#f1f5f9', alignItems: 'flex-end' },
+  detailEarnedLabel: { fontSize: 10, fontWeight: '700', color: '#059669' },
+  detailEarnedVal: { fontSize: 18, fontWeight: '800', color: '#059669' },
+  kpiGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 },
+  kpiCard: { flex: 1, minWidth: '45%', backgroundColor: '#ffffff', borderRadius: 10, borderWidth: 1, borderColor: '#e2e8f0', padding: 10 },
+  kpiCardActive: { borderColor: '#2563eb', borderWidth: 2 },
+  kpiLabel: { fontSize: 10, fontWeight: '700', color: '#64748b' },
+  kpiVal: { fontSize: 16, fontWeight: '800', color: '#0f172a', marginTop: 4 },
+  showingText: { fontSize: 12, fontWeight: '600', color: '#64748b', marginBottom: 10 },
+  candidateBankCard: { borderRadius: 16, padding: 14, marginBottom: 12, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 10, elevation: 3 },
+  candName: { fontSize: 16, fontWeight: '800', color: '#ffffff' },
+  candJobTitle: { fontSize: 12, color: 'rgba(255,255,255,0.9)', fontWeight: '600' },
+  bankPill: { backgroundColor: 'rgba(255,255,255,0.2)', paddingVertical: 2, paddingHorizontal: 6, borderRadius: 6 },
+  bankPillText: { fontSize: 11, fontWeight: '700', color: '#ffffff' },
+  statusPill: { backgroundColor: '#ffffff', paddingVertical: 3, paddingHorizontal: 8, borderRadius: 12 },
+  statusPillText: { fontSize: 11, fontWeight: '800', color: '#0f172a' },
+  candSubMeta: { flexDirection: 'row', justifyContent: 'space-between', borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.15)', paddingVertical: 6, marginTop: 4 },
+  candAppNo: { fontSize: 11, fontWeight: '700', color: '#ffffff' },
+  candDate: { fontSize: 11, color: 'rgba(255,255,255,0.85)' },
+  candBadgeWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 },
+  metaBadge: { backgroundColor: 'rgba(255,255,255,0.18)', paddingVertical: 3, paddingHorizontal: 8, borderRadius: 6 },
+  metaBadgeText: { fontSize: 11, fontWeight: '600', color: '#ffffff' },
+  candBottomRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.2)', padding: 8, borderRadius: 8, marginTop: 8 },
+  partnerRefTag: { fontSize: 11, color: '#ffffff' },
+  candFeeText: { fontSize: 11, fontWeight: '700', color: '#fef08a' },
+  updateStatusBtn: { flex: 1, backgroundColor: '#ffffff', paddingVertical: 8, borderRadius: 8, alignItems: 'center' },
+  updateStatusBtnText: { fontSize: 12, fontWeight: '800', color: '#0f172a' },
+
   container: {
     flex: 1,
     backgroundColor: '#f8fafc',
@@ -571,6 +1038,18 @@ const styles = StyleSheet.create({
     ...theme.shadows.sm,
   },
   addHrBtnText: {
+    color: '#ffffff',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  hrManagerBtn: {
+    backgroundColor: '#7c3aed',
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 8,
+    ...theme.shadows.sm,
+  },
+  hrManagerBtnText: {
     color: '#ffffff',
     fontSize: 13,
     fontWeight: '700',

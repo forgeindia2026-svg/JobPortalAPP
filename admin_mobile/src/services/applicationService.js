@@ -7,17 +7,40 @@ export const applicationService = {
     return data.sort((a, b) => new Date(b.appliedAt || 0) - new Date(a.appliedAt || 0));
   },
 
-  async updateApplicationStatus(id, status, adminNotes = '', paymentId = null) {
-    const payload = { status };
-    if (adminNotes !== undefined && adminNotes !== null) payload.adminNotes = adminNotes;
+  async getAllApplications(params = {}) {
+    const response = await apiClient.get('/api/applications', { params });
+    const data = Array.isArray(response.data) ? response.data : (response.data?.applications || []);
+    return data.sort((a, b) => new Date(b.appliedAt || 0) - new Date(a.appliedAt || 0));
+  },
+
+  async updateApplicationStatus(id, statusOrPayload, adminNotes = '', paymentId = null, extraData = {}) {
+    let payload;
+    if (typeof statusOrPayload === 'object' && statusOrPayload !== null) {
+      payload = { ...statusOrPayload, ...(extraData || {}) };
+    } else {
+      payload = { status: statusOrPayload, ...(extraData || {}) };
+    }
+    if (adminNotes !== undefined && adminNotes !== null && adminNotes !== '') payload.adminNotes = adminNotes;
     if (paymentId) payload.paymentId = paymentId;
-    const response = await apiClient.put(`/api/applications/${id}/status`, payload);
+    const response = await apiClient.put('/api/applications/' + id + '/status', payload);
+    return response.data;
+  },
+
+  async updateReference(id, referredBy) {
+    const response = await apiClient.put('/api/applications/' + id + '/reference', {
+      referredBy: referredBy || null,
+    });
+    return response.data;
+  },
+
+  async deleteApplication(id) {
+    const response = await apiClient.delete('/api/applications/' + id);
     return response.data;
   },
 
   async approvePayment(id, customPaymentId = null) {
     const paymentId = customPaymentId || ('MANUAL_PAYMENT_' + Date.now());
-    const response = await apiClient.put(`/api/applications/${id}/status`, {
+    const response = await apiClient.put('/api/applications/' + id + '/status', {
       status: 'Applied',
       paymentId,
     });
