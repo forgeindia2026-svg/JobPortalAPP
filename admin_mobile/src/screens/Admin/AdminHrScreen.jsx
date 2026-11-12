@@ -15,8 +15,10 @@ import {
 import { theme } from '../../styles/theme';
 import HrFormModal from '../../components/modals/HrFormModal';
 import UpdateStatusModal from '../../components/modals/UpdateStatusModal';
+import ChangeJobModal from '../../components/modals/ChangeJobModal';
 import hrService from '../../services/hrService';
 import applicationService from '../../services/applicationService';
+import { getValidApplications, isApplicationClosed } from '../../constants/leaderboardHelper';
 
 export default function AdminHrScreen({ onNavigateTab, initialHr = null, initialFilter = "all" }) {
   const [hrs, setHrs] = useState([]);
@@ -41,6 +43,7 @@ export default function AdminHrScreen({ onNavigateTab, initialHr = null, initial
   }, [initialFilter]);
   const [candidateSearch, setCandidateSearch] = useState('');
   const [statusModalApp, setStatusModalApp] = useState(null);
+  const [changeJobApp, setChangeJobApp] = useState(null);
   const [newStatus, setNewStatus] = useState('');
   const [statusUpdating, setStatusUpdating] = useState(false);
 
@@ -116,7 +119,9 @@ export default function AdminHrScreen({ onNavigateTab, initialHr = null, initial
     });
   }, [hrs, searchQuery]);
 
-  // Compute applications and closed count for a given HR (including partner agentCodes)
+  const validApplications = useMemo(() => getValidApplications(applications), [applications]);
+
+  // Compute applications and closed count for a given HR (excluding Payment Pending / Unpaid)
   const getHrMetrics = (hrOrCode) => {
     const hr = typeof hrOrCode === 'object' && hrOrCode !== null ? hrOrCode : hrs.find((h) => h.referralCode === hrOrCode);
     const code = String(typeof hrOrCode === 'object' && hrOrCode !== null ? hrOrCode.referralCode : hrOrCode || '').toLowerCase();
@@ -125,13 +130,10 @@ export default function AdminHrScreen({ onNavigateTab, initialHr = null, initial
     const agentCodes = hr && Array.isArray(hr.agentCodes) ? hr.agentCodes : [];
     const matchCodes = [code, ...agentCodes.map((c) => String(c).toLowerCase())].filter(Boolean);
 
-    const hrApps = applications.filter((app) =>
+    const hrApps = validApplications.filter((app) =>
       matchCodes.includes(String(app.referredBy || '').toLowerCase())
     );
-    const closed = hrApps.filter((app) => {
-      const s = String(app.status || '').toLowerCase();
-      return ['selected', 'closed', 'joined', 'converted', 'hired'].some((c) => s.includes(c));
-    }).length;
+    const closed = hrApps.filter((app) => isApplicationClosed(app)).length;
     return { count: hrApps.length, closed, apps: hrApps };
   };
 
@@ -151,15 +153,12 @@ export default function AdminHrScreen({ onNavigateTab, initialHr = null, initial
     const matchCodes = [code, ...agentCodes].filter(Boolean);
     const targetName = String(activeHr.name || '').toLowerCase().trim();
 
-    return applications.filter((app) => {
-      const s = String(app.status || '').toLowerCase().trim();
-      // Exclude Payment Pending and Unpaid matching Web validApplications
-      if (s === 'payment pending' || s === 'unpaid') return false;
+    return validApplications.filter((app) => {
       const refBy = String(app.referredBy || '').toLowerCase().trim();
       const hrN = String(app.hrName || app.referringHrName || '').toLowerCase().trim();
       return matchCodes.includes(refBy) || (targetName && hrN && hrN === targetName);
     });
-  }, [activeHr, applications]);
+  }, [activeHr, validApplications]);
 
   const hrStats = useMemo(() => {
     const total = hrCandidates.length;
@@ -202,6 +201,10 @@ export default function AdminHrScreen({ onNavigateTab, initialHr = null, initial
       if (candidateFilter !== 'all') {
         const s = String(app.status || '').toLowerCase().trim();
         if (candidateFilter === 'document') {
+          const isFinalSel = !s.includes('l1') && !s.includes('l2') && (['selected', 'final selected'].includes(s) || (s.includes('select') && !s.includes('l1') && !s.includes('l2')));
+          const isFinalClo = ['closed', 'joined', 'converted', 'hired', 'enrollment', 'joined manipal'].includes(s) || s.includes('closed') || s.includes('joined');
+          const isFinalRej = ['rejected', 'not interested', 'cancelled'].includes(s) || s.includes('reject');
+          if (isFinalSel || isFinalClo || isFinalRej) return false;
           const isDoc = ['document submission', 'document submitted', 'documents submitted', 'documents submission', 'document verification'].includes(s) || s.includes('document');
           if (!isDoc) return false;
         } else if (candidateFilter === 'processing') {
@@ -483,6 +486,14 @@ return (
                       activeOpacity={0.8}
                     >
                       <Text style={styles.updateStatusBtnText}>Update Status</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={[styles.updateStatusBtn, { backgroundColor: '#eff6ff', borderWidth: 1, borderColor: '#bfdbfe' }]}
+                      onPress={() => setChangeJobApp(app)}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={[styles.updateStatusBtnText, { color: '#1d4ed8' }]}>💼 Change Job</Text>
                     </TouchableOpacity>
                   </View>
                 </View>
@@ -954,6 +965,19 @@ return (
           onUpdateStatus={async (appId, updatedStatus, adminNotes, extra) => {
             await applicationService.updateApplicationStatus(appId, updatedStatus, adminNotes, null, extra);
             setStatusModalApp(null);
+            loadData();
+          }}
+        />
+      )}
+
+      {/* Change Applied Job Modal */}
+      {changeJobApp && (
+        <ChangeJobModal
+          visible={Boolean(changeJobApp)}
+          application={changeJobApp}
+          onClose={() => setChangeJobApp(null)}
+          onSuccess={() => {
+            setChangeJobApp(null);
             loadData();
           }}
         />

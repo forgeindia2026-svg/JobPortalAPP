@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -16,11 +16,13 @@ import {
 } from 'react-native';
 import StatusBadge from '../../components/common/StatusBadge';
 import UpdateStatusModal from '../../components/modals/UpdateStatusModal';
+import ChangeJobModal from '../../components/modals/ChangeJobModal';
 import ScheduleInterviewModal from '../../components/modals/ScheduleInterviewModal';
 import ManualApplicationModal from '../../components/modals/ManualApplicationModal';
 import applicationService from '../../services/applicationService';
 import hrService from '../../services/hrService';
 import jobService from '../../services/jobService';
+import apiClient from '../../services/api';
 
 const STATUS_OPTIONS = [
   'All',
@@ -49,6 +51,7 @@ const BANK_BRAND_STYLES = {
   'hdfc': { bg: '#1d4ed8', border: 'rgba(255,255,255,0.22)' },
   'tata': { bg: '#1e3a8a', border: 'rgba(255,255,255,0.22)' },
   'suryoday': { bg: '#1e293b', border: 'rgba(255,255,255,0.22)' },
+  'hero': { bg: '#b91c1c', border: 'rgba(255,255,255,0.22)' },
   'icici': { bg: '#c2410c', border: 'rgba(255,255,255,0.22)' },
 };
 
@@ -74,6 +77,7 @@ const getNormalizedBankName = (rawName) => {
   if (n.includes('aditya birla') || n.includes('aditya')) return 'Aditya Birla Capital';
   if (n.includes('yes bank') || n.includes('yes')) return 'YES Bank';
   if (n.includes('suryoday')) return 'Suryoday Small Finance Bank';
+  if (n.includes('hero')) return 'Hero Housing Finance';
   return rawName || 'Corporate Partner';
 };
 
@@ -102,12 +106,16 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
   const [applications, setApplications] = useState([]);
   const [jobs, setJobs] = useState([]);
   const [hrs, setHrs] = useState([]);
+  const [agents, setAgents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
   // Filters
   const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState(initialFilter || 'All');
+  const searchInputRef = useRef(null);
+  const [statusFilter, setStatusFilter] = useState(
+    initialFilter && String(initialFilter).toLowerCase() === 'all' ? 'All' : (initialFilter || 'All')
+  );
   const [hrFilter, setHrFilter] = useState('All');
   const [dateFilter, setDateFilter] = useState('all');
 
@@ -117,6 +125,7 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
   const [statusModalVisible, setStatusModalVisible] = useState(false);
   const [interviewModalVisible, setInterviewModalVisible] = useState(false);
   const [manualModalVisible, setManualModalVisible] = useState(false);
+  const [changeJobApp, setChangeJobApp] = useState(null);
   const [selectedApp, setSelectedApp] = useState(null);
 
   // Reassign HR Modal
@@ -127,15 +136,17 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
 
   const loadData = useCallback(async () => {
     try {
-      const [appsData, jobsRes, hrsRes] = await Promise.all([
+      const [appsData, jobsRes, hrsRes, agentsRes] = await Promise.all([
         applicationService.getAllApplications({ limit: 500 }),
         jobService.getJobs({ limit: 100 }).catch(() => ({ jobs: [] })),
         hrService.getHrs().catch(() => ({ hrs: [] })),
+        apiClient.get('/api/users/agents/all').then(r => r.data).catch(() => []),
       ]);
 
       setApplications(appsData || []);
       setJobs(jobsRes.jobs || (Array.isArray(jobsRes) ? jobsRes : []));
       setHrs(hrsRes.hrs || (Array.isArray(hrsRes) ? hrsRes : []));
+      setAgents(Array.isArray(agentsRes) ? agentsRes : []);
     } catch (err) {
       console.error('Error fetching admin applications:', err);
     } finally {
@@ -147,6 +158,12 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    if (initialFilter) {
+      setStatusFilter(String(initialFilter).toLowerCase() === 'all' ? 'All' : initialFilter);
+    }
+  }, [initialFilter]);
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -183,11 +200,26 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
         if (cat !== 'today' && cat !== 'yesterday' && cat !== 'last7') return false;
       }
 
-      // 2. Status filter
-      if (statusFilter !== 'All') {
+      // 2. Status filter (matching Web categorization exactly)
+      if (statusFilter && statusFilter.toLowerCase() !== 'all') {
         const s = String(app.status || '').toLowerCase().trim();
         const f = statusFilter.toLowerCase().trim();
-        if (s !== f && !s.includes(f)) return false;
+        if (f === 'processing') {
+          const procStatuses = ['applied', 'shortlisted', 'follow up', 'under review', 'hr screening', 'processing', 'pending'];
+          if (!procStatuses.includes(s) || s.includes('interview') || s.includes('document')) return false;
+        } else if (f === 'selected') {
+          const selStatuses = ['selected', 'converted'];
+          if (!selStatuses.includes(s)) return false;
+        } else if (f === 'document submission' || f === 'document') {
+          const TERMINAL = ['rejected', 'not interested', 'cancelled', 'selected', 'closed', 'joined', 'joined manipal', 'converted', 'hired', 'enrollment'];
+          if (TERMINAL.includes(s) || s.includes('reject') || s.includes('select') || s.includes('close') || s.includes('join')) return false;
+          const isDoc = ['document submission', 'document submitted', 'documents submitted', 'documents submission', 'document verification'].includes(s) || s.includes('document');
+          if (!isDoc) return false;
+        } else if (f === 'rejected') {
+          if (!s.includes('reject') && !s.includes('not interested')) return false;
+        } else {
+          if (s !== f && !s.includes(f)) return false;
+        }
       }
 
       // 3. HR filter
@@ -396,23 +428,7 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
         </TouchableOpacity>
       </ScrollView>
 
-      {/* 3. Search Bar */}
-      <View style={styles.searchBarWrap}>
-        <Text style={styles.searchIcon}>🔍</Text>
-        <TextInput
-          style={styles.searchInput}
-          placeholder="Search name, phone, App ID..."
-          placeholderTextColor="#94a3b8"
-          value={searchTerm}
-          onChangeText={setSearchTerm}
-          autoCapitalize="none"
-        />
-        {searchTerm ? (
-          <TouchableOpacity onPress={() => setSearchTerm('')} style={styles.clearSearchBtn}>
-            <Text style={styles.clearSearchText}>✕</Text>
-          </TouchableOpacity>
-        ) : null}
-      </View>
+      {/* 3. Search Bar — REMOVED from here, rendered as fixed sibling above FlatList */}
 
       {/* 4. Two Compact Dropdowns: Status & HR */}
       <View style={styles.dropdownsGrid}>
@@ -441,6 +457,22 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
     </View>
   );
 
+  const hrsMap = useMemo(() => {
+    const map = {};
+    (hrs || []).forEach((h) => {
+      if (h.referralCode) map[h.referralCode] = h;
+    });
+    return map;
+  }, [hrs]);
+
+  const agentsMap = useMemo(() => {
+    const map = {};
+    (agents || []).forEach((a) => {
+      if (a.referralCode) map[a.referralCode] = a;
+    });
+    return map;
+  }, [agents]);
+
   // Render Candidate Application Card (Matching Website Screenshot)
   const renderItem = ({ item: app }) => {
     const cardBg = getBankCardBg(app.companyName);
@@ -452,8 +484,11 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
     const candidateDob = app.candidateDob || app.dob || app.candidateDetails?.dob || app.candidateQualification;
     const candidateLocation = app.candidateLocation || app.candidateDetails?.location || app.candidateDetails?.city;
     const candidateExp = app.candidateExperience || app.candidateDetails?.experience || 'Fresher';
-    const hrObj = hrs.find((h) => h.referralCode === app.referredBy);
-    const hrName = hrObj ? hrObj.name : (app.referredBy || 'Direct');
+    const hrObj = hrsMap[app.referredBy];
+    const agObj = agentsMap[app.referredBy];
+    const isPartner = Boolean(agObj || app.isPartnerReferral || app.partnerName);
+    const displayLabel = !app.referredBy || app.referredBy === 'Direct' ? '' : (isPartner ? 'Partner: ' : 'HR: ');
+    const hrName = hrObj ? hrObj.name : (agObj ? agObj.name : (app.partnerName || app.referringHrName || app.hrName || app.referredBy || 'Direct'));
     const paymentAmt = Number(app.paymentAmount) || 49;
     const incentiveAmt = Number(app.incentiveAmount) || (app.referredBy ? 200 : 0);
 
@@ -564,7 +599,7 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
             onPress={() => handleOpenReassignModal(app)}
             activeOpacity={0.7}
           >
-            <Text style={styles.hrRefLabel}>HR: </Text>
+            <Text style={styles.hrRefLabel}>{displayLabel}</Text>
             <Text style={styles.hrRefName}>{hrName}</Text>
             <Text style={styles.hrRefEditIcon}> ✎</Text>
           </TouchableOpacity>
@@ -589,6 +624,14 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
             activeOpacity={0.8}
           >
             <Text style={styles.updateStatusBtnText}>Update Status</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.changeJobBtn}
+            onPress={() => setChangeJobApp(app)}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.changeJobBtnText}>💼 Job</Text>
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -625,6 +668,27 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
 
   return (
     <View style={styles.container}>
+      {/* Fixed Search Bar outside FlatList so keyboard never dismisses on re-render */}
+      <View style={styles.searchBarWrap}>
+        <Text style={styles.searchIcon}>🔍</Text>
+        <TextInput
+          ref={searchInputRef}
+          style={styles.searchInput}
+          placeholder="Search name, phone, App ID..."
+          placeholderTextColor="#94a3b8"
+          value={searchTerm}
+          onChangeText={setSearchTerm}
+          autoCapitalize="none"
+          returnKeyType="search"
+          blurOnSubmit={false}
+        />
+        {searchTerm ? (
+          <TouchableOpacity onPress={() => { setSearchTerm(''); searchInputRef.current?.focus(); }} style={styles.clearSearchBtn}>
+            <Text style={styles.clearSearchText}>✕</Text>
+          </TouchableOpacity>
+        ) : null}
+      </View>
+
       <FlatList
         data={filteredApplications}
         renderItem={renderItem}
@@ -642,6 +706,10 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
         contentContainerStyle={styles.listContent}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         showsVerticalScrollIndicator={false}
+        initialNumToRender={8}
+        maxToRenderPerBatch={10}
+        windowSize={5}
+        removeClippedSubviews={true}
       />
 
       {/* Status Picker Modal */}
@@ -824,6 +892,21 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
         onSuccess={() => {
           setStatusModalVisible(false);
           setSelectedApp(null);
+          loadData();
+        }}
+        onUpdateStatus={async (appId, newStatus, adminNotes, extra) => {
+          await applicationService.updateApplicationStatus(appId, newStatus, adminNotes, null, extra);
+          loadData();
+        }}
+      />
+
+      {/* Change Applied Job Modal */}
+      <ChangeJobModal
+        visible={Boolean(changeJobApp)}
+        application={changeJobApp}
+        onClose={() => setChangeJobApp(null)}
+        onSuccess={() => {
+          setChangeJobApp(null);
           loadData();
         }}
       />
@@ -1232,6 +1315,21 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '800',
     color: '#0f172a',
+  },
+  changeJobBtn: {
+    flex: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.22)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.45)',
+    paddingVertical: 8,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  changeJobBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#ffffff',
   },
   interviewBtn: {
     flex: 1,

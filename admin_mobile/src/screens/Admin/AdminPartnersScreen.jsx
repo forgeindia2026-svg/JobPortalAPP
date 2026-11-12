@@ -15,8 +15,9 @@ import {
 import { theme } from '../../styles/theme';
 import hrService from '../../services/hrService';
 import applicationService from '../../services/applicationService';
+import ChangeJobModal from '../../components/modals/ChangeJobModal';
 import apiClient from '../../services/api';
-import { computePartnerLeaderboardStats } from '../../constants/leaderboardHelper';
+import { computePartnerLeaderboardStats, getValidApplications, isApplicationClosed } from '../../constants/leaderboardHelper';
 
 const CLOSED_STATUSES = ['closed', 'joined', 'joined manipal', 'converted', 'hired', 'enrollment'];
 
@@ -47,6 +48,7 @@ export default function AdminPartnersScreen() {
 
   // Status update modal for drill-down candidate
   const [statusModalApp, setStatusModalApp] = useState(null);
+  const [changeJobApp, setChangeJobApp] = useState(null);
   const [newStatus, setNewStatus] = useState('');
   const [statusUpdating, setStatusUpdating] = useState(false);
 
@@ -218,10 +220,12 @@ export default function AdminPartnersScreen() {
     });
   }, [partners, searchQuery]);
 
+  const validApplications = useMemo(() => getValidApplications(applications), [applications]);
+
   const getPartnerMetrics = (referralCode) => {
     if (!referralCode) return { count: 0, closed: 0, apps: [] };
-    const pApps = applications.filter((app) => String(app.referredBy || '').toLowerCase() === String(referralCode).toLowerCase());
-    const closed = pApps.filter((app) => CLOSED_STATUSES.includes(String(app.status || '').toLowerCase())).length;
+    const pApps = validApplications.filter((app) => String(app.referredBy || '').toLowerCase() === String(referralCode).toLowerCase());
+    const closed = pApps.filter((app) => isApplicationClosed(app)).length;
     return { count: pApps.length, closed, apps: pApps };
   };
 
@@ -229,8 +233,8 @@ export default function AdminPartnersScreen() {
   const partnerCandidates = useMemo(() => {
     if (!selectedPartnerForCandidates) return [];
     const code = String(selectedPartnerForCandidates.referralCode || '').toLowerCase();
-    return applications.filter((app) => String(app.referredBy || '').toLowerCase() === code);
-  }, [selectedPartnerForCandidates, applications]);
+    return validApplications.filter((app) => String(app.referredBy || '').toLowerCase() === code);
+  }, [selectedPartnerForCandidates, validApplications]);
 
   // Dedicated Partner Leaderboards (Top Sourced & Top Closers)
   const partnerLeaderboardStats = useMemo(() => {
@@ -524,6 +528,14 @@ export default function AdminPartnersScreen() {
                       activeOpacity={0.8}
                     >
                       <Text style={styles.updateStatusBtnText}>Update Status</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={[styles.updateStatusBtn, { backgroundColor: '#eff6ff', borderWidth: 1, borderColor: '#bfdbfe' }]}
+                      onPress={() => setChangeJobApp(app)}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={[styles.updateStatusBtnText, { color: '#1d4ed8' }]}>💼 Change Job</Text>
                     </TouchableOpacity>
                   </View>
                 </View>
@@ -1090,6 +1102,19 @@ export default function AdminPartnersScreen() {
           </View>
         </View>
       </Modal>
+
+      {/* Change Applied Job Modal */}
+      {changeJobApp && (
+        <ChangeJobModal
+          visible={Boolean(changeJobApp)}
+          application={changeJobApp}
+          onClose={() => setChangeJobApp(null)}
+          onSuccess={() => {
+            setChangeJobApp(null);
+            loadData();
+          }}
+        />
+      )}
     </View>
   );
 }

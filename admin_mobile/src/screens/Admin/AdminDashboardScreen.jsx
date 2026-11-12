@@ -299,8 +299,10 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
   // Document Submission Count
   const docSubmissionCount = useMemo(() => {
     const ids = new Set();
+    const TERMINAL = ['rejected', 'not interested', 'cancelled', 'selected', 'closed', 'joined', 'joined manipal', 'converted', 'hired', 'enrollment'];
     validApplications.forEach((a) => {
       const s = String(a.status || '').toLowerCase().trim();
+      if (TERMINAL.includes(s) || s.includes('reject') || s.includes('select') || s.includes('close') || s.includes('join')) return;
       if (
         ['document submission', 'document submitted', 'documents submitted', 'document verification'].includes(s) ||
         s.includes('document')
@@ -314,7 +316,15 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
         ['document submission', 'document submitted', 'documents submitted', 'document verification'].includes(s) ||
         s.includes('document')
       ) {
-        if (int.applicationId) ids.add(int.applicationId);
+        if (int.applicationId) {
+          const app = validApplications.find(a => String(a.id || a._id) === String(int.applicationId));
+          if (app) {
+            const appS = String(app.status || '').toLowerCase().trim();
+            if (!TERMINAL.includes(appS) && !appS.includes('reject') && !appS.includes('select') && !appS.includes('close') && !appS.includes('join')) {
+              ids.add(app.id || app._id);
+            }
+          }
+        }
       }
     });
     return ids.size;
