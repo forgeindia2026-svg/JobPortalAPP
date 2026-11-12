@@ -39,6 +39,8 @@ import AdminHierarchyScreen from '../screens/Admin/AdminHierarchyScreen';
 import BranchManagerDashboardScreen from '../screens/BranchManager/BranchManagerDashboardScreen';
 import HrManagerDashboardScreen from '../screens/HrManager/HrManagerDashboardScreen';
 import OffersTargetsScreen from '../screens/OffersTargets/OffersTargetsScreen';
+import OfferLettersScreen from '../screens/OffersTargets/OfferLettersScreen';
+import FollowUpScreen from '../screens/OffersTargets/FollowUpScreen';
 import HrJobOpeningsScreen from '../screens/Hr/HrJobOpeningsScreen';
 import TeamLeaderDashboardScreen from '../screens/TeamLeader/TeamLeaderDashboardScreen';
 import AdminClientDashboardScreen from '../screens/Admin/AdminClientDashboardScreen';
@@ -51,6 +53,7 @@ import HrAppliedScreen from '../screens/Hr/HrAppliedScreen';
 import HrInterviewsScreen from '../screens/Hr/HrInterviewsScreen';
 import HrIncentiveSlotScreen from '../screens/Hr/HrIncentiveSlotScreen';
 import HrIncentivesScreen from '../screens/Hr/HrIncentivesScreen';
+import PartnerWalletScreen from '../screens/Hr/PartnerWalletScreen';
 import HrPartnersScreen from '../screens/Hr/HrPartnersScreen';
 import HrSettingsScreen from '../screens/Hr/HrSettingsScreen';
 
@@ -318,18 +321,45 @@ function MenuIcon({ color, size = 22 }) {
   );
 }
 
+function HierarchyIcon({ color, size = 22 }) {
+  const nodeSize = 5;
+  const barW = size * 0.65;
+  return (
+    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+      {/* Top Root Node (Branch / Manager) */}
+      <View
+        style={{
+          width: nodeSize + 1,
+          height: nodeSize + 1,
+          borderRadius: 2,
+          backgroundColor: color,
+        }}
+      />
+      {/* Vertical Stem */}
+      <View style={{ width: 1.8, height: 3.5, backgroundColor: color }} />
+      {/* Horizontal Branch Bar */}
+      <View style={{ width: barW, height: 1.8, backgroundColor: color, borderRadius: 1 }} />
+      {/* Left and Right Vertical Drops */}
+      <View style={{ width: barW, flexDirection: 'row', justifyContent: 'space-between' }}>
+        <View style={{ width: 1.8, height: 3, backgroundColor: color }} />
+        <View style={{ width: 1.8, height: 3, backgroundColor: color }} />
+      </View>
+      {/* Two Child Nodes (Teams / Team Leaders) */}
+      <View style={{ width: barW + nodeSize - 1, flexDirection: 'row', justifyContent: 'space-between', marginTop: -1 }}>
+        <View style={{ width: nodeSize, height: nodeSize, borderRadius: 1.5, backgroundColor: color }} />
+        <View style={{ width: nodeSize, height: nodeSize, borderRadius: 1.5, backgroundColor: color }} />
+      </View>
+    </View>
+  );
+}
+
 const renderBottomIcon = (key, color, size = 22) => {
   switch (key) {
     case 'dashboard':
     case 'overview':
     case 'home':
       return <HomeIcon color={color} size={size} />;
-    case 'client_dashboard':
-          return {
-            title: 'Client Portal & Accounts',
-            content: <AdminClientDashboardScreen navigation={{}} />,
-          };
-        case 'applications':
+    case 'applications':
     case 'applied':
       return <AppliedIcon color={color} size={size} />;
     case 'payments':
@@ -339,25 +369,14 @@ const renderBottomIcon = (key, color, size = 22) => {
       return <PartnerIcon color={color} size={size} />;
     case 'employees':
       return <HrIcon color={color} size={size} />;
+    case 'hierarchy':
+    case 'branch':
+    case 'teams':
+      return <HierarchyIcon color={color} size={size} />;
     case 'interviews':
     case 'interview':
       return <CalendarIcon color={color} size={size} />;
-    case 'offer_targets':
-          return {
-            title: 'Offers & Targets 🔥',
-            content: <OffersTargetsScreen currentUser={currentUser} onNavigateTab={(t) => setAdminTab(t)} />,
-          };
-        case 'offers_targets':
-        return {
-          title: 'Offers & Targets 🔥',
-          content: <OffersTargetsScreen currentUser={currentUser} />,
-        };
-      case 'job_openings':
-        return {
-          title: 'Job Openings & Referral Links',
-          content: <HrJobOpeningsScreen currentUser={currentUser} />,
-        };
-      case 'incentives':
+    case 'incentives':
       return <GiftIcon color={color} size={size} />;
     case 'settings':
     case 'menu':
@@ -375,7 +394,21 @@ export default function AppNavigator() {
 
   // Admin Navigation State
   const [adminTab, setAdminTab] = useState('dashboard');
+  const [adminSelectedHr, setAdminSelectedHr] = useState(null);
+  const [adminHrFilter, setAdminHrFilter] = useState('all');
+  const [adminAppFilter, setAdminAppFilter] = useState('All');
   const [menuOpen, setMenuOpen] = useState(false);
+
+  const handleNavigateAdminTab = (tab, filter = 'All', hr = null) => {
+    if (tab === 'employees') {
+      setAdminSelectedHr(hr || null);
+      setAdminHrFilter(filter || 'all');
+    } else if (tab === 'applications') {
+      setAdminAppFilter(filter || 'All');
+    }
+    setAdminTab(tab);
+    setMenuOpen(false);
+  };
 
   // Dynamic counts matching the web admin sidebar
   const [counts, setCounts] = useState({
@@ -490,17 +523,23 @@ export default function AppNavigator() {
         case 'dashboard':
           return {
             title: 'Recruitment Dashboard Overview',
-            content: <AdminDashboardScreen onNavigateTab={(t) => setAdminTab(t)} />,
+            content: <AdminDashboardScreen onNavigateTab={handleNavigateAdminTab} />,
           };
         case 'applications':
           return {
             title: 'Candidate Applications',
-            content: <AdminApplicationsScreen onNavigateTab={(t) => setAdminTab(t)} />,
+            content: (
+              <AdminApplicationsScreen
+                currentUser={currentUser}
+                initialFilter={adminAppFilter}
+                onNavigateTab={handleNavigateAdminTab}
+              />
+            ),
           };
         case 'payments':
           return {
             title: 'Payment Transactions',
-            content: <AdminPaymentsScreen onNavigateTab={(t) => setAdminTab(t)} />,
+            content: <AdminPaymentsScreen onNavigateTab={handleNavigateAdminTab} />,
           };
         case 'interviews':
           return {
@@ -509,8 +548,14 @@ export default function AppNavigator() {
           };
         case 'employees':
           return {
-            title: 'HR Management',
-            content: <AdminHrScreen onNavigateTab={(t) => setAdminTab(t)} />,
+            title: adminSelectedHr ? `${adminSelectedHr.name}'s Candidates` : 'HR Management',
+            content: (
+              <AdminHrScreen
+                onNavigateTab={handleNavigateAdminTab}
+                initialHr={adminSelectedHr}
+                initialFilter={adminHrFilter}
+              />
+            ),
           };
         case 'partners':
           return {
@@ -552,6 +597,21 @@ export default function AppNavigator() {
             title: 'Analytics & Pipeline Reports',
             content: <AdminReportsScreen />,
           };
+        case 'offer_letters':
+          return {
+            title: 'Candidate Offer Letters',
+            content: <OfferLettersScreen currentUser={currentUser} />,
+          };
+        case 'offer_targets':
+          return {
+            title: 'Offers & Targets Dashboard',
+            content: <OffersTargetsScreen currentUser={currentUser} />,
+          };
+        case 'follow_ups':
+          return {
+            title: 'Follow-up Central',
+            content: <FollowUpScreen currentUser={currentUser} />,
+          };
         default:
           return {
             title: 'Recruitment Dashboard Overview',
@@ -577,6 +637,8 @@ export default function AppNavigator() {
       { key: 'hr_managers', label: '👑 HR Managers', icon: '👑' },
       { key: 'hierarchy', label: 'Branch & Teams', icon: '🏢' },
       { key: 'partners', label: 'Partners', icon: '👤+' },
+      { key: 'follow_ups', label: 'Follow-up Central 🎧', icon: '🎧' },
+      { key: 'offer_letters', label: 'Offer Letters 📄', icon: '📄' },
       { key: 'offer_targets', label: 'Offers & Targets 🔥', icon: '🎯' },
       { key: 'incentives', label: 'Incentives & Payouts', icon: '🎁' },
       { key: 'jobs', label: `Job Openings (${counts.jobs})`, icon: '💼' },
@@ -607,7 +669,7 @@ export default function AppNavigator() {
               badge: counts.pendingPayments,
             },
             { key: 'employees', label: 'HR' },
-      { key: 'hierarchy', label: 'Branch & Teams', icon: '🏢' },
+            { key: 'hierarchy', label: 'Branch & Teams' },
             { key: 'menu', label: 'Menu' },
           ].map((item) => {
             const isMenu = item.key === 'menu';
@@ -622,6 +684,10 @@ export default function AppNavigator() {
                   if (isMenu) {
                     handleOpenMenu();
                   } else {
+                    if (item.key === 'employees') {
+                      setAdminSelectedHr(null);
+                      setAdminHrFilter('all');
+                    }
                     setAdminTab(item.key);
                   }
                 }}
@@ -711,6 +777,10 @@ export default function AppNavigator() {
                         isSelected && styles.sidebarItemActive,
                       ]}
                       onPress={() => {
+                        if (item.key === 'employees') {
+                          setAdminSelectedHr(null);
+                          setAdminHrFilter('all');
+                        }
                         setAdminTab(item.key);
                         setMenuOpen(false);
                       }}
@@ -836,7 +906,18 @@ export default function AppNavigator() {
       case 'applied':
         return {
           title: 'Candidate Applications',
-          content: <HrAppliedScreen currentUser={currentUser} initialFilter={hrAppliedFilter} />,
+          content: <HrAppliedScreen currentUser={currentUser} initialFilter={hrAppliedFilter} onNavigateToOfferLetters={() => setHrTab('offer_letters')} />,
+        };
+      case 'offer_letters':
+        return {
+          title: 'Candidate Offer Letters',
+          content: <OfferLettersScreen currentUser={currentUser} />,
+        };
+      case 'offers_targets':
+      case 'offer_targets':
+        return {
+          title: 'Offers & Targets Dashboard',
+          content: <OffersTargetsScreen currentUser={currentUser} />,
         };
       case 'interviews':
       case 'interview':
@@ -858,6 +939,17 @@ export default function AppNavigator() {
         return {
           title: 'Incentives & Rewards',
           content: <HrIncentivesScreen currentUser={currentUser} />,
+        };
+      case 'wallet':
+        return {
+          title: 'Commission Wallet',
+          content: <PartnerWalletScreen currentUser={currentUser} />,
+        };
+      case 'follow_ups':
+      case 'follow_up':
+        return {
+          title: 'Follow-up Central',
+          content: <FollowUpScreen currentUser={currentUser} />,
         };
       case 'settings':
         return {
@@ -978,22 +1070,33 @@ export default function AppNavigator() {
 
             {/* Section Header Matching Website in Image 1 */}
             <View style={styles.sectionHeaderBox}>
-              <Text style={{ color: '#ffffff', fontSize: 16, fontWeight: '800' }}>HR Workspace</Text>
-              <Text style={{ color: '#94a3b8', fontSize: 11, marginTop: 2 }}>Manage your referrals</Text>
+              <Text style={{ color: '#ffffff', fontSize: 16, fontWeight: '800' }}>
+                {currentUser?.role === 'agent' ? 'Partner Workspace' : 'HR Workspace'}
+              </Text>
+              <Text style={{ color: '#94a3b8', fontSize: 11, marginTop: 2 }}>
+                {currentUser?.role === 'agent' ? 'Manage your candidates & earnings' : 'Manage your referrals'}
+              </Text>
             </View>
 
-            {/* Sidebar Navigation Items: Home, Bank Jobs, IT Jobs, Applied, Interview, Partners, Incentive Slot, Incentives, Offers & Targets, Settings */}
+            {/* Sidebar Navigation Items */}
             <ScrollView style={styles.drawerListScroll} showsVerticalScrollIndicator={false}>
               {[
                 { key: 'home', label: 'Overview', icon: '📊' },
                 { key: 'bank_jobs', label: `Bank Jobs (${counts.jobs || 17})`, icon: '💼' },
                 { key: 'it_jobs', label: `IT Jobs (${counts.itPrograms || 35})`, icon: '🎓' },
                 { key: 'applied', label: 'Applied', icon: '👥' },
+                { key: 'offer_letters', label: 'Offer Letters 📄', icon: '📄' },
                 { key: 'interviews', label: 'Interviews', icon: '📅' },
-                { key: 'partners', label: 'Partners', icon: '🤝' },
+                ...(currentUser?.role !== 'agent' ? [
+                  { key: 'partners', label: 'Partners', icon: '🤝' },
+                ] : []),
                 { key: 'incentive_slot', label: 'Incentive Slot', icon: '💼' },
                 { key: 'incentives', label: 'Incentives', icon: '🎁' },
-                { key: 'offers_targets', label: 'Offers & Targets 🔥', icon: '🎯' },
+                { key: 'wallet', label: 'My Wallet 💼', icon: '💰' },
+                ...(currentUser?.role !== 'agent' ? [
+                  { key: 'follow_ups', label: 'Follow-up Central 🎧', icon: '🎧' },
+                  { key: 'offers_targets', label: 'Offers & Targets 🔥', icon: '🎯' },
+                ] : []),
                 { key: 'settings', label: 'Settings', icon: '⚙️' },
               ].map((item) => {
                 const isSelected =

@@ -9,6 +9,8 @@ import {
   ActivityIndicator,
   Image,
   Linking,
+  TextInput,
+  Modal,
 } from 'react-native';
 import StatusBadge from '../../components/common/StatusBadge';
 import UpdateStatusModal from '../../components/modals/UpdateStatusModal';
@@ -18,50 +20,211 @@ import applicationService from '../../services/applicationService';
 import jobService from '../../services/jobService';
 import hrService from '../../services/hrService';
 import interviewService from '../../services/interviewService';
+import apiClient from '../../services/api';
 
-const CLOSED_STATUSES = ['selected', 'joined', 'converted', 'hired'];
+const CLOSED_STATUSES = ['selected', 'closed', 'joined', 'joined manipal', 'converted', 'hired'];
+
+// Bank Logos mapping
+const BANK_LOGOS = {
+  kotak: require('../../assets/images/logos/kotak_bank.png'),
+  hdfc: require('../../assets/images/logos/Hdfc.jpg'),
+  axis: require('../../assets/images/logos/axis_bank.png'),
+  bandhan: require('../../assets/images/logos/bandhan_bank.png'),
+  idfc: require('../../assets/images/logos/idfc_first_bank.png'),
+  aditya: require('../../assets/images/logos/aditya_birla.jpg'),
+  mahindra: require('../../assets/images/logos/mahindra_finance.png'),
+  tata: require('../../assets/images/logos/tata_aig.png'),
+  yes: require('../../assets/images/logos/Yes_Bank_Logo.jpg'),
+  suryoday: require('../../assets/images/logos/suryoday.webp'),
+  hero: require('../../assets/images/logos/hero_housing_finance.webp'),
+};
+
+const getBankLogo = (bankName) => {
+  const n = String(bankName || '').toLowerCase().trim();
+  if (n.includes('kotak')) return BANK_LOGOS.kotak;
+  if (n.includes('hdfc')) return BANK_LOGOS.hdfc;
+  if (n.includes('axis')) return BANK_LOGOS.axis;
+  if (n.includes('bandhan')) return BANK_LOGOS.bandhan;
+  if (n.includes('idfc')) return BANK_LOGOS.idfc;
+  if (n.includes('aditya') || n.includes('birla')) return BANK_LOGOS.aditya;
+  if (n.includes('mahindra')) return BANK_LOGOS.mahindra;
+  if (n.includes('tata')) return BANK_LOGOS.tata;
+  if (n.includes('yes')) return BANK_LOGOS.yes;
+  if (n.includes('suryoday')) return BANK_LOGOS.suryoday;
+  if (n.includes('hero')) return BANK_LOGOS.hero;
+  return require('../../assets/images/logo.png');
+};
+
+const getNormalizedBankName = (rawName) => {
+  const n = String(rawName || '').toLowerCase().trim();
+  if (n.includes('kotak')) return 'Kotak Mahindra Bank';
+  if (n.includes('mahindra finance') || (n.includes('mahindra') && !n.includes('kotak'))) return 'Mahindra Finance';
+  if (n.includes('hdfc life')) return 'HDFC Life';
+  if (n.includes('hdfc')) return 'HDFC Bank';
+  if (n.includes('idfc')) return 'IDFC First Bank';
+  if (n.includes('bandhan')) return 'Bandhan Bank';
+  if (n.includes('axis')) return 'Axis Bank';
+  if (n.includes('icici')) return 'ICICI Bank';
+  if (n.includes('tata aig') || n.includes('tata')) return 'TATA AIG';
+  if (n.includes('aditya birla') || n.includes('aditya')) return 'Aditya Birla Capital';
+  if (n.includes('yes bank') || n.includes('yes')) return 'YES Bank';
+  if (n.includes('suryoday')) return 'Suryoday Small Finance Bank';
+  if (n.includes('hero')) return 'Hero Housing Finance';
+  return rawName || 'Banking Partner';
+};
+
+const BANK_BRAND_STYLES = {
+  'aditya birla capital': { bg: '#b91c1c', border: 'rgba(255,255,255,0.25)', shadow: 'rgba(185, 28, 28, 0.45)' },
+  'bandhan bank': { bg: '#0284c7', border: 'rgba(255,255,255,0.25)', shadow: 'rgba(2, 132, 199, 0.45)' },
+  'kotak mahindra bank': { bg: '#002d62', border: 'rgba(255,255,255,0.25)', shadow: 'rgba(0, 45, 98, 0.45)' },
+  'idfc first bank': { bg: '#881337', border: 'rgba(255,255,255,0.25)', shadow: 'rgba(136, 19, 55, 0.45)' },
+  'axis bank': { bg: '#701a75', border: 'rgba(255,255,255,0.25)', shadow: 'rgba(112, 26, 117, 0.45)' },
+  'mahindra finance': { bg: '#be123c', border: 'rgba(255,255,255,0.25)', shadow: 'rgba(190, 18, 60, 0.45)' },
+  'yes bank': { bg: '#0369a1', border: 'rgba(255,255,255,0.25)', shadow: 'rgba(3, 105, 161, 0.45)' },
+  'hdfc life': { bg: '#1d4ed8', border: 'rgba(255,255,255,0.25)', shadow: 'rgba(29, 78, 216, 0.45)' },
+  'hdfc bank': { bg: '#1d4ed8', border: 'rgba(255,255,255,0.25)', shadow: 'rgba(29, 78, 216, 0.45)' },
+  'tata aig': { bg: '#1e3a8a', border: 'rgba(255,255,255,0.25)', shadow: 'rgba(30, 58, 138, 0.45)' },
+  'suryoday small finance bank': { bg: '#1e293b', border: 'rgba(255,255,255,0.25)', shadow: 'rgba(30, 41, 59, 0.45)' },
+  'hero housing finance': { bg: '#b91c1c', border: 'rgba(255,255,255,0.25)', shadow: 'rgba(185, 28, 28, 0.45)' },
+};
+
+const getBankBrandStyle = (bankName) => {
+  const lower = String(bankName || '').toLowerCase().trim();
+  for (const [key, val] of Object.entries(BANK_BRAND_STYLES)) {
+    if (lower.includes(key) || key.includes(lower)) return val;
+  }
+  return { bg: '#1e293b', border: 'rgba(255,255,255,0.25)', shadow: 'rgba(30, 41, 59, 0.45)' };
+};
+
+const getBankAppCategoryStatus = (app, interviewsList = []) => {
+  if (!app) return 'processing';
+  const s = String(app.status || '').toLowerCase().trim();
+
+  // 1. Rejected
+  if (['rejected', 'not interested'].includes(s)) return 'rejected';
+
+  // 2. Closed
+  if (CLOSED_STATUSES.includes(s)) return 'closed';
+
+  // 3. Selected
+  if (!s.includes('l1') && !s.includes('l2') && (['selected', 'final selected'].includes(s) || (s.includes('select') && !s.includes('l1') && !s.includes('l2')))) return 'selected';
+
+  // 4. Document Submission / Verification
+  const hasDocInterview = (interviewsList || []).some((i) => {
+    const match =
+      (i.applicationId && (String(i.applicationId) === String(app.id) || String(i.applicationId) === String(app._id))) ||
+      (i.candidateId && String(i.candidateId) === String(app.candidateId));
+    if (!match) return false;
+    const intStatus = String(i.status || '').toLowerCase().trim();
+    return intStatus.includes('document');
+  });
+  if (s.includes('document') || s === 'document submission' || s === 'document submitted' || hasDocInterview) {
+    return 'document';
+  }
+
+  // 5. Interviews
+  const hasActiveInterview = (interviewsList || []).some((i) => {
+    const match =
+      (i.applicationId && (String(i.applicationId) === String(app.id) || String(i.applicationId) === String(app._id))) ||
+      (i.candidateId && String(i.candidateId) === String(app.candidateId));
+    if (!match) return false;
+    const intStatus = String(i.status || '').toLowerCase().trim();
+    if (['rejected', 'not interested', 'cancelled'].includes(intStatus)) return false;
+    return true;
+  });
+  if (s.includes('l1') || s.includes('l2') || s.includes('interview') || hasActiveInterview) {
+    return 'interview';
+  }
+
+  return 'processing';
+};
 
 export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [kpis, setKpis] = useState(null);
   const [allApplications, setAllApplications] = useState([]);
-  const [recentApplications, setRecentApplications] = useState([]);
   const [jobs, setJobs] = useState([]);
   const [hrs, setHrs] = useState([]);
   const [interviews, setInterviews] = useState([]);
+  const [branchManagers, setBranchManagers] = useState([]);
+  const [teamLeaders, setTeamLeaders] = useState([]);
+  const [itProjects, setItProjects] = useState([]);
+
+  // Sub-views
+  const [viewUpcomingIncentives, setViewUpcomingIncentives] = useState(false);
+  const [selectedHrForUpcoming, setSelectedHrForUpcoming] = useState(null);
+  const [selectedBankForDashboard, setSelectedBankForDashboard] = useState(null);
+  const [dashboardBankStatusFilter, setDashboardBankStatusFilter] = useState('all');
+  const [dashboardBankSearch, setDashboardBankSearch] = useState('');
+
+  // Branch IT Projects Drilldown Modal State
+  const [selectedBranchForProjects, setSelectedBranchForProjects] = useState(null);
+  const [branchProjectsModalVisible, setBranchProjectsModalVisible] = useState(false);
+  const [branchProjectsTab, setBranchProjectsTab] = useState('projects'); // 'projects' | 'employees'
+  const [expandedProjectId, setExpandedProjectId] = useState(null);
+  const [expandedMemberName, setExpandedMemberName] = useState(null);
 
   // Modals
   const [selectedApp, setSelectedApp] = useState(null);
   const [statusModalVisible, setStatusModalVisible] = useState(false);
-  const [interviewModalVisible, setInterviewModalVisible] = useState(false);
+  const [scheduleModalVisible, setScheduleModalVisible] = useState(false);
 
-  const loadData = useCallback(async () => {
+  const fetchDashboardData = useCallback(async () => {
     try {
-      const [reportData, apps, jobsList, hrsList, intList] = await Promise.all([
-        reportService.getDashboardReports().catch(() => null),
-        applicationService.getApplications().catch(() => []),
-        jobService.getJobs().catch(() => []),
-        hrService.getHrs().catch(() => []),
-        interviewService.getInterviews().catch(() => []),
+      const [kpiRes, appsRes, jobsRes, hrsRes, interviewsRes, bmRes, tlRes, itRes] = await Promise.allSettled([
+        reportService.getKpis(),
+        applicationService.getAllApplications({ limit: 500 }),
+        jobService.getJobs({ limit: 100 }),
+        hrService.getHrs(),
+        interviewService.getInterviews(),
+        apiClient.get('/api/users/branch-managers'),
+        apiClient.get('/api/users/team-leaders'),
+        apiClient.get('/api/branch-it-projects'),
       ]);
 
-      if (reportData) setKpis(reportData);
-      const appsList = Array.isArray(apps) ? apps : [];
-      setAllApplications(appsList);
-      setJobs(Array.isArray(jobsList) ? jobsList : []);
-      setHrs(Array.isArray(hrsList) ? hrsList : []);
-      setInterviews(Array.isArray(intList) ? intList : []);
+      if (kpiRes.status === 'fulfilled') {
+        const kData = kpiRes.value;
+        setKpis(kData?.kpis ? kData : { kpis: kData || {} });
+      }
 
-      const validApps = appsList.filter(
-        (a) => (a.status || '').toLowerCase() !== 'payment pending'
-      );
-      const sortedApps = [...validApps].sort(
-        (a, b) => new Date(b.appliedAt || 0) - new Date(a.appliedAt || 0)
-      );
-      setRecentApplications(sortedApps.slice(0, 6));
+      if (appsRes.status === 'fulfilled') {
+        const appsData = appsRes.value;
+        const appsList = Array.isArray(appsData) ? appsData : (appsData?.applications || []);
+        setAllApplications(appsList);
+      }
+
+      if (jobsRes.status === 'fulfilled') {
+        const jobsData = jobsRes.value;
+        setJobs(Array.isArray(jobsData) ? jobsData : (jobsData?.jobs || []));
+      }
+
+      if (hrsRes.status === 'fulfilled') {
+        const hrsData = hrsRes.value;
+        setHrs(Array.isArray(hrsData) ? hrsData : (hrsData?.hrs || []));
+      }
+
+      if (interviewsRes.status === 'fulfilled') {
+        const intData = interviewsRes.value;
+        setInterviews(Array.isArray(intData) ? intData : (intData?.interviews || []));
+      }
+
+      if (bmRes.status === 'fulfilled') {
+        const bmsData = bmRes.value?.data;
+        setBranchManagers(Array.isArray(bmsData) ? bmsData : []);
+      }
+
+      if (tlRes.status === 'fulfilled') {
+        const tlsData = tlRes.value?.data;
+        setTeamLeaders(Array.isArray(tlsData) ? tlsData : []);
+      }
+
+      if (itRes.status === 'fulfilled') {
+        const itData = itRes.value?.data;
+        setItProjects(Array.isArray(itData) ? itData : []);
+      }
     } catch (err) {
-      console.error('Error loading admin dashboard:', err);
+      console.log('Error fetching admin dashboard data:', err);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -69,78 +232,155 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
   }, []);
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    fetchDashboardData();
+  }, [fetchDashboardData]);
 
   const onRefresh = () => {
     setRefreshing(true);
-    loadData();
+    fetchDashboardData();
   };
 
-  const handleUpdateStatusSuccess = async (appId, newStatus, adminNotes) => {
-    await applicationService.updateApplicationStatus(appId, newStatus, adminNotes);
-    loadData();
-  };
-
-  // Valid applications excluding 'Payment Pending' (matches web logic: status !== 'Payment Pending')
+  // Valid applications (excluding Payment Pending)
   const validApplications = useMemo(() => {
     return allApplications.filter(
-      (a) => (a.status || '').toLowerCase() !== 'payment pending'
+      (app) => app.status !== 'Payment Pending' && app.status !== 'unpaid'
     );
   }, [allApplications]);
 
-  // Metrics from report or calculations
-  const metrics = kpis?.kpis || kpis || {};
-  const totalJobs = metrics.totalJobs ?? jobs.length;
-  const activeJobs =
-    metrics.activeJobs ??
-    jobs.filter((j) => (j.status || '').toLowerCase() === 'active').length;
-  const totalCandidates =
-    metrics.totalCandidates ??
-    (validApplications.length > 0 ? validApplications.length : 1);
-  const scheduledInterviews =
-    interviews.length || (metrics.scheduledInterviews ?? 0);
+  // Total Candidates
+  const totalCandidates = useMemo(() => {
+    if (kpis?.kpis?.totalCandidates) return kpis.kpis.totalCandidates;
+    const uniqueCandidates = new Set();
+    validApplications.forEach((a) => {
+      const id = a.candidateId || a.candidateDetails?.mobile || a.candidateMobile || a.candidateEmail;
+      if (id) uniqueCandidates.add(id);
+    });
+    return uniqueCandidates.size > 0 ? uniqueCandidates.size : validApplications.length;
+  }, [kpis, validApplications]);
 
-  // Status counts matching exact website bundle logic
+  // Processing Count
   const processingCount = useMemo(() => {
-    return validApplications.filter(
-      (a) =>
-        ![
-          'selected',
-          'joined',
-          'converted',
-          'hired',
-          'rejected',
-          'not interested',
-        ].includes(String(a.status || '').toLowerCase())
-    ).length;
+    return validApplications.filter((a) => {
+      const s = String(a.status || '').toLowerCase().trim();
+      return (
+        !CLOSED_STATUSES.includes(s) &&
+        !['rejected', 'not interested'].includes(s) &&
+        !s.includes('interview') &&
+        !s.includes('document')
+      );
+    }).length;
   }, [validApplications]);
 
+  // Active Interviews
+  const activeInterviews = useMemo(() => {
+    return (interviews || []).filter((int) => {
+      const intStatus = String(int.status || '').toLowerCase().trim();
+      if (['rejected', 'not interested', 'cancelled'].includes(intStatus)) return false;
+      if (['selected', 'hired', 'converted'].includes(intStatus)) return false;
+      if (intStatus.includes('document')) return false;
+
+      const app = validApplications.find(
+        (a) =>
+          (int.applicationId && String(a.id) === String(int.applicationId)) ||
+          (int.candidateId && String(a.candidateId) === String(int.candidateId))
+      );
+
+      if (app) {
+        const appStatus = String(app.status || '').toLowerCase().trim();
+        if (appStatus === 'payment pending' || appStatus === 'unpaid') return false;
+        if (['rejected', 'not interested'].includes(appStatus)) return false;
+        if (appStatus.includes('document')) return false;
+        if (CLOSED_STATUSES.includes(appStatus)) return false;
+      }
+      return true;
+    });
+  }, [interviews, validApplications]);
+
+  // Document Submission Count
+  const docSubmissionCount = useMemo(() => {
+    const ids = new Set();
+    validApplications.forEach((a) => {
+      const s = String(a.status || '').toLowerCase().trim();
+      if (
+        ['document submission', 'document submitted', 'documents submitted', 'document verification'].includes(s) ||
+        s.includes('document')
+      ) {
+        ids.add(a.id || a._id);
+      }
+    });
+    (interviews || []).forEach((int) => {
+      const s = String(int.status || '').toLowerCase().trim();
+      if (
+        ['document submission', 'document submitted', 'documents submitted', 'document verification'].includes(s) ||
+        s.includes('document')
+      ) {
+        if (int.applicationId) ids.add(int.applicationId);
+      }
+    });
+    return ids.size;
+  }, [validApplications, interviews]);
+
+  // Selected Count
   const selectedCount = useMemo(() => {
-    if (metrics.selectedCandidates !== undefined && metrics.selectedCandidates !== null) {
-      return metrics.selectedCandidates;
-    }
-    return validApplications.filter((a) =>
-      CLOSED_STATUSES.includes(String(a.status || '').toLowerCase())
-    ).length;
-  }, [validApplications, metrics.selectedCandidates]);
-
-  const rejectedCount = useMemo(() => {
-    return validApplications.filter((a) =>
-      ['rejected', 'not interested'].includes(String(a.status || '').toLowerCase())
-    ).length;
+    return validApplications.filter((a) => {
+      const s = String(a.status || '').toLowerCase().trim();
+      return !s.includes('l1') && !s.includes('l2') && ['selected', 'converted', 'final selected'].includes(s);
+    }).length;
   }, [validApplications]);
 
-  const pendingPaymentsCount = useMemo(() => {
-    return allApplications.filter(
-      (a) => (a.status || '').toLowerCase() === 'payment pending'
-    ).length;
-  }, [allApplications]);
+  // Rejected Count
+  const rejectedCount = useMemo(() => {
+    return validApplications.filter((a) => {
+      const s = String(a.status || '').toLowerCase().trim();
+      return ['rejected', 'not interested'].includes(s);
+    }).length;
+  }, [validApplications]);
 
-  // Calculate Upcoming HR Incentives matching website bundle Ia() formula
-  const upcomingIncentives = useMemo(() => {
-    let total = 0;
-    hrs.forEach((hr) => {
+  // Jobs metrics
+  const totalJobs = jobs.length;
+  const activeJobs = jobs.filter((j) => j.status === 'Active' || j.status === 'active').length;
+
+  // Manipal Payout Candidates
+  const manipalPayoutCandidates = useMemo(() => {
+    return validApplications.filter((app) => {
+      const s = String(app.status || '').toLowerCase().trim();
+      const isJoinedManipal = s === 'joined manipal' || s.includes('joined manipal');
+      const isExplicitlyPaid = String(app.manipalPayoutStatus || '').toLowerCase() === 'paid';
+      return isJoinedManipal || isExplicitlyPaid;
+    });
+  }, [validApplications]);
+
+  const manipalPaidCount = useMemo(() => {
+    return manipalPayoutCandidates.filter(
+      (a) => String(a.manipalPayoutStatus || '').toLowerCase() === 'paid'
+    ).length;
+  }, [manipalPayoutCandidates]);
+
+  const manipalPendingCount = useMemo(() => {
+    return manipalPayoutCandidates.filter(
+      (a) => String(a.manipalPayoutStatus || 'pending').toLowerCase() !== 'paid'
+    ).length;
+  }, [manipalPayoutCandidates]);
+
+  // Click Stats
+  const totalHrClicks = useMemo(() => {
+    return hrs.reduce((sum, h) => sum + (Number(h.linkClicks) || 0), 0);
+  }, [hrs]);
+
+  const effectiveDirectClicks = useMemo(() => {
+    return validApplications.filter((a) => !a.referredBy || a.referredBy === 'DIRECT').length;
+  }, [validApplications]);
+
+  const grandTotalClicks = totalHrClicks + effectiveDirectClicks;
+
+  // HR Upcoming Incentives Calculation
+  const upcomingIncentivesData = useMemo(() => {
+    const results = [];
+    (hrs || []).forEach((hr) => {
+      let upcomingAmount = 0;
+      let upcomingCount = 0;
+      const upcomingApps = [];
+
       const hrCode = String(hr.referralCode || '').toLowerCase();
       const agentCodes = Array.isArray(hr.agentCodes) ? hr.agentCodes : [];
       const matchCodes = [hrCode, ...agentCodes].filter(Boolean);
@@ -150,52 +390,51 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
       );
 
       hrApps.forEach((app) => {
-        let inc =
-          hr.role === 'agent' || hr.role === 'franchise'
-            ? app.agentIncentiveAmount
-            : app.incentiveAmount;
+        const s = String(app.status || '').toLowerCase().trim();
+        const isClosed = CLOSED_STATUSES.includes(s) || ['rejected', 'not interested'].includes(s);
+        if (isClosed) return;
 
-        if (!Number(inc) && jobs.length > 0) {
-          let matchedJob = jobs.find((j) => j.id === app.jobId);
-          if (!matchedJob) {
-            matchedJob = jobs.find(
-              (j) =>
-                (j.title || '').trim().toLowerCase() ===
-                  (app.jobTitle || '').trim().toLowerCase() &&
-                (j.companyName || '').trim().toLowerCase() ===
-                  (app.companyName || '').trim().toLowerCase()
-            );
+        const job = jobs.find((j) => String(j.id) === String(app.jobId));
+        let amount = 0;
+        if (job) {
+          const cat = String(job.category || job.categoryId || '').toLowerCase();
+          if (cat.includes('it') || cat.includes('training')) {
+            amount = 10000;
+          } else {
+            amount = Number(job.baseIncentive || job.incentiveAmount || 500);
           }
-          if (matchedJob) {
-            const isPaid = Number(app.paymentAmount) >= 1499 || matchedJob.isFicFlow;
-            inc =
-              hr.role === 'agent' || hr.role === 'franchise'
-                ? isPaid
-                  ? Number(matchedJob.partnerIncentivePaid) || 0
-                  : Number(matchedJob.partnerIncentiveFree) || 0
-                : isPaid
-                ? Number(matchedJob.hrIncentivePaid) || 0
-                : Number(matchedJob.hrIncentiveFree) || 0;
-          }
+        } else {
+          amount = 500;
         }
 
-        const amount = Number(inc) || 0;
-        const isClosed = CLOSED_STATUSES.includes(String(app.status || '').toLowerCase());
-        const isRejected = ['rejected', 'not interested'].includes(
-          String(app.status || '').toLowerCase()
-        );
-
-        if (!isClosed && !isRejected) {
-          total += amount;
-        }
+        upcomingCount++;
+        upcomingAmount += amount;
+        upcomingApps.push(app);
       });
+
+      if (upcomingCount > 0 || upcomingAmount > 0) {
+        results.push({
+          hr,
+          hrName: hr.name || 'HR Partner',
+          upcomingCount,
+          upcomingAmount,
+          applications: upcomingApps,
+        });
+      }
     });
-    return total;
+
+    return results.sort((a, b) => b.upcomingAmount - a.upcomingAmount);
   }, [hrs, validApplications, jobs]);
+
+  const upcomingIncentives = useMemo(() => {
+    return upcomingIncentivesData.reduce((sum, item) => sum + item.upcomingAmount, 0);
+  }, [upcomingIncentivesData]);
 
   // Leaderboard Stats: Top Sourced & Top Closers per HR
   const hrLeaderboardStats = useMemo(() => {
-    return hrs.map((hr) => {
+    return hrs
+      .filter(hr => hr.name !== '__FOLLOW_UP_HR_MARKER__' && !String(hr.email || '').startsWith('fu_'))
+      .map((hr) => {
       const hrCode = String(hr.referralCode || '').toLowerCase();
       const agentCodes = Array.isArray(hr.agentCodes) ? hr.agentCodes : [];
       const matchCodes = [hrCode, ...agentCodes].filter(Boolean);
@@ -215,16 +454,134 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
     });
   }, [hrs, validApplications]);
 
+  // Dynamic Branch Operations Calculation (Matching HR Manager & Web)
+  const branchSummaries = useMemo(() => {
+    return branchManagers.map((b) => {
+      const bLower = (b.branch || '').toLowerCase().trim();
+      const bTls = teamLeaders.filter(
+        (t) => t.branchManagerId === b.id || (t.branch && t.branch.toLowerCase().trim() === bLower)
+      );
+      const bTlIds = new Set(bTls.map((t) => t.id));
+
+      const allBranchHrs = hrs.filter(
+        (h) =>
+          bTlIds.has(h.teamLeaderId) ||
+          h.branchManagerId === b.id ||
+          (h.branch && h.branch.toLowerCase().trim() === bLower)
+      );
+
+      const bHrCodes = new Set();
+      allBranchHrs.forEach((h) => {
+        if (h.referralCode) bHrCodes.add(h.referralCode.toLowerCase().trim());
+        if (Array.isArray(h.agentCodes)) {
+          h.agentCodes.forEach((ac) => bHrCodes.add(String(ac).toLowerCase().trim()));
+        }
+      });
+
+      const bApps = validApplications.filter((a) => {
+        const code = String(a.referredBy || '').toLowerCase().trim();
+        const directBranch = String(a.branch || a.branchName || '').toLowerCase().trim();
+        return bHrCodes.has(code) || (bLower && directBranch === bLower);
+      });
+
+      const selected = bApps.filter((a) => {
+        const s = String(a.status || '').toLowerCase().trim();
+        return ['selected', 'converted', 'hired', 'joined', 'joined manipal'].includes(s) || s.includes('select');
+      });
+
+      // Filter IT Projects belonging to this branch
+      const bProjects = (itProjects || []).filter((p) => {
+        const pBranch = String(p.branch || '').toLowerCase().trim();
+        return (
+          p.branchManagerId === b.id ||
+          (bLower && (pBranch === bLower || pBranch.includes(bLower) || bLower.includes(pBranch)))
+        );
+      });
+
+      // Group projects by projectName
+      const projectMap = new Map();
+      bProjects.forEach((p) => {
+        const pName = (p.projectName || 'General Project').trim();
+        const key = pName.toLowerCase();
+        if (!projectMap.has(key)) {
+          projectMap.set(key, {
+            id: p.id || key,
+            name: pName,
+            branch: p.branch,
+            description: p.description || '',
+            deadline: p.deadline || '',
+            status: p.status || 'In Progress',
+            members: [],
+          });
+        }
+        const proj = projectMap.get(key);
+        proj.members.push({
+          id: p.id,
+          name: p.memberName,
+          role: p.memberRole || 'Developer',
+          status: p.status || 'In Progress',
+          deadline: p.deadline || '',
+          description: p.description || '',
+          emailProofUrl: p.emailProofUrl || '',
+        });
+        if (p.status === 'Completed' && proj.status !== 'In Progress') {
+          proj.status = 'Completed';
+        }
+        if (p.status === 'In Progress') {
+          proj.status = 'In Progress';
+        }
+      });
+      const groupedProjects = Array.from(projectMap.values());
+
+      // Group by Employee / Member
+      const memberMap = new Map();
+      bProjects.forEach((p) => {
+        const mName = (p.memberName || '').trim();
+        if (!mName) return;
+        const key = mName.toLowerCase();
+        if (!memberMap.has(key)) {
+          memberMap.set(key, {
+            name: mName,
+            role: p.memberRole || 'Developer',
+            branch: p.branch,
+            projects: [],
+          });
+        }
+        memberMap.get(key).projects.push({
+          id: p.id,
+          name: p.projectName,
+          role: p.memberRole || 'Developer',
+          status: p.status || 'In Progress',
+          deadline: p.deadline || '',
+        });
+      });
+      const groupedMembers = Array.from(memberMap.values());
+
+      return {
+        branchId: b.id,
+        branchName: b.branch || 'Branch',
+        managerName: b.name || 'Branch Manager',
+        location: b.location || b.branch || 'Branch Office',
+        totalTls: bTls.length,
+        totalHrs: allBranchHrs.length,
+        totalApplications: bApps.length,
+        selectedCandidates: selected.length,
+        itProjectsCount: groupedProjects.length,
+        itMembersCount: groupedMembers.length,
+        groupedProjects,
+        groupedMembers,
+      };
+    });
+  }, [branchManagers, teamLeaders, hrs, validApplications, itProjects]);
+
   const topApplicationsReceived = useMemo(() => {
     return [...hrLeaderboardStats]
-      .sort((a, b) => b.totalSourced - a.totalSourced)
-      .slice(0, 5);
+      .sort((a, b) => b.totalSourced - a.totalSourced);
   }, [hrLeaderboardStats]);
 
   const topClosers = useMemo(() => {
     return [...hrLeaderboardStats]
-      .sort((a, b) => b.totalClosed - a.totalClosed)
-      .slice(0, 5);
+      .sort((a, b) => b.totalClosed - a.totalClosed);
   }, [hrLeaderboardStats]);
 
   // Rank badge and avatar styling for leaderboards
@@ -261,9 +618,138 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
     };
   };
 
+  // 10 Banks Grouping (Matching Website AdminDashboard)
+  const adminBankGroups = useMemo(() => {
+    const knownBanks = [
+      'Aditya Birla Capital',
+      'Bandhan Bank',
+      'Kotak Mahindra Bank',
+      'IDFC First Bank',
+      'Axis Bank',
+      'Mahindra Finance',
+      'YES Bank',
+      'HDFC Life',
+      'TATA AIG',
+      'Suryoday Small Finance Bank',
+      'Hero Housing Finance',
+    ];
 
-  // 8 KPI Cards exactly matching the web dashboard layout & styling
+    const map = {};
+    knownBanks.forEach((name) => {
+      map[name] = {
+        bankName: name,
+        logo: getBankLogo(name),
+        totalCount: 0,
+        processing: 0,
+        interview: 0,
+        document: 0,
+        selected: 0,
+        closed: 0,
+        rejected: 0,
+        applications: [],
+      };
+    });
+
+    validApplications.forEach((app) => {
+      const bName = getNormalizedBankName(app.companyName);
+      if (!map[bName]) {
+        map[bName] = {
+          bankName: bName,
+          logo: getBankLogo(bName),
+          totalCount: 0,
+          processing: 0,
+          interview: 0,
+          document: 0,
+          selected: 0,
+          closed: 0,
+          rejected: 0,
+          applications: [],
+        };
+      }
+
+      map[bName].totalCount++;
+      map[bName].applications.push(app);
+
+      const cat = getBankAppCategoryStatus(app, interviews);
+      if (cat === 'selected') map[bName].selected++;
+      else if (cat === 'closed') map[bName].closed++;
+      else if (cat === 'rejected') map[bName].rejected++;
+      else if (cat === 'interview') map[bName].interview++;
+      else if (cat === 'document') map[bName].document++;
+      else map[bName].processing++;
+    });
+
+    return Object.values(map).sort((a, b) => b.totalCount - a.totalCount || a.bankName.localeCompare(b.bankName));
+  }, [validApplications, interviews]);
+
+  // Selected Bank Object & its Candidates
+  const selectedAdminBankObj = useMemo(() => {
+    if (!selectedBankForDashboard) return null;
+    return (
+      adminBankGroups.find(
+        (b) => b.bankName.toLowerCase() === selectedBankForDashboard.toLowerCase()
+      ) || {
+        bankName: selectedBankForDashboard,
+        logo: getBankLogo(selectedBankForDashboard),
+        totalCount: 0,
+        processing: 0,
+        interview: 0,
+        document: 0,
+        selected: 0,
+        closed: 0,
+        rejected: 0,
+        applications: [],
+      }
+    );
+  }, [adminBankGroups, selectedBankForDashboard]);
+
+  // Filter candidates for the selected bank
+  const filteredDashboardBankCandidates = useMemo(() => {
+    if (!selectedBankForDashboard) return [];
+
+    let list = validApplications.filter((app) => {
+      const appBank = getNormalizedBankName(app.companyName);
+      return appBank.toLowerCase() === selectedBankForDashboard.toLowerCase();
+    });
+
+    // Status Filter
+    if (dashboardBankStatusFilter !== 'all') {
+      list = list.filter((app) => {
+        const cat = getBankAppCategoryStatus(app, interviews);
+        return cat === dashboardBankStatusFilter;
+      });
+    }
+
+    // Search query
+    if (dashboardBankSearch.trim()) {
+      const q = dashboardBankSearch.toLowerCase().trim();
+      list = list.filter((app) => {
+        const name = String(app.candidateName || app.candidateDetails?.name || '').toLowerCase();
+        const mobile = String(app.candidateMobile || app.candidateDetails?.mobile || '').toLowerCase();
+        const email = String(app.candidateEmail || app.candidateDetails?.email || '').toLowerCase();
+        const role = String(app.jobTitle || '').toLowerCase();
+        const ref = String(app.referredBy || '').toLowerCase();
+        return name.includes(q) || mobile.includes(q) || email.includes(q) || role.includes(q) || ref.includes(q);
+      });
+    }
+
+    return list;
+  }, [validApplications, selectedBankForDashboard, dashboardBankStatusFilter, dashboardBankSearch, interviews]);
+
+  // 11 KPI Cards matching Web Layout & Styling
   const kpiCards = [
+    {
+      id: 'applications',
+      iconText: '📋',
+      value: validApplications.length,
+      label: 'Applications Received',
+      bg: '#fffbeb',
+      border: '#fcd34d',
+      iconBg: '#fef3c7',
+      valueColor: '#78350f',
+      labelColor: '#78350f',
+      onPress: () => onNavigateTab && onNavigateTab('applications'),
+    },
     {
       id: 'candidates',
       iconText: '👥',
@@ -277,33 +763,21 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
       onPress: () => onNavigateTab && onNavigateTab('applications'),
     },
     {
-      id: 'applications',
-      iconText: '📄',
-      value: validApplications.length,
-      label: 'Applications Received',
-      bg: '#fffbeb',
-      border: '#fcd34d',
-      iconBg: '#fef3c7',
-      valueColor: '#78350f',
-      labelColor: '#78350f',
-      onPress: () => onNavigateTab && onNavigateTab('applications'),
-    },
-    {
       id: 'processing',
-      iconText: '🔄',
-      value: processingCount,
+      iconText: '⏱️',
+      value: processingCount < 10 ? `0${processingCount}` : processingCount,
       label: 'Processing',
       bg: '#e0e7ff',
       border: '#a5b4fc',
       iconBg: '#c7d2fe',
       valueColor: '#312e81',
       labelColor: '#312e81',
-      onPress: () => onNavigateTab && onNavigateTab('applications'),
+      onPress: () => onNavigateTab && onNavigateTab('applications', 'Processing'),
     },
     {
       id: 'interviews',
       iconText: '📅',
-      value: scheduledInterviews,
+      value: activeInterviews.length,
       label: 'Interviews Scheduled',
       bg: '#fdf4ff',
       border: '#f0abfc',
@@ -313,20 +787,32 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
       onPress: () => onNavigateTab && onNavigateTab('interviews'),
     },
     {
+      id: 'document',
+      iconText: '📄',
+      value: docSubmissionCount,
+      label: 'Document Submitted',
+      bg: '#ecfeff',
+      border: '#67e8f9',
+      iconBg: '#cffafe',
+      valueColor: '#164e63',
+      labelColor: '#164e63',
+      onPress: () => onNavigateTab && onNavigateTab('applications', 'Document Submission'),
+    },
+    {
       id: 'selected',
-      iconText: '✓',
+      iconText: '🎯',
       value: selectedCount,
       label: 'Selected',
       bg: '#ecfdf5',
-      border: '#6ee7b7',
+      border: '#a7f3d0',
       iconBg: '#d1fae5',
       valueColor: '#064e3b',
       labelColor: '#064e3b',
-      onPress: () => onNavigateTab && onNavigateTab('applications'),
+      onPress: () => onNavigateTab && onNavigateTab('applications', 'Selected'),
     },
     {
       id: 'rejected',
-      iconText: '✕',
+      iconText: '❌',
       value: rejectedCount,
       label: 'Rejected',
       bg: '#fef2f2',
@@ -334,7 +820,7 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
       iconBg: '#fee2e2',
       valueColor: '#7f1d1d',
       labelColor: '#7f1d1d',
-      onPress: () => onNavigateTab && onNavigateTab('applications'),
+      onPress: () => onNavigateTab && onNavigateTab('applications', 'Rejected'),
     },
     {
       id: 'jobs',
@@ -350,7 +836,7 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
     },
     {
       id: 'incentives',
-      iconText: '🎁',
+      iconText: '💰',
       value: `₹${upcomingIncentives.toLocaleString('en-IN')}`,
       label: 'HR Upcoming Incentives',
       bg: '#fef3c7',
@@ -358,9 +844,470 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
       iconBg: '#fde68a',
       valueColor: '#92400e',
       labelColor: '#92400e',
-      onPress: () => onNavigateTab && onNavigateTab('incentives'),
+      onPress: () => {
+        setSelectedHrForUpcoming(null);
+        setViewUpcomingIncentives(true);
+      },
+    },
+    {
+      id: 'clicks',
+      iconText: '🖱️',
+      value: grandTotalClicks.toLocaleString('en-IN'),
+      label: 'Total Link Clicks',
+      subText: `HRs: ${totalHrClicks} • Direct: ${effectiveDirectClicks}`,
+      bg: '#eef2ff',
+      border: '#c7d2fe',
+      iconBg: '#e0e7ff',
+      valueColor: '#312e81',
+      labelColor: '#312e81',
+      onPress: () => onNavigateTab && onNavigateTab('reports'),
+    },
+    {
+      id: 'manipal',
+      iconText: '🏦',
+      value: manipalPayoutCandidates.length,
+      label: 'Manipal Payout Status',
+      subText: `✓ Paid: ${manipalPaidCount}  ⏳ Pending: ${manipalPendingCount}`,
+      bg: '#f0fdf4',
+      border: '#a7f3d0',
+      iconBg: '#d1fae5',
+      valueColor: '#065f46',
+      labelColor: '#065f46',
+      onPress: () => onNavigateTab && onNavigateTab('applications'),
     },
   ];
+
+  // Chunk KPI Cards into 2-column rows
+  const kpiRows = [];
+  for (let i = 0; i < kpiCards.length; i += 2) {
+    kpiRows.push(kpiCards.slice(i, i + 2));
+  }
+
+  // -------------------------------------------------------------
+  // VIEW: HR UPCOMING INCENTIVES SCREEN
+  // -------------------------------------------------------------
+  if (viewUpcomingIncentives) {
+    return (
+      <View style={styles.container}>
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+        >
+          {/* Header */}
+          <View style={styles.headerBanner}>
+            <View style={styles.headerTitleWrap}>
+              <Text style={styles.bannerTitle}>HR Upcoming Incentives</Text>
+              <Text style={styles.bannerSub}>
+                Track candidate applications that are currently in process and their expected incentives.
+              </Text>
+            </View>
+            <TouchableOpacity
+              style={styles.upcomingBackBtn}
+              onPress={() => {
+                if (selectedHrForUpcoming) {
+                  setSelectedHrForUpcoming(null);
+                } else {
+                  setViewUpcomingIncentives(false);
+                }
+              }}
+              activeOpacity={0.7}
+            >
+              <Text style={styles.upcomingBackBtnText}>
+                {selectedHrForUpcoming ? '← Back to HR List' : '← Back to Dashboard'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          {!selectedHrForUpcoming ? (
+            <View style={styles.upcomingCardContainer}>
+              <View style={styles.upcomingTableHeader}>
+                <Text style={[styles.upcomingThText, { flex: 1.4 }]}>HR Details</Text>
+                <Text style={[styles.upcomingThText, { flex: 1, textAlign: 'right' }]}>Upcoming & Action</Text>
+              </View>
+              {upcomingIncentivesData.length === 0 ? (
+                <View style={styles.upcomingEmptyBox}>
+                  <Text style={styles.upcomingEmptyText}>No upcoming incentives found.</Text>
+                </View>
+              ) : (
+                upcomingIncentivesData.map((item, idx) => (
+                  <View key={item.hr?.id || idx} style={styles.upcomingHrRow}>
+                    <View style={{ flex: 1.4, paddingRight: 8 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                        <Text style={styles.upcomingHrName}>{item.hrName}</Text>
+                        <View style={styles.upcomingRoleBadge}>
+                          <Text style={styles.upcomingRoleText}>{String(item.hr?.role || 'HR').toUpperCase()}</Text>
+                        </View>
+                      </View>
+                      <Text style={styles.upcomingHrCode}>{item.hr?.referralCode || 'N/A'}</Text>
+                      <Text style={styles.upcomingHrEmail}>{item.hr?.email || 'N/A'}</Text>
+                    </View>
+                    <View style={{ flex: 1, alignItems: 'flex-end', justifyContent: 'center' }}>
+                      <Text style={styles.upcomingAmountText}>₹{item.upcomingAmount.toLocaleString('en-IN')}</Text>
+                      <Text style={styles.upcomingCountText}>{item.upcomingCount} in process</Text>
+                      <TouchableOpacity
+                        style={styles.viewCandidatesBtn}
+                        onPress={() => setSelectedHrForUpcoming(item)}
+                        activeOpacity={0.7}
+                      >
+                        <Text style={styles.viewCandidatesBtnText}>View Candidates →</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                ))
+              )}
+            </View>
+          ) : (
+            <View style={{ paddingHorizontal: 16 }}>
+              <View style={styles.upcomingDetailHeaderCard}>
+                <Text style={styles.upcomingDetailTitle}>Upcoming Candidates for {selectedHrForUpcoming.hrName}</Text>
+                <Text style={styles.upcomingDetailSub}>
+                  Total Pipeline Value:{' '}
+                  <Text style={{ fontWeight: '800', color: '#b45309' }}>
+                    ₹{selectedHrForUpcoming.upcomingAmount.toLocaleString('en-IN')}
+                  </Text>{' '}
+                  ({selectedHrForUpcoming.upcomingCount} candidates)
+                </Text>
+              </View>
+
+              {selectedHrForUpcoming.applications.map((app) => (
+                <View key={app.id || app._id} style={styles.appCard}>
+                  <View style={styles.cardTopRow}>
+                    <Text style={styles.appNumberText}>{app.applicationNumber || `#APP-${String(app.id || app._id).slice(-6)}`}</Text>
+                    <StatusBadge status={app.status || 'Applied'} size="small" />
+                  </View>
+                  <Text style={styles.candidateName}>{app.candidateName || app.candidateDetails?.name || 'Candidate'}</Text>
+                  <Text style={styles.jobTitle}>{app.jobTitle || 'Role'}</Text>
+                  <Text style={styles.companyName}>{app.companyName || 'Corporate Partner'}</Text>
+                </View>
+              ))}
+            </View>
+          )}
+        </ScrollView>
+      </View>
+    );
+  }
+
+  // -------------------------------------------------------------
+  // VIEW: BANK CANDIDATES PIPELINE (When Bank Card is tapped)
+  // -------------------------------------------------------------
+  if (selectedBankForDashboard && selectedAdminBankObj) {
+    const bankStyle = getBankBrandStyle(selectedBankForDashboard);
+
+    return (
+      <View style={styles.container}>
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+        >
+          {/* Back Navigation Bar */}
+          <View style={styles.bankTopNav}>
+            <TouchableOpacity
+              style={styles.bankBackBtn}
+              onPress={() => setSelectedBankForDashboard(null)}
+              activeOpacity={0.7}
+            >
+              <Text style={styles.bankBackBtnText}>← Back to Dashboard Overview</Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* Hero Banner with Bank Branding */}
+          <View style={[styles.bankHeroBanner, { backgroundColor: bankStyle.bg }]}>
+            <View style={styles.bankHeroTopRow}>
+              <View style={styles.bankHeroLogoBox}>
+                <Image
+                  source={selectedAdminBankObj.logo}
+                  style={styles.bankHeroLogo}
+                  resizeMode="contain"
+                />
+              </View>
+              <View style={{ flex: 1, marginLeft: 12 }}>
+                <Text style={styles.bankHeroTitle}>{selectedAdminBankObj.bankName}</Text>
+                <Text style={styles.bankHeroSub}>Banking Partner • Candidate Pipeline</Text>
+              </View>
+              <View style={styles.bankHeroBadge}>
+                <Text style={styles.bankHeroBadgeText}>
+                  {selectedAdminBankObj.totalCount} Applied
+                </Text>
+              </View>
+            </View>
+
+            {/* Filter Pills on Banner */}
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.bankFilterScroll}>
+              <TouchableOpacity
+                style={[
+                  styles.bankFilterPill,
+                  dashboardBankStatusFilter === 'all' && styles.bankFilterPillActive,
+                ]}
+                onPress={() => setDashboardBankStatusFilter('all')}
+              >
+                <Text
+                  style={[
+                    styles.bankFilterPillText,
+                    dashboardBankStatusFilter === 'all' && styles.bankFilterPillTextActive,
+                  ]}
+                >
+                  All ({selectedAdminBankObj.totalCount})
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.bankFilterPill,
+                  dashboardBankStatusFilter === 'processing' && styles.bankFilterPillActive,
+                ]}
+                onPress={() => setDashboardBankStatusFilter('processing')}
+              >
+                <Text
+                  style={[
+                    styles.bankFilterPillText,
+                    dashboardBankStatusFilter === 'processing' && styles.bankFilterPillTextActive,
+                  ]}
+                >
+                  ⏳ Processing ({selectedAdminBankObj.processing})
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.bankFilterPill,
+                  dashboardBankStatusFilter === 'interview' && styles.bankFilterPillActive,
+                ]}
+                onPress={() => setDashboardBankStatusFilter('interview')}
+              >
+                <Text
+                  style={[
+                    styles.bankFilterPillText,
+                    dashboardBankStatusFilter === 'interview' && styles.bankFilterPillTextActive,
+                  ]}
+                >
+                  📅 Interview ({selectedAdminBankObj.interview})
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.bankFilterPill,
+                  dashboardBankStatusFilter === 'selected' && styles.bankFilterPillActive,
+                ]}
+                onPress={() => setDashboardBankStatusFilter('selected')}
+              >
+                <Text
+                  style={[
+                    styles.bankFilterPillText,
+                    dashboardBankStatusFilter === 'selected' && styles.bankFilterPillTextActive,
+                  ]}
+                >
+                  ✓ Selected ({selectedAdminBankObj.selected})
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.bankFilterPill,
+                  dashboardBankStatusFilter === 'closed' && styles.bankFilterPillActive,
+                ]}
+                onPress={() => setDashboardBankStatusFilter('closed')}
+              >
+                <Text
+                  style={[
+                    styles.bankFilterPillText,
+                    dashboardBankStatusFilter === 'closed' && styles.bankFilterPillTextActive,
+                  ]}
+                >
+                  🔒 Closed ({selectedAdminBankObj.closed})
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.bankFilterPill,
+                  dashboardBankStatusFilter === 'rejected' && styles.bankFilterPillActive,
+                ]}
+                onPress={() => setDashboardBankStatusFilter('rejected')}
+              >
+                <Text
+                  style={[
+                    styles.bankFilterPillText,
+                    dashboardBankStatusFilter === 'rejected' && styles.bankFilterPillTextActive,
+                  ]}
+                >
+                  ✕ Rejected ({selectedAdminBankObj.rejected})
+                </Text>
+              </TouchableOpacity>
+            </ScrollView>
+          </View>
+
+          {/* Search Box */}
+          <View style={styles.bankSearchWrap}>
+            <TextInput
+              style={styles.bankSearchInput}
+              placeholder={`Search ${selectedAdminBankObj.bankName} candidates...`}
+              placeholderTextColor="#94a3b8"
+              value={dashboardBankSearch}
+              onChangeText={setDashboardBankSearch}
+            />
+            {dashboardBankSearch.length > 0 && (
+              <TouchableOpacity onPress={() => setDashboardBankSearch('')}>
+                <Text style={{ fontSize: 16, color: '#94a3b8', paddingHorizontal: 8 }}>✕</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+
+          {/* Candidates List */}
+          <View style={{ paddingHorizontal: 16 }}>
+            {filteredDashboardBankCandidates.length === 0 ? (
+              <View style={styles.emptyCard}>
+                <Text style={styles.emptyIcon}>📂</Text>
+                <Text style={styles.emptyText}>No candidates match this filter</Text>
+                <Text style={styles.emptySubText}>
+                  Try selecting "All" or clearing the search bar.
+                </Text>
+              </View>
+            ) : (
+              filteredDashboardBankCandidates.map((app) => {
+                const appNumber = app.applicationNumber || `#APP-${String(app.id || app._id).slice(-6)}`;
+                const candidateMobile = app.candidateMobile || app.candidateDetails?.mobile || app.candidateDetails?.phone;
+                const candidateEmail = app.candidateEmail || app.candidateDetails?.email;
+
+                return (
+                  <View key={app.id || app._id} style={styles.appCard}>
+                    <View style={styles.cardTopRow}>
+                      <Text style={styles.appNumberText}>{appNumber}</Text>
+                      <StatusBadge status={app.status || 'Applied'} size="small" />
+                    </View>
+
+                    <Text style={styles.candidateName}>
+                      {app.candidateName || app.candidateDetails?.name || 'Anonymous Candidate'}
+                    </Text>
+                    <Text style={styles.jobTitle}>{app.jobTitle || 'Role'}</Text>
+                    <Text style={styles.companyName}>
+                      {app.companyName} • {app.candidateLocation || app.jobLocation || 'India'}
+                    </Text>
+
+                    {/* Contact Pills */}
+                    <View style={styles.badgeGrid}>
+                      {candidateMobile ? (
+                        <TouchableOpacity
+                          style={[styles.badgePill, { backgroundColor: '#d1fae5' }]}
+                          onPress={() => Linking.openURL(`tel:${candidateMobile}`)}
+                          activeOpacity={0.7}
+                        >
+                          <Text style={[styles.badgePillText, { color: '#047857' }]}>
+                            📱 {candidateMobile}
+                          </Text>
+                        </TouchableOpacity>
+                      ) : null}
+
+                      {candidateEmail ? (
+                        <TouchableOpacity
+                          style={[styles.badgePill, { backgroundColor: '#dbeafe' }]}
+                          onPress={() => Linking.openURL(`mailto:${candidateEmail}`)}
+                          activeOpacity={0.7}
+                        >
+                          <Text style={[styles.badgePillText, { color: '#1d4ed8' }]} numberOfLines={1}>
+                            ✉️ {candidateEmail}
+                          </Text>
+                        </TouchableOpacity>
+                      ) : null}
+
+                      {app.candidateExperience ? (
+                        <View style={[styles.badgePill, { backgroundColor: '#fce7f3' }]}>
+                          <Text style={[styles.badgePillText, { color: '#be185d' }]}>
+                            💼 Exp: {app.candidateExperience}
+                          </Text>
+                        </View>
+                      ) : null}
+
+                      {app.referredBy ? (
+                        <View style={[styles.badgePill, { backgroundColor: '#fef3c7' }]}>
+                          <Text style={[styles.badgePillText, { color: '#b45309' }]}>
+                            👤 Ref: {app.referredBy}
+                          </Text>
+                        </View>
+                      ) : null}
+                    </View>
+
+                    {/* Action Buttons */}
+                    <View style={styles.cardActionRow}>
+                      <TouchableOpacity
+                        style={styles.actionBtnSecondary}
+                        onPress={() => {
+                          setSelectedApp(app);
+                          setScheduleModalVisible(true);
+                        }}
+                        activeOpacity={0.7}
+                      >
+                        <Text style={styles.actionBtnSecondaryText}>📅 Schedule</Text>
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        style={styles.actionBtnPrimary}
+                        onPress={() => {
+                          setSelectedApp(app);
+                          setStatusModalVisible(true);
+                        }}
+                        activeOpacity={0.7}
+                      >
+                        <Text style={styles.actionBtnPrimaryText}>⚡ Update Status</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                );
+              })
+            )}
+          </View>
+        </ScrollView>
+
+        {/* Modals */}
+        <UpdateStatusModal
+          visible={statusModalVisible}
+          application={selectedApp}
+          onUpdateStatus={async (appId, newStatus, adminNotes, extra) => {
+            await applicationService.updateApplicationStatus(appId, newStatus, adminNotes, null, extra);
+          }}
+          onClose={() => {
+            setStatusModalVisible(false);
+            setSelectedApp(null);
+          }}
+          onSuccess={() => {
+            setStatusModalVisible(false);
+            setSelectedApp(null);
+            fetchDashboardData();
+          }}
+        />
+
+        <ScheduleInterviewModal
+          visible={scheduleModalVisible}
+          application={selectedApp}
+          onClose={() => {
+            setScheduleModalVisible(false);
+            setSelectedApp(null);
+          }}
+          onSuccess={() => {
+            setScheduleModalVisible(false);
+            setSelectedApp(null);
+            fetchDashboardData();
+          }}
+        />
+      </View>
+    );
+  }
+
+  // -------------------------------------------------------------
+  // MAIN VIEW: 1-TO-1 WEBSITE DASHBOARD OVERVIEW
+  // -------------------------------------------------------------
+  if (loading) {
+    return (
+      <View style={styles.loadingContainer}>
+        <ActivityIndicator size="large" color="#2563eb" />
+        <Text style={styles.loadingText}>Loading Recruitment Dashboard...</Text>
+      </View>
+    );
+  }
 
   return (
     <View style={styles.container}>
@@ -385,33 +1332,143 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
           </TouchableOpacity>
         </View>
 
-        {/* 8 KPI Cards in 2-Column Grid Matching Web Layout */}
+        {/* 11 KPI Cards in 2-Column Mobile-Adaptive Grid */}
         <View style={styles.kpiGrid}>
-          {kpiCards.map((card) => (
-            <TouchableOpacity
-              key={card.id}
-              style={[
-                styles.kpiCard,
-                {
-                  backgroundColor: card.bg,
-                  borderColor: card.border,
-                },
-              ]}
-              onPress={card.onPress}
-              activeOpacity={0.75}
-            >
-              <View style={[styles.kpiIconBox, { backgroundColor: card.iconBg }]}>
-                <Text style={styles.kpiIconText}>{card.iconText}</Text>
-              </View>
-              <Text style={[styles.kpiVal, { color: card.valueColor }]}>{card.value}</Text>
-              <Text style={[styles.kpiLabel, { color: card.labelColor }]}>
-                {card.label}
-              </Text>
-            </TouchableOpacity>
+          {kpiRows.map((row, rowIdx) => (
+            <View key={rowIdx} style={styles.kpiRow}>
+              {row.map((card) => (
+                <TouchableOpacity
+                  key={card.id}
+                  style={[
+                    styles.kpiCard,
+                    {
+                      backgroundColor: card.bg,
+                      borderColor: card.border,
+                    },
+                  ]}
+                  onPress={card.onPress}
+                  activeOpacity={0.75}
+                >
+                  <View style={[styles.kpiIconBox, { backgroundColor: card.iconBg }]}>
+                    <Text style={styles.kpiIconText}>{card.iconText}</Text>
+                  </View>
+                  <Text style={[styles.kpiVal, { color: card.valueColor }]}>{card.value}</Text>
+                  <Text style={[styles.kpiLabel, { color: card.labelColor }]} numberOfLines={2}>
+                    {card.label}
+                  </Text>
+                  {card.subText ? (
+                    <Text style={[styles.kpiSubText, { color: card.labelColor }]} numberOfLines={1}>
+                      {card.subText}
+                    </Text>
+                  ) : null}
+                </TouchableOpacity>
+              ))}
+              {row.length === 1 && <View style={{ flex: 1 }} />}
+            </View>
           ))}
         </View>
 
-        {/* Centered Button: View Recent Applications ➔ (Matching Web Screenshot) */}
+        {/* 🏢 Branch Operations & Squad Performance (Matching Screenshot & HR Manager View) */}
+        {branchSummaries.length > 0 && (
+          <View style={{ marginBottom: 16 }}>
+            <View style={{ marginBottom: 10, paddingHorizontal: 4 }}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 4 }}>
+                <Text style={{ fontSize: 16, fontWeight: '900', color: '#0f172a' }}>
+                  🏢 Branch Operations & Squad Performance
+                </Text>
+                <Text style={{ fontSize: 11, color: '#64748b', fontWeight: '600' }}>
+                  Click any branch to view its full pipeline
+                </Text>
+              </View>
+            </View>
+
+            {branchSummaries.map((b, idx) => (
+              <View key={b.branchId || idx} style={styles.branchCard}>
+                <View style={styles.branchHeaderRow}>
+                  <View style={{ flex: 1 }}>
+                    <View style={styles.branchBadgeTag}>
+                      <Text style={styles.branchBadgeTagText}>BRANCH</Text>
+                    </View>
+                    <Text style={styles.branchCardTitle}>{b.branchName}</Text>
+                    <Text style={styles.branchCardManager}>
+                      Manager: <Text style={{ fontWeight: '700', color: '#0f172a' }}>{b.managerName}</Text>
+                    </Text>
+                  </View>
+                  <View style={{ alignItems: 'flex-end' }}>
+                    <Text style={styles.branchAppCountBig}>{b.totalApplications}</Text>
+                    <Text style={styles.branchAppCountLabel}>Applications</Text>
+                  </View>
+                </View>
+
+                {/* 3-Column Stats Box */}
+                <View style={styles.branchStatsRow}>
+                  <View style={styles.branchStatItem}>
+                    <Text style={styles.branchStatLbl}>Team Leaders</Text>
+                    <Text style={styles.branchStatVal}>{b.totalTls}</Text>
+                  </View>
+                  <View style={[styles.branchStatItem, styles.branchStatItemBorder]}>
+                    <Text style={styles.branchStatLbl}>Executive HRs</Text>
+                    <Text style={styles.branchStatVal}>{b.totalHrs}</Text>
+                  </View>
+                  <View style={styles.branchStatItem}>
+                    <Text style={[styles.branchStatLbl, { color: '#16a34a' }]}>Closed</Text>
+                    <Text style={[styles.branchStatVal, { color: '#16a34a' }]}>{b.selectedCandidates}</Text>
+                  </View>
+                </View>
+
+                {/* 💻 IT Projects Action Button */}
+                <TouchableOpacity
+                  style={styles.branchItProjectsBtn}
+                  onPress={() => {
+                    setSelectedBranchForProjects(b);
+                    setBranchProjectsTab('projects');
+                    setExpandedProjectId(null);
+                    setExpandedMemberName(null);
+                    setBranchProjectsModalVisible(true);
+                  }}
+                  activeOpacity={0.8}
+                >
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                    <View style={styles.itProjectsIconCircle}>
+                      <Text style={{ fontSize: 13 }}>💻</Text>
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <Text style={styles.itProjectsBtnHeading}>IT PROJECTS</Text>
+                        <View style={styles.itProjectsCountPill}>
+                          <Text style={styles.itProjectsCountPillText}>
+                            {b.itProjectsCount || 0}
+                          </Text>
+                        </View>
+                      </View>
+                      <Text style={styles.itProjectsBtnSub} numberOfLines={1}>
+                        {(b.itProjectsCount || 0) > 0
+                          ? `${b.itProjectsCount} Projects · ${b.itMembersCount || 0} Members`
+                          : 'No projects added yet'}
+                      </Text>
+                    </View>
+                  </View>
+                  <View style={styles.itProjectsViewBadge}>
+                    <Text style={styles.itProjectsViewBadgeText}>View Details →</Text>
+                  </View>
+                </TouchableOpacity>
+
+                {/* Card Footer */}
+                <View style={styles.branchFooterRow}>
+                  <Text style={styles.branchLocationText}>📍 {b.location}</Text>
+                  <TouchableOpacity
+                    onPress={() => onNavigateTab && onNavigateTab('applications')}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={styles.branchViewPipelineLink}>View Branch Pipeline →</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            ))}
+          </View>
+        )}
+
+        {/* Centered Button: View Recent Applications ➔ */}
         <View style={styles.actionBtnContainer}>
           <TouchableOpacity
             style={styles.viewRecentAppsBtn}
@@ -422,13 +1479,14 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
           </TouchableOpacity>
         </View>
 
-        {/* SECTION 1: 🚀 Top Applications Received (Most Apps) */}
+        {/* SECTION 1: 🚀 Top Applications Received (HRs) */}
         <View style={styles.leaderboardCard}>
           <View style={styles.leaderboardHeader}>
             <Text style={styles.leaderboardTitle}>
               🚀 Top Applications Received{' '}
-              <Text style={styles.leaderboardSub}>(Most Apps)</Text>
+              <Text style={styles.leaderboardSub}>({topApplicationsReceived.length} HRs)</Text>
             </Text>
+            <Text style={styles.leaderboardHint}>Click on any HR to view candidates</Text>
           </View>
 
           <View style={styles.leaderboardList}>
@@ -441,11 +1499,10 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
                 <TouchableOpacity
                   key={hr.id || hr.referralCode || idx}
                   style={styles.leaderboardRow}
-                  onPress={() => onNavigateTab && onNavigateTab('applications')}
+                  onPress={() => onNavigateTab && onNavigateTab('employees', 'all', hr)}
                   activeOpacity={0.75}
                 >
                   <View style={styles.leaderboardLeft}>
-                    {/* Avatar with optional profile photo & rank badge */}
                     <View style={styles.avatarWrapper}>
                       <View
                         style={[
@@ -478,18 +1535,12 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
                         )}
                       </View>
                       {hasCount && (
-                        <View
-                          style={[
-                            styles.rankBadge,
-                            { backgroundColor: rankStyle.badgeBg },
-                          ]}
-                        >
+                        <View style={[styles.rankBadge, { backgroundColor: rankStyle.badgeBg }]}>
                           <Text style={styles.rankBadgeText}>#{idx + 1}</Text>
                         </View>
                       )}
                     </View>
 
-                    {/* HR Name and Referral Code */}
                     <View style={styles.hrInfoCol}>
                       <Text style={styles.hrName} numberOfLines={1}>
                         {hr.name}
@@ -498,7 +1549,6 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
                     </View>
                   </View>
 
-                  {/* Count on Right */}
                   <Text
                     style={[
                       styles.leaderboardScore,
@@ -513,13 +1563,14 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
           </View>
         </View>
 
-        {/* SECTION 2: 🏆 Top Closers (Selected/Closed) */}
+        {/* SECTION 2: 🏆 Top Closers (Hired/Selected/Joined) */}
         <View style={styles.leaderboardCard}>
           <View style={styles.leaderboardHeader}>
             <Text style={styles.leaderboardTitle}>
               🏆 Top Closers{' '}
-              <Text style={styles.leaderboardSub}>(Selected/Closed)</Text>
+              <Text style={styles.leaderboardSub}>({topClosers.length} HRs - Selected & Closed)</Text>
             </Text>
+            <Text style={styles.leaderboardHint}>Click on any HR to view candidates</Text>
           </View>
 
           <View style={styles.leaderboardList}>
@@ -532,11 +1583,10 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
                 <TouchableOpacity
                   key={hr.id || hr.referralCode || idx}
                   style={styles.leaderboardRow}
-                  onPress={() => onNavigateTab && onNavigateTab('applications')}
+                  onPress={() => onNavigateTab && onNavigateTab('employees', 'selected_closed', hr)}
                   activeOpacity={0.75}
                 >
                   <View style={styles.leaderboardLeft}>
-                    {/* Avatar with optional profile photo & rank badge */}
                     <View style={styles.avatarWrapper}>
                       <View
                         style={[
@@ -569,18 +1619,12 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
                         )}
                       </View>
                       {hasCount && (
-                        <View
-                          style={[
-                            styles.rankBadge,
-                            { backgroundColor: rankStyle.badgeBg },
-                          ]}
-                        >
+                        <View style={[styles.rankBadge, { backgroundColor: rankStyle.badgeBg }]}>
                           <Text style={styles.rankBadgeText}>#{idx + 1}</Text>
                         </View>
                       )}
                     </View>
 
-                    {/* HR Name and Referral Code */}
                     <View style={styles.hrInfoCol}>
                       <Text style={styles.hrName} numberOfLines={1}>
                         {hr.name}
@@ -589,7 +1633,6 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
                     </View>
                   </View>
 
-                  {/* Closed Count on Right */}
                   <Text
                     style={[
                       styles.leaderboardScore,
@@ -604,202 +1647,420 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
           </View>
         </View>
 
-        {/* SECTION 3: Recent Applications Feed */}
-        <View style={styles.recentSectionHeader}>
-          <Text style={styles.recentSectionTitle}>Recent Applications</Text>
-          <TouchableOpacity
-            style={styles.viewAllBtn}
-            onPress={() => onNavigateTab && onNavigateTab('applications')}
-            activeOpacity={0.7}
-          >
-            <Text style={styles.viewAllBtnText}>View All</Text>
-          </TouchableOpacity>
-        </View>
-
-        {recentApplications.length === 0 ? (
-          <View style={styles.emptyCard}>
-            <Text style={styles.emptyIcon}>📂</Text>
-            <Text style={styles.emptyText}>No recent applications found</Text>
-            <Text style={styles.emptySubText}>
-              Applications submitted by candidates will appear here live.
+        {/* SECTION 3: 🏦 Select a Bank to View Candidates (10 Corporate Banks) */}
+        <View style={styles.bankSectionWrap}>
+          <View style={styles.bankSectionHeader}>
+            <Text style={styles.bankSectionTitle}>
+              🏦 Select a Bank to View Candidates
+            </Text>
+            <Text style={styles.bankSectionSub}>
+              Click on any bank card below to view applicant details with full agent contexts, interviews, and status updates.
             </Text>
           </View>
-        ) : (
-          recentApplications.map((app) => {
-            const appNumber =
-              app.applicationNumber || `#APP-${String(app.id || app._id).slice(-6)}`;
-            const appliedDate = app.appliedAt
-              ? new Date(app.appliedAt).toLocaleDateString('en-IN', {
-                  day: 'numeric',
-                  month: 'short',
-                  year: 'numeric',
-                })
-              : 'Recent';
 
-            const paymentAmount = Number(app.paymentAmount) || 0;
+          <View style={styles.bankCardsList}>
+            {adminBankGroups.map((bank) => {
+              const brandStyle = getBankBrandStyle(bank.bankName);
 
-            return (
-              <View key={app.id || app._id} style={styles.appCard}>
-                {/* Top Row: Application Number + Status Badge */}
-                <View style={styles.cardTopRow}>
-                  <Text style={styles.appNumberText}>{appNumber}</Text>
-                  <StatusBadge status={app.status || 'Applied'} size="small" />
-                </View>
+              return (
+                <TouchableOpacity
+                  key={bank.bankName}
+                  style={[styles.bankCard, { backgroundColor: brandStyle.bg }]}
+                  onPress={() => {
+                    setSelectedBankForDashboard(bank.bankName);
+                    setDashboardBankStatusFilter('all');
+                    setDashboardBankSearch('');
+                  }}
+                  activeOpacity={0.85}
+                >
+                  {/* Decorative background glow */}
+                  <View style={styles.bankCardGlowCircle} />
 
-                {/* Candidate Name & Role Heading */}
-                <View style={styles.candidateHeader}>
-                  <Text style={styles.candidateName}>
-                    {app.candidateName && app.candidateName !== 'Anonymous'
-                      ? app.candidateName
-                      : app.candidateDetails?.name ||
-                        app.candidateName ||
-                        'Anonymous Candidate'}
-                  </Text>
-                  <Text style={styles.jobTitle}>{app.jobTitle || 'Role Not Specified'}</Text>
-                  <Text style={styles.companyName}>
-                    {app.companyName || 'Corporate Partner'} •{' '}
-                    {app.jobLocation || app.candidateLocation || 'India'}
-                  </Text>
-                </View>
-
-                {/* 5 Rich Detail Badges Matching Web */}
-                <View style={styles.badgeGrid}>
-                  <TouchableOpacity
-                    style={[styles.badgePill, { backgroundColor: '#d1fae5' }]}
-                    onPress={() =>
-                      (app.candidateMobile || app.candidateDetails?.mobile) &&
-                      Linking.openURL(
-                        `tel:${app.candidateMobile || app.candidateDetails?.mobile}`
-                      )
-                    }
-                    activeOpacity={0.7}
-                  >
-                    <Text style={[styles.badgePillText, { color: '#047857' }]}>
-                      📱{' '}
-                      {app.candidateMobile ||
-                        app.candidateDetails?.mobile ||
-                        app.candidateDetails?.phone ||
-                        'N/A'}
-                    </Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={[styles.badgePill, { backgroundColor: '#dbeafe' }]}
-                    onPress={() =>
-                      (app.candidateEmail || app.candidateDetails?.email) &&
-                      Linking.openURL(
-                        `mailto:${app.candidateEmail || app.candidateDetails?.email}`
-                      )
-                    }
-                    activeOpacity={0.7}
-                  >
-                    <Text
-                      style={[styles.badgePillText, { color: '#1d4ed8' }]}
-                      numberOfLines={1}
-                    >
-                      ✉️ {app.candidateEmail || app.candidateDetails?.email || 'N/A'}
-                    </Text>
-                  </TouchableOpacity>
-
-                  <View style={[styles.badgePill, { backgroundColor: '#fef3c7' }]}>
-                    <Text
-                      style={[styles.badgePillText, { color: '#b45309' }]}
-                      numberOfLines={1}
-                    >
-                      🎂 DOB:{' '}
-                      {app.candidateDob ||
-                        app.dob ||
-                        app.candidateDetails?.dob ||
-                        app.candidateQualification ||
-                        app.candidateDOB ||
-                        'N/A'}
-                    </Text>
+                  {/* Header Row: Bank Logo, Bank Name, Applied Badge */}
+                  <View style={styles.bankCardHeader}>
+                    <View style={styles.bankCardLogoBox}>
+                      <Image
+                        source={bank.logo}
+                        style={styles.bankCardLogo}
+                        resizeMode="contain"
+                      />
+                    </View>
+                    <View style={styles.bankCardTitleWrap}>
+                      <Text style={styles.bankCardName} numberOfLines={1}>
+                        {bank.bankName}
+                      </Text>
+                      <Text style={styles.bankCardSub}>Banking Partner</Text>
+                    </View>
+                    <View style={styles.bankCardCountBadge}>
+                      <Text style={styles.bankCardCountText}>
+                        {bank.totalCount} Applied
+                      </Text>
+                    </View>
                   </View>
 
-                  <View style={[styles.badgePill, { backgroundColor: '#f3e8ff' }]}>
-                    <Text
-                      style={[styles.badgePillText, { color: '#6d28d9' }]}
-                      numberOfLines={1}
-                    >
-                      🏙️ City:{' '}
-                      {app.candidateLocation ||
-                        app.candidateDetails?.location ||
-                        app.candidateDetails?.city ||
-                        'N/A'}
-                    </Text>
+                  {/* Status Chips Row */}
+                  <View style={styles.bankStatusRow}>
+                    <View style={[styles.bankStatusChip, { backgroundColor: 'rgba(254, 240, 138, 0.22)', borderColor: 'rgba(254, 240, 138, 0.35)' }]}>
+                      <Text style={[styles.bankStatusText, { color: '#fef08a' }]}>
+                        ⏳ Processing: {bank.processing}
+                      </Text>
+                    </View>
+
+                    <View style={[styles.bankStatusChip, { backgroundColor: 'rgba(233, 213, 255, 0.22)', borderColor: 'rgba(233, 213, 255, 0.35)' }]}>
+                      <Text style={[styles.bankStatusText, { color: '#e9d5ff' }]}>
+                        📅 Interview: {bank.interview}
+                      </Text>
+                    </View>
+
+                    <View style={[styles.bankStatusChip, { backgroundColor: 'rgba(187, 247, 208, 0.25)', borderColor: 'rgba(187, 247, 208, 0.4)' }]}>
+                      <Text style={[styles.bankStatusText, { color: '#bbf7d0', fontWeight: '800' }]}>
+                        ✓ Selected: {bank.selected}
+                      </Text>
+                    </View>
+
+                    <View style={[styles.bankStatusChip, { backgroundColor: 'rgba(134, 239, 172, 0.25)', borderColor: 'rgba(134, 239, 172, 0.4)' }]}>
+                      <Text style={[styles.bankStatusText, { color: '#86efac', fontWeight: '800' }]}>
+                        🔒 Closed: {bank.closed || 0}
+                      </Text>
+                    </View>
+
+                    {bank.rejected > 0 && (
+                      <View style={[styles.bankStatusChip, { backgroundColor: 'rgba(254, 202, 202, 0.2)', borderColor: 'rgba(254, 202, 202, 0.35)' }]}>
+                        <Text style={[styles.bankStatusText, { color: '#fecaca' }]}>
+                          ✕ Rejected: {bank.rejected}
+                        </Text>
+                      </View>
+                    )}
                   </View>
 
-                  <View style={[styles.badgePillFull, { backgroundColor: '#fce7f3' }]}>
-                    <Text style={[styles.badgePillText, { color: '#be185d' }]}>
-                      💼 Experience:{' '}
-                      {app.candidateExperience ||
-                        app.candidateDetails?.experience ||
-                        'N/A'}
+                  {/* Footer Row */}
+                  <View style={styles.bankCardFooter}>
+                    <Text style={styles.bankCardFooterText}>
+                      View Candidates & Pipeline
                     </Text>
+                    <View style={styles.bankChevronCircle}>
+                      <Text style={styles.bankChevronText}>➔</Text>
+                    </View>
                   </View>
-                </View>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </View>
 
-                {/* Date & Fee Row */}
-                <View style={styles.cardMetaRow}>
-                  <Text style={styles.appliedDateText}>📅 Applied: {appliedDate}</Text>
-                  <Text style={styles.feeText}>
-                    Fee:{' '}
-                    <Text
-                      style={{
-                        fontWeight: '800',
-                        color: paymentAmount > 100 ? '#10b981' : '#f59e0b',
-                      }}
-                    >
-                      ₹{paymentAmount}
-                    </Text>
-                  </Text>
-                </View>
-
-                {/* Actions: Update Status & Schedule Round */}
-                <View style={styles.appActionsRow}>
-                  <TouchableOpacity
-                    style={styles.actionBtnOutline}
-                    onPress={() => {
-                      setSelectedApp(app);
-                      setStatusModalVisible(true);
-                    }}
-                    activeOpacity={0.75}
-                  >
-                    <Text style={styles.actionBtnOutlineText}>Update Status</Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={styles.actionBtnFill}
-                    onPress={() => {
-                      setSelectedApp(app);
-                      setInterviewModalVisible(true);
-                    }}
-                    activeOpacity={0.75}
-                  >
-                    <Text style={styles.actionBtnFillText}>Schedule Round</Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-            );
-          })
-        )}
+        <View style={{ height: 40 }} />
       </ScrollView>
 
-      {/* Modals */}
+      {/* Global Modals */}
       <UpdateStatusModal
         visible={statusModalVisible}
-        onClose={() => setStatusModalVisible(false)}
         application={selectedApp}
-        onUpdateStatus={handleUpdateStatusSuccess}
-      />
-      <ScheduleInterviewModal
-        visible={interviewModalVisible}
-        onClose={() => setInterviewModalVisible(false)}
-        application={selectedApp}
-        onScheduledSuccess={() => {
-          loadData();
+        onUpdateStatus={async (appId, newStatus, adminNotes, extra) => {
+          await applicationService.updateApplicationStatus(appId, newStatus, adminNotes, null, extra);
+        }}
+        onClose={() => {
+          setStatusModalVisible(false);
+          setSelectedApp(null);
+        }}
+        onSuccess={() => {
+          setStatusModalVisible(false);
+          setSelectedApp(null);
+          fetchDashboardData();
         }}
       />
+
+      <ScheduleInterviewModal
+        visible={scheduleModalVisible}
+        application={selectedApp}
+        onClose={() => {
+          setScheduleModalVisible(false);
+          setSelectedApp(null);
+        }}
+        onSuccess={() => {
+          setScheduleModalVisible(false);
+          setSelectedApp(null);
+          fetchDashboardData();
+        }}
+      />
+
+      {/* 💻 Branch IT Projects & Team Members Drilldown Modal */}
+      <Modal
+        visible={branchProjectsModalVisible}
+        animationType="slide"
+        transparent={true}
+        onRequestClose={() => setBranchProjectsModalVisible(false)}
+      >
+        <View style={styles.itModalOverlay}>
+          <View style={styles.itModalContainer}>
+            {/* Modal Header */}
+            <View style={styles.itModalHeader}>
+              <View style={{ flex: 1, paddingRight: 10 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 2 }}>
+                  <View style={styles.itModalBranchTag}>
+                    <Text style={styles.itModalBranchTagText}>BRANCH IT OPERATIONS</Text>
+                  </View>
+                </View>
+                <Text style={styles.itModalTitle}>
+                  🏢 {selectedBranchForProjects?.branchName || 'Branch'} IT Department
+                </Text>
+                <Text style={styles.itModalSub}>
+                  Manager: <Text style={{ fontWeight: '700', color: '#0f172a' }}>{selectedBranchForProjects?.managerName || 'Branch Manager'}</Text>
+                  {' · '}📍 {selectedBranchForProjects?.location || 'Branch'}
+                </Text>
+              </View>
+
+              <TouchableOpacity
+                style={styles.itModalCloseBtn}
+                onPress={() => setBranchProjectsModalVisible(false)}
+                activeOpacity={0.7}
+              >
+                <Text style={styles.itModalCloseBtnText}>✕</Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Segmented Switcher: 📁 Projects vs 👥 IT Employees */}
+            <View style={styles.itModalTabsRow}>
+              <TouchableOpacity
+                style={[
+                  styles.itModalTabBtn,
+                  branchProjectsTab === 'projects' && styles.itModalTabBtnActive,
+                ]}
+                onPress={() => {
+                  setBranchProjectsTab('projects');
+                  setExpandedProjectId(null);
+                }}
+                activeOpacity={0.8}
+              >
+                <Text
+                  style={[
+                    styles.itModalTabBtnText,
+                    branchProjectsTab === 'projects' && styles.itModalTabBtnTextActive,
+                  ]}
+                >
+                  📁 Projects ({selectedBranchForProjects?.groupedProjects?.length || 0})
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.itModalTabBtn,
+                  branchProjectsTab === 'employees' && styles.itModalTabBtnActive,
+                ]}
+                onPress={() => {
+                  setBranchProjectsTab('employees');
+                  setExpandedMemberName(null);
+                }}
+                activeOpacity={0.8}
+              >
+                <Text
+                  style={[
+                    styles.itModalTabBtnText,
+                    branchProjectsTab === 'employees' && styles.itModalTabBtnTextActive,
+                  ]}
+                >
+                  👥 IT Employees ({selectedBranchForProjects?.groupedMembers?.length || 0})
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Modal Body */}
+            <ScrollView style={styles.itModalScrollView} contentContainerStyle={{ paddingBottom: 24 }} showsVerticalScrollIndicator={false}>
+              {branchProjectsTab === 'projects' ? (
+                // TAB 1: PROJECTS LIST
+                (!selectedBranchForProjects?.groupedProjects || selectedBranchForProjects.groupedProjects.length === 0) ? (
+                  <View style={styles.itEmptyBox}>
+                    <Text style={{ fontSize: 28, marginBottom: 6 }}>💻</Text>
+                    <Text style={styles.itEmptyTitle}>No IT Projects Found</Text>
+                    <Text style={styles.itEmptySub}>No active IT projects currently assigned to this branch.</Text>
+                  </View>
+                ) : (
+                  selectedBranchForProjects.groupedProjects.map((proj, pIdx) => {
+                    const isExpanded = expandedProjectId === proj.name;
+                    const isCompleted = proj.status === 'Completed';
+
+                    return (
+                      <View key={pIdx} style={styles.itProjCard}>
+                        {/* Project Header Row */}
+                        <TouchableOpacity
+                          style={styles.itProjCardHeader}
+                          onPress={() => setExpandedProjectId(isExpanded ? null : proj.name)}
+                          activeOpacity={0.8}
+                        >
+                          <View style={{ flex: 1, paddingRight: 8 }}>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 4 }}>
+                              <Text style={styles.itProjTitle}>{proj.name}</Text>
+                              <View
+                                style={[
+                                  styles.itStatusBadge,
+                                  isCompleted ? styles.itStatusBadgeCompleted : styles.itStatusBadgeProgress,
+                                ]}
+                              >
+                                <Text
+                                  style={[
+                                    styles.itStatusBadgeText,
+                                    isCompleted ? styles.itStatusTextCompleted : styles.itStatusTextProgress,
+                                  ]}
+                                >
+                                  {isCompleted ? '✓ Completed' : '⏳ In Progress'}
+                                </Text>
+                              </View>
+                            </View>
+
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                              <Text style={styles.itProjMetaText}>
+                                👥 <Text style={{ fontWeight: '700', color: '#1e293b' }}>{proj.members.length} Member{proj.members.length > 1 ? 's' : ''}</Text>
+                              </Text>
+                              {proj.deadline ? (
+                                <Text style={styles.itProjMetaText}>
+                                  📅 Target: <Text style={{ fontWeight: '600' }}>{proj.deadline}</Text>
+                                </Text>
+                              ) : null}
+                            </View>
+                          </View>
+
+                          <View style={styles.itExpandIconCircle}>
+                            <Text style={styles.itExpandIconText}>{isExpanded ? '▲' : '▼'}</Text>
+                          </View>
+                        </TouchableOpacity>
+
+                        {/* Expandable Section: Members & Description */}
+                        {isExpanded && (
+                          <View style={styles.itProjExpandedBody}>
+                            {proj.description ? (
+                              <View style={styles.itProjDescBox}>
+                                <Text style={styles.itProjDescLabel}>Scope & Description:</Text>
+                                <Text style={styles.itProjDescText}>{proj.description}</Text>
+                              </View>
+                            ) : null}
+
+                            <Text style={styles.itAssignedMembersHeading}>
+                              Assigned Team Members ({proj.members.length}):
+                            </Text>
+
+                            {proj.members.map((m, mIdx) => (
+                              <View key={mIdx} style={styles.itMemberRow}>
+                                <View style={styles.itMemberAvatar}>
+                                  <Text style={styles.itMemberAvatarText}>
+                                    {(m.name || 'M')[0].toUpperCase()}
+                                  </Text>
+                                </View>
+                                <View style={{ flex: 1, paddingRight: 8 }}>
+                                  <Text style={styles.itMemberName}>{m.name}</Text>
+                                  <Text style={styles.itMemberRole}>{m.role || 'Developer'}</Text>
+                                </View>
+                                <View
+                                  style={[
+                                    styles.itMemberStatusPill,
+                                    m.status === 'Completed'
+                                      ? styles.itStatusBadgeCompleted
+                                      : styles.itStatusBadgeProgress,
+                                  ]}
+                                >
+                                  <Text
+                                    style={[
+                                      styles.itMemberStatusPillText,
+                                      m.status === 'Completed'
+                                        ? styles.itStatusTextCompleted
+                                        : styles.itStatusTextProgress,
+                                    ]}
+                                  >
+                                    {m.status || 'In Progress'}
+                                  </Text>
+                                </View>
+                              </View>
+                            ))}
+                          </View>
+                        )}
+                      </View>
+                    );
+                  })
+                )
+              ) : (
+                // TAB 2: IT EMPLOYEES LIST
+                (!selectedBranchForProjects?.groupedMembers || selectedBranchForProjects.groupedMembers.length === 0) ? (
+                  <View style={styles.itEmptyBox}>
+                    <Text style={{ fontSize: 28, marginBottom: 6 }}>👥</Text>
+                    <Text style={styles.itEmptyTitle}>No IT Employees Found</Text>
+                    <Text style={styles.itEmptySub}>No team members currently recorded under this branch.</Text>
+                  </View>
+                ) : (
+                  selectedBranchForProjects.groupedMembers.map((emp, eIdx) => {
+                    const isExpanded = expandedMemberName === emp.name;
+
+                    return (
+                      <View key={eIdx} style={styles.itEmpCard}>
+                        <TouchableOpacity
+                          style={styles.itEmpCardHeader}
+                          onPress={() => setExpandedMemberName(isExpanded ? null : emp.name)}
+                          activeOpacity={0.8}
+                        >
+                          <View style={styles.itEmpAvatarCircle}>
+                            <Text style={styles.itEmpAvatarText}>
+                              {(emp.name || 'E')[0].toUpperCase()}
+                            </Text>
+                          </View>
+
+                          <View style={{ flex: 1, paddingHorizontal: 10 }}>
+                            <Text style={styles.itEmpName}>{emp.name}</Text>
+                            <Text style={styles.itEmpRole}>{emp.role || 'Developer'}</Text>
+                          </View>
+
+                          <View style={styles.itEmpProjectsBadge}>
+                            <Text style={styles.itEmpProjectsBadgeText}>
+                              💼 {emp.projects.length} Project{emp.projects.length > 1 ? 's' : ''}
+                            </Text>
+                          </View>
+
+                          <View style={[styles.itExpandIconCircle, { marginLeft: 8 }]}>
+                            <Text style={styles.itExpandIconText}>{isExpanded ? '▲' : '▼'}</Text>
+                          </View>
+                        </TouchableOpacity>
+
+                        {/* Expandable Section: Projects list for this employee */}
+                        {isExpanded && (
+                          <View style={styles.itEmpExpandedBody}>
+                            <Text style={styles.itEmpProjectsHeading}>
+                              Projects Assigned to {emp.name}:
+                            </Text>
+
+                            {emp.projects.map((ep, epIdx) => (
+                              <View key={epIdx} style={styles.itEmpProjItem}>
+                                <View style={{ flex: 1, paddingRight: 6 }}>
+                                  <Text style={styles.itEmpProjItemTitle}>{ep.name}</Text>
+                                  <Text style={styles.itEmpProjItemRole}>Role: {ep.role || emp.role}</Text>
+                                </View>
+                                <View
+                                  style={[
+                                    styles.itMemberStatusPill,
+                                    ep.status === 'Completed'
+                                      ? styles.itStatusBadgeCompleted
+                                      : styles.itStatusBadgeProgress,
+                                  ]}
+                                >
+                                  <Text
+                                    style={[
+                                      styles.itMemberStatusPillText,
+                                      ep.status === 'Completed'
+                                        ? styles.itStatusTextCompleted
+                                        : styles.itStatusTextProgress,
+                                    ]}
+                                  >
+                                    {ep.status || 'In Progress'}
+                                  </Text>
+                                </View>
+                              </View>
+                            ))}
+                          </View>
+                        )}
+                      </View>
+                    );
+                  })
+                )
+              )}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -810,198 +2071,266 @@ const styles = StyleSheet.create({
     backgroundColor: '#f8fafc',
   },
   scrollContent: {
-    padding: 14,
     paddingBottom: 40,
   },
-  centerContainer: {
+  loadingContainer: {
     flex: 1,
-    alignItems: 'center',
     justifyContent: 'center',
-    padding: 20,
+    alignItems: 'center',
     backgroundColor: '#f8fafc',
   },
   loadingText: {
-    marginTop: 10,
+    marginTop: 12,
     fontSize: 14,
     color: '#64748b',
     fontWeight: '500',
   },
 
-  // Header Title
+  // Header Banner
   headerBanner: {
-    marginBottom: 16,
+    backgroundColor: '#ffffff',
+    paddingHorizontal: 20,
+    paddingTop: 18,
+    paddingBottom: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: '#f1f5f9',
     flexDirection: 'row',
-    alignItems: 'center',
     justifyContent: 'space-between',
+    alignItems: 'center',
     flexWrap: 'wrap',
-    gap: 8,
+    gap: 12,
   },
   headerTitleWrap: {
     flex: 1,
+    minWidth: 200,
   },
   bannerTitle: {
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: '800',
     color: '#0f172a',
     letterSpacing: -0.3,
   },
   bannerSub: {
-    fontSize: 12.5,
+    fontSize: 13,
     color: '#64748b',
-    marginTop: 2,
-    lineHeight: 17,
+    marginTop: 3,
+    lineHeight: 18,
   },
   refreshBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#ffffff',
-    paddingVertical: 7,
+    backgroundColor: '#f8fafc',
     paddingHorizontal: 12,
+    paddingVertical: 7,
     borderRadius: 8,
     borderWidth: 1,
     borderColor: '#e2e8f0',
-    gap: 6,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 2,
-    elevation: 1,
   },
   refreshIcon: {
     fontSize: 12,
+    marginRight: 6,
   },
   refreshBtnText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#334155',
   },
 
-  // Pending Dashboard Banner
-  pendingDashboardBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#fff7ed',
-    borderWidth: 1.5,
-    borderColor: '#fed7aa',
-    borderRadius: 12,
-    padding: 12,
-    marginBottom: 16,
-    gap: 10,
-    shadowColor: '#ea580c',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.08,
-    shadowRadius: 3,
-    elevation: 2,
-  },
-  pendingDashboardTitle: {
-    fontSize: 13.5,
-    fontWeight: '800',
-    color: '#c2410c',
-  },
-  pendingDashboardSub: {
-    fontSize: 11,
-    color: '#ea580c',
-    marginTop: 2,
-  },
-  pendingDashboardBtn: {
-    backgroundColor: '#ea580c',
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 8,
-  },
-  pendingDashboardBtnText: {
-    color: '#ffffff',
-    fontSize: 12,
-    fontWeight: '800',
-  },
-
-  // 8 KPI Cards Grid
+  // 11 KPI Cards Grid
   kpiGrid: {
+    paddingHorizontal: 16,
+    paddingTop: 16,
+  },
+  kpiRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-    marginBottom: 18,
+    gap: 12,
+    marginBottom: 12,
   },
   kpiCard: {
-    width: '48.5%',
-    flexGrow: 1,
-    paddingVertical: 14,
-    paddingHorizontal: 12,
-    borderRadius: 12,
+    flex: 1,
+    borderRadius: 14,
     borderWidth: 1,
-    alignItems: 'flex-start',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
-    shadowRadius: 3,
+    padding: 14,
     elevation: 1,
+    shadowColor: '#000',
+    shadowOpacity: 0.04,
+    shadowOffset: { width: 0, height: 1 },
+    shadowRadius: 3,
   },
   kpiIconBox: {
     width: 38,
     height: 38,
     borderRadius: 10,
-    alignItems: 'center',
     justifyContent: 'center',
+    alignItems: 'center',
     marginBottom: 10,
   },
   kpiIconText: {
     fontSize: 18,
-    fontWeight: '800',
   },
   kpiVal: {
-    fontSize: 22,
+    fontSize: 24,
     fontWeight: '800',
     letterSpacing: -0.5,
-    marginBottom: 4,
+    marginBottom: 2,
   },
   kpiLabel: {
-    fontSize: 11.5,
+    fontSize: 12,
     fontWeight: '600',
     lineHeight: 16,
   },
+  kpiSubText: {
+    fontSize: 10,
+    fontWeight: '600',
+    marginTop: 4,
+    opacity: 0.85,
+  },
 
-  // Center Action Button
+  // Action Button Container
   actionBtnContainer: {
     alignItems: 'center',
-    justifyContent: 'center',
-    marginVertical: 14,
+    marginTop: 12,
+    marginBottom: 20,
+    paddingHorizontal: 16,
+  },
+  branchCard: {
+    backgroundColor: '#fff',
+    borderRadius: 16,
+    padding: 14,
+    borderWidth: 1.5,
+    borderColor: '#e2e8f0',
+    marginBottom: 12,
+    elevation: 2,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 3,
+  },
+  branchHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+  },
+  branchBadgeTag: {
+    backgroundColor: '#eff6ff',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 6,
+    alignSelf: 'flex-start',
+    marginBottom: 4,
+  },
+  branchBadgeTagText: {
+    color: '#1d4ed8',
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.5,
+  },
+  branchCardTitle: {
+    fontSize: 16,
+    fontWeight: '900',
+    color: '#0f172a',
+  },
+  branchCardManager: {
+    fontSize: 12,
+    color: '#64748b',
+    marginTop: 2,
+  },
+  branchAppCountBig: {
+    fontSize: 26,
+    fontWeight: '900',
+    color: '#2563eb',
+  },
+  branchAppCountLabel: {
+    fontSize: 10,
+    color: '#64748b',
+    fontWeight: '700',
+  },
+  branchStatsRow: {
+    flexDirection: 'row',
+    backgroundColor: '#f8fafc',
+    borderRadius: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 6,
+    marginTop: 12,
+    borderWidth: 1,
+    borderColor: '#f1f5f9',
+  },
+  branchStatItem: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  branchStatItemBorder: {
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    borderColor: '#e2e8f0',
+  },
+  branchStatLbl: {
+    fontSize: 11,
+    color: '#64748b',
+    fontWeight: '600',
+    marginBottom: 2,
+  },
+  branchStatVal: {
+    fontSize: 16,
+    fontWeight: '900',
+    color: '#0f172a',
+  },
+  branchFooterRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 12,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#f1f5f9',
+  },
+  branchLocationText: {
+    fontSize: 11,
+    color: '#64748b',
+  },
+  branchViewPipelineLink: {
+    fontSize: 11.5,
+    color: '#2563eb',
+    fontWeight: '700',
   },
   viewRecentAppsBtn: {
     backgroundColor: '#2563eb',
     paddingVertical: 12,
-    paddingHorizontal: 26,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
+    paddingHorizontal: 28,
+    borderRadius: 10,
+    elevation: 2,
     shadowColor: '#2563eb',
-    shadowOffset: { width: 0, height: 3 },
     shadowOpacity: 0.25,
-    shadowRadius: 6,
-    elevation: 3,
+    shadowOffset: { width: 0, height: 2 },
+    shadowRadius: 4,
   },
   viewRecentAppsText: {
     color: '#ffffff',
     fontSize: 15,
     fontWeight: '700',
-    letterSpacing: -0.2,
   },
 
-  // Leaderboard Container
+  // Leaderboard Cards
   leaderboardCard: {
     backgroundColor: '#ffffff',
-    borderRadius: 14,
+    marginHorizontal: 16,
+    marginBottom: 16,
+    borderRadius: 16,
     borderWidth: 1,
     borderColor: '#e2e8f0',
-    padding: 16,
-    marginBottom: 16,
+    overflow: 'hidden',
+    elevation: 1,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 6,
-    elevation: 2,
+    shadowOpacity: 0.04,
+    shadowOffset: { width: 0, height: 1 },
+    shadowRadius: 3,
   },
   leaderboardHeader: {
-    marginBottom: 14,
+    paddingHorizontal: 16,
+    paddingTop: 16,
+    paddingBottom: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#f1f5f9',
   },
   leaderboardTitle: {
     fontSize: 16,
@@ -1009,145 +2338,335 @@ const styles = StyleSheet.create({
     color: '#0f172a',
   },
   leaderboardSub: {
-    fontSize: 12,
-    fontWeight: '500',
+    fontSize: 13,
+    fontWeight: '600',
     color: '#64748b',
   },
+  leaderboardHint: {
+    fontSize: 12,
+    color: '#94a3b8',
+    marginTop: 2,
+  },
   leaderboardList: {
-    gap: 10,
+    paddingVertical: 4,
   },
   leaderboardRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#f8fafc',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#f1f5f9',
-    paddingVertical: 10,
-    paddingHorizontal: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#f8fafc',
   },
   leaderboardLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
     flex: 1,
-    marginRight: 10,
+    marginRight: 12,
   },
   avatarWrapper: {
     position: 'relative',
-    width: 48,
-    height: 48,
+    marginRight: 12,
   },
   avatarCircle: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     borderWidth: 2,
-    overflow: 'hidden',
-    alignItems: 'center',
     justifyContent: 'center',
+    alignItems: 'center',
+    overflow: 'hidden',
   },
   avatarImage: {
     width: '100%',
     height: '100%',
   },
   avatarInitial: {
-    fontSize: 19,
+    fontSize: 17,
     fontWeight: '800',
   },
   rankBadge: {
     position: 'absolute',
     bottom: -2,
     right: -4,
-    minWidth: 19,
-    height: 19,
-    borderRadius: 9.5,
-    paddingHorizontal: 4,
-    borderWidth: 1.8,
-    borderColor: '#ffffff',
-    alignItems: 'center',
+    minWidth: 20,
+    height: 20,
+    borderRadius: 10,
     justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.2,
-    shadowRadius: 2,
-    elevation: 2,
+    alignItems: 'center',
+    paddingHorizontal: 4,
+    borderWidth: 2,
+    borderColor: '#ffffff',
   },
   rankBadgeText: {
-    color: '#ffffff',
-    fontSize: 10,
+    fontSize: 9,
     fontWeight: '800',
+    color: '#ffffff',
   },
   hrInfoCol: {
     flex: 1,
   },
   hrName: {
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '700',
     color: '#1e293b',
   },
   hrCode: {
     fontSize: 12,
-    fontWeight: '500',
     color: '#64748b',
-    marginTop: 2,
+    marginTop: 1,
   },
   leaderboardScore: {
-    fontSize: 20,
+    fontSize: 18,
     fontWeight: '800',
-    letterSpacing: -0.5,
   },
 
-  // Recent Applications Feed
-  recentSectionHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+  // Bank Section
+  bankSectionWrap: {
     marginTop: 8,
-    marginBottom: 12,
+    paddingHorizontal: 16,
   },
-  recentSectionTitle: {
-    fontSize: 16.5,
+  bankSectionHeader: {
+    marginBottom: 14,
+  },
+  bankSectionTitle: {
+    fontSize: 17,
     fontWeight: '800',
     color: '#0f172a',
   },
-  viewAllBtn: {
-    backgroundColor: '#e2e8f0',
-    paddingVertical: 5,
-    paddingHorizontal: 12,
-    borderRadius: 6,
-  },
-  viewAllBtnText: {
+  bankSectionSub: {
     fontSize: 12,
-    fontWeight: '700',
-    color: '#334155',
+    color: '#64748b',
+    marginTop: 3,
+    lineHeight: 17,
   },
-  emptyCard: {
-    backgroundColor: '#ffffff',
-    borderRadius: 14,
-    padding: 24,
+  bankCardsList: {
+    gap: 14,
+  },
+  bankCard: {
+    borderRadius: 20,
+    padding: 16,
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.22)',
+    overflow: 'hidden',
+    position: 'relative',
+    elevation: 3,
+    shadowColor: '#000',
+    shadowOpacity: 0.15,
+    shadowOffset: { width: 0, height: 4 },
+    shadowRadius: 8,
+  },
+  bankCardGlowCircle: {
+    position: 'absolute',
+    top: -30,
+    right: -30,
+    width: 120,
+    height: 120,
+    borderRadius: 60,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  bankCardHeader: {
+    flexDirection: 'row',
     alignItems: 'center',
+    marginBottom: 12,
+  },
+  bankCardLogoBox: {
+    width: 46,
+    height: 46,
+    borderRadius: 12,
+    backgroundColor: '#ffffff',
+    padding: 5,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.4)',
+  },
+  bankCardLogo: {
+    width: '100%',
+    height: '100%',
+  },
+  bankCardTitleWrap: {
+    flex: 1,
+  },
+  bankCardName: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#ffffff',
+  },
+  bankCardSub: {
+    fontSize: 11,
+    color: 'rgba(255, 255, 255, 0.85)',
+    marginTop: 1,
+  },
+  bankCardCountBadge: {
+    backgroundColor: 'rgba(255, 255, 255, 0.22)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.35)',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 16,
+  },
+  bankCardCountText: {
+    color: '#ffffff',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  bankStatusRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginBottom: 14,
+  },
+  bankStatusChip: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    borderWidth: 1,
+  },
+  bankStatusText: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  bankCardFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255, 255, 255, 0.2)',
+  },
+  bankCardFooterText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#ffffff',
+  },
+  bankChevronCircle: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255, 255, 255, 0.22)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  bankChevronText: {
+    fontSize: 11,
+    color: '#ffffff',
+    fontWeight: 'bold',
+  },
+
+  // Bank Pipeline View Styles
+  bankTopNav: {
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+  },
+  bankBackBtn: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#ffffff',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 8,
     borderWidth: 1,
     borderColor: '#e2e8f0',
   },
-  emptyIcon: {
-    fontSize: 32,
-    marginBottom: 8,
-  },
-  emptyText: {
-    fontSize: 15,
+  bankBackBtnText: {
+    fontSize: 13,
     fontWeight: '700',
-    color: '#334155',
-    marginBottom: 4,
+    color: '#2563eb',
   },
-  emptySubText: {
-    fontSize: 12.5,
-    color: '#64748b',
-    textAlign: 'center',
+  bankHeroBanner: {
+    marginHorizontal: 16,
+    marginBottom: 14,
+    borderRadius: 18,
+    padding: 16,
+  },
+  bankHeroTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  bankHeroLogoBox: {
+    width: 50,
+    height: 50,
+    borderRadius: 12,
+    backgroundColor: '#ffffff',
+    padding: 6,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  bankHeroLogo: {
+    width: '100%',
+    height: '100%',
+  },
+  bankHeroTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#ffffff',
+  },
+  bankHeroSub: {
+    fontSize: 12,
+    color: 'rgba(255, 255, 255, 0.85)',
+    marginTop: 2,
+  },
+  bankHeroBadge: {
+    backgroundColor: 'rgba(255, 255, 255, 0.22)',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.35)',
+  },
+  bankHeroBadgeText: {
+    color: '#ffffff',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  bankFilterScroll: {
+    flexDirection: 'row',
+    marginTop: 4,
+  },
+  bankFilterPill: {
+    backgroundColor: 'rgba(255, 255, 255, 0.15)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.25)',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    marginRight: 8,
+  },
+  bankFilterPillActive: {
+    backgroundColor: '#ffffff',
+    borderColor: '#ffffff',
+  },
+  bankFilterPillText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#ffffff',
+  },
+  bankFilterPillTextActive: {
+    color: '#0f172a',
+    fontWeight: '800',
+  },
+  bankSearchWrap: {
+    marginHorizontal: 16,
+    marginBottom: 14,
+    backgroundColor: '#ffffff',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+  },
+  bankSearchInput: {
+    flex: 1,
+    height: 44,
+    fontSize: 14,
+    color: '#0f172a',
   },
 
-  // Candidate Application Card
+  // Candidate Cards (in Bank Pipeline or Feed)
   appCard: {
     backgroundColor: '#ffffff',
     borderRadius: 14,
@@ -1155,11 +2674,11 @@ const styles = StyleSheet.create({
     marginBottom: 12,
     borderWidth: 1,
     borderColor: '#e2e8f0',
+    elevation: 1,
     shadowColor: '#000',
+    shadowOpacity: 0.04,
     shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
     shadowRadius: 3,
-    elevation: 2,
   },
   cardTopRow: {
     flexDirection: 'row',
@@ -1168,23 +2687,19 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   appNumberText: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: '#2563eb',
-  },
-  candidateHeader: {
-    marginBottom: 10,
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#64748b',
   },
   candidateName: {
-    fontSize: 16.5,
+    fontSize: 16,
     fontWeight: '800',
     color: '#0f172a',
-    letterSpacing: -0.2,
   },
   jobTitle: {
-    fontSize: 13.5,
-    fontWeight: '700',
-    color: '#334155',
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#2563eb',
     marginTop: 2,
   },
   companyName: {
@@ -1196,72 +2711,578 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 6,
-    marginBottom: 10,
+    marginTop: 10,
   },
   badgePill: {
-    paddingVertical: 5,
     paddingHorizontal: 8,
-    borderRadius: 6,
-  },
-  badgePillFull: {
-    width: '100%',
-    paddingVertical: 5,
-    paddingHorizontal: 8,
+    paddingVertical: 4,
     borderRadius: 6,
   },
   badgePillText: {
-    fontSize: 11.5,
-    fontWeight: '700',
+    fontSize: 11,
+    fontWeight: '600',
   },
-  cardMetaRow: {
+  cardActionRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingTop: 8,
+    gap: 10,
+    marginTop: 12,
+    paddingTop: 10,
     borderTopWidth: 1,
     borderTopColor: '#f1f5f9',
-    marginBottom: 10,
   },
-  appliedDateText: {
-    fontSize: 12,
-    color: '#64748b',
-    fontWeight: '500',
-  },
-  feeText: {
-    fontSize: 12,
-    color: '#64748b',
-    fontWeight: '500',
-  },
-  appActionsRow: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  actionBtnOutline: {
+  actionBtnSecondary: {
     flex: 1,
+    backgroundColor: '#f1f5f9',
     paddingVertical: 8,
     borderRadius: 8,
+    alignItems: 'center',
+  },
+  actionBtnSecondaryText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#475569',
+  },
+  actionBtnPrimary: {
+    flex: 1,
+    backgroundColor: '#2563eb',
+    paddingVertical: 8,
+    borderRadius: 8,
+    alignItems: 'center',
+  },
+  actionBtnPrimaryText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#ffffff',
+  },
+
+  // Empty state
+  emptyCard: {
+    backgroundColor: '#ffffff',
+    borderRadius: 14,
+    padding: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
     borderWidth: 1,
-    borderColor: '#cbd5e1',
+    borderColor: '#e2e8f0',
+    marginTop: 10,
+  },
+  emptyIcon: {
+    fontSize: 32,
+    marginBottom: 8,
+  },
+  emptyText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#1e293b',
+  },
+  emptySubText: {
+    fontSize: 12,
+    color: '#64748b',
+    textAlign: 'center',
+    marginTop: 4,
+  },
+
+  // HR Upcoming Incentives Styles
+  upcomingBackBtn: {
+    backgroundColor: '#f1f5f9',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 8,
+  },
+  upcomingBackBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#2563eb',
+  },
+  upcomingCardContainer: {
+    backgroundColor: '#ffffff',
+    marginHorizontal: 16,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    overflow: 'hidden',
+  },
+  upcomingTableHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    backgroundColor: '#f8fafc',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#e2e8f0',
+  },
+  upcomingThText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#64748b',
+    textTransform: 'uppercase',
+  },
+  upcomingHrRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#f1f5f9',
+  },
+  upcomingHrName: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#0f172a',
+  },
+  upcomingRoleBadge: {
+    backgroundColor: '#e0e7ff',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  upcomingRoleText: {
+    fontSize: 9,
+    fontWeight: '800',
+    color: '#4338ca',
+  },
+  upcomingHrCode: {
+    fontSize: 12,
+    color: '#64748b',
+    marginTop: 2,
+  },
+  upcomingHrEmail: {
+    fontSize: 11,
+    color: '#94a3b8',
+  },
+  upcomingAmountText: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#b45309',
+  },
+  upcomingCountText: {
+    fontSize: 11,
+    color: '#64748b',
+    marginTop: 1,
+  },
+  viewCandidatesBtn: {
+    marginTop: 6,
+    backgroundColor: '#eff6ff',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  viewCandidatesBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#2563eb',
+  },
+  upcomingEmptyBox: {
+    padding: 24,
+    alignItems: 'center',
+  },
+  upcomingEmptyText: {
+    fontSize: 13,
+    color: '#64748b',
+  },
+  upcomingDetailHeaderCard: {
+    backgroundColor: '#ffffff',
+    borderRadius: 12,
+    padding: 14,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+  },
+  upcomingDetailTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#0f172a',
+  },
+  upcomingDetailSub: {
+    fontSize: 13,
+    color: '#64748b',
+    marginTop: 2,
+  },
+
+  // 💻 IT Projects Button on Branch Card
+  branchItProjectsBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#f0fdf4',
+    borderWidth: 1.5,
+    borderColor: '#bbf7d0',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginTop: 10,
+    marginBottom: 4,
+  },
+  itProjectsIconCircle: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: '#ffffff',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#86efac',
+  },
+  itProjectsBtnHeading: {
+    fontSize: 11,
+    fontWeight: '900',
+    color: '#15803d',
+    letterSpacing: 0.5,
+  },
+  itProjectsCountPill: {
+    backgroundColor: '#16a34a',
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 8,
+  },
+  itProjectsCountPillText: {
+    color: '#ffffff',
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  itProjectsBtnSub: {
+    fontSize: 11,
+    color: '#166534',
+    fontWeight: '600',
+    marginTop: 1,
+  },
+  itProjectsViewBadge: {
+    backgroundColor: '#ffffff',
+    borderWidth: 1,
+    borderColor: '#86efac',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  itProjectsViewBadgeText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#15803d',
+  },
+
+  // IT Projects Modal Styles
+  itModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.65)',
+    justifyContent: 'flex-end',
+  },
+  itModalContainer: {
+    backgroundColor: '#ffffff',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    maxHeight: '88%',
+    minHeight: '60%',
+    paddingTop: 16,
+    paddingHorizontal: 16,
+  },
+  itModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#f1f5f9',
+  },
+  itModalBranchTag: {
+    backgroundColor: '#dbeafe',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  itModalBranchTagText: {
+    fontSize: 9,
+    fontWeight: '900',
+    color: '#1e40af',
+    letterSpacing: 0.5,
+  },
+  itModalTitle: {
+    fontSize: 17,
+    fontWeight: '900',
+    color: '#0f172a',
+    marginTop: 2,
+  },
+  itModalSub: {
+    fontSize: 12,
+    color: '#64748b',
+    marginTop: 2,
+  },
+  itModalCloseBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#f1f5f9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  itModalCloseBtnText: {
+    fontSize: 14,
+    color: '#475569',
+    fontWeight: '700',
+  },
+  itModalTabsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingVertical: 12,
+  },
+  itModalTabBtn: {
+    flex: 1,
+    paddingVertical: 9,
+    alignItems: 'center',
+    borderRadius: 10,
+    backgroundColor: '#f8fafc',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+  },
+  itModalTabBtnActive: {
+    backgroundColor: '#0284c7',
+    borderColor: '#0284c7',
+  },
+  itModalTabBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#64748b',
+  },
+  itModalTabBtnTextActive: {
+    color: '#ffffff',
+    fontWeight: '800',
+  },
+  itModalScrollView: {
+    flex: 1,
+  },
+  itEmptyBox: {
+    padding: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  itEmptyTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#1e293b',
+    marginTop: 4,
+  },
+  itEmptySub: {
+    fontSize: 12,
+    color: '#64748b',
+    textAlign: 'center',
+    marginTop: 2,
+  },
+  itProjCard: {
+    backgroundColor: '#ffffff',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    marginBottom: 10,
+    overflow: 'hidden',
+  },
+  itProjCardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 12,
+    backgroundColor: '#ffffff',
+  },
+  itProjTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#0f172a',
+  },
+  itStatusBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 6,
+    borderWidth: 1,
+  },
+  itStatusBadgeCompleted: {
+    backgroundColor: '#dcfce7',
+    borderColor: '#86efac',
+  },
+  itStatusBadgeProgress: {
+    backgroundColor: '#fef3c7',
+    borderColor: '#fde68a',
+  },
+  itStatusBadgeText: {
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  itStatusTextCompleted: {
+    color: '#16a34a',
+  },
+  itStatusTextProgress: {
+    color: '#b45309',
+  },
+  itProjMetaText: {
+    fontSize: 11,
+    color: '#64748b',
+  },
+  itExpandIconCircle: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
     backgroundColor: '#f8fafc',
     alignItems: 'center',
     justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
   },
-  actionBtnOutlineText: {
-    fontSize: 12.5,
-    fontWeight: '700',
+  itExpandIconText: {
+    fontSize: 9,
+    color: '#64748b',
+    fontWeight: '800',
+  },
+  itProjExpandedBody: {
+    paddingHorizontal: 12,
+    paddingBottom: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#f1f5f9',
+    backgroundColor: '#f8fafc',
+  },
+  itProjDescBox: {
+    paddingTop: 10,
+    marginBottom: 10,
+  },
+  itProjDescLabel: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#475569',
+    marginBottom: 2,
+  },
+  itProjDescText: {
+    fontSize: 12,
     color: '#334155',
+    lineHeight: 18,
   },
-  actionBtnFill: {
-    flex: 1,
-    paddingVertical: 8,
+  itAssignedMembersHeading: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#0f172a',
+    marginBottom: 8,
+    marginTop: 4,
+  },
+  itMemberRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#ffffff',
     borderRadius: 8,
-    backgroundColor: '#0f172a',
+    padding: 8,
+    marginBottom: 6,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+  },
+  itMemberAvatar: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: '#dbeafe',
     alignItems: 'center',
     justifyContent: 'center',
+    marginRight: 8,
   },
-  actionBtnFillText: {
-    fontSize: 12.5,
+  itMemberAvatarText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#1d4ed8',
+  },
+  itMemberName: {
+    fontSize: 12,
     fontWeight: '700',
-    color: '#ffffff',
+    color: '#0f172a',
+  },
+  itMemberRole: {
+    fontSize: 10,
+    color: '#64748b',
+  },
+  itMemberStatusPill: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+    borderWidth: 1,
+  },
+  itMemberStatusPillText: {
+    fontSize: 9,
+    fontWeight: '700',
+  },
+  itEmpCard: {
+    backgroundColor: '#ffffff',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    marginBottom: 10,
+    overflow: 'hidden',
+  },
+  itEmpCardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 12,
+  },
+  itEmpAvatarCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#eff6ff',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#bfdbfe',
+  },
+  itEmpAvatarText: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#2563eb',
+  },
+  itEmpName: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#0f172a',
+  },
+  itEmpRole: {
+    fontSize: 11,
+    color: '#64748b',
+    marginTop: 1,
+  },
+  itEmpProjectsBadge: {
+    backgroundColor: '#f1f5f9',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  itEmpProjectsBadgeText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#334155',
+  },
+  itEmpExpandedBody: {
+    paddingHorizontal: 12,
+    paddingBottom: 12,
+    backgroundColor: '#f8fafc',
+    borderTopWidth: 1,
+    borderTopColor: '#f1f5f9',
+  },
+  itEmpProjectsHeading: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#475569',
+    paddingTop: 10,
+    marginBottom: 8,
+  },
+  itEmpProjItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#ffffff',
+    borderRadius: 8,
+    padding: 8,
+    marginBottom: 6,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+  },
+  itEmpProjItemTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#0f172a',
+  },
+  itEmpProjItemRole: {
+    fontSize: 10,
+    color: '#64748b',
+    marginTop: 1,
   },
 });
