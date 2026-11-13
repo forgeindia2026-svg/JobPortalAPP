@@ -1,19 +1,43 @@
 import apiClient from './api';
 
+let memoryCache = null;
+let cacheTime = 0;
+const CACHE_TTL_MS = 30000; // 30 seconds instant memory cache
+
 export const applicationService = {
-  async getApplications() {
-    const response = await apiClient.get('/api/applications');
-    const data = Array.isArray(response.data) ? response.data : [];
-    return data.sort((a, b) => new Date(b.appliedAt || 0) - new Date(a.appliedAt || 0));
+  clearCache() {
+    memoryCache = null;
+    cacheTime = 0;
   },
 
-  async getAllApplications(params = {}) {
+  async getApplications(force = false) {
+    if (!force && memoryCache && (Date.now() - cacheTime < CACHE_TTL_MS)) {
+      return [...memoryCache];
+    }
+    const response = await apiClient.get('/api/applications');
+    const data = Array.isArray(response.data) ? response.data : [];
+    memoryCache = data.sort((a, b) => new Date(b.appliedAt || 0) - new Date(a.appliedAt || 0));
+    cacheTime = Date.now();
+    return [...memoryCache];
+  },
+
+  async getAllApplications(params = {}, force = false) {
+    const isDefaultQuery = !params || Object.keys(params).length === 0 || (Object.keys(params).length === 1 && (params.limit === 500 || params.limit === 100));
+    if (!force && isDefaultQuery && memoryCache && (Date.now() - cacheTime < CACHE_TTL_MS)) {
+      return [...memoryCache];
+    }
     const response = await apiClient.get('/api/applications', { params });
     const data = Array.isArray(response.data) ? response.data : (response.data?.applications || []);
-    return data.sort((a, b) => new Date(b.appliedAt || 0) - new Date(a.appliedAt || 0));
+    const sorted = data.sort((a, b) => new Date(b.appliedAt || 0) - new Date(a.appliedAt || 0));
+    if (isDefaultQuery) {
+      memoryCache = sorted;
+      cacheTime = Date.now();
+    }
+    return sorted;
   },
 
   async updateApplicationStatus(id, statusOrPayload, adminNotes = '', paymentId = null, extraData = {}) {
+    memoryCache = null;
     let payload;
     if (typeof statusOrPayload === 'object' && statusOrPayload !== null) {
       payload = { ...statusOrPayload, ...(extraData || {}) };
@@ -27,8 +51,21 @@ export const applicationService = {
   },
 
   async updateReference(id, referredBy) {
+    memoryCache = null;
     const response = await apiClient.put('/api/applications/' + id + '/reference', {
       referredBy: referredBy || null,
+    });
+    return response.data;
+  },
+
+  async updateAppliedJob(id, { jobId, jobTitle, companyId, companyName, categoryId }) {
+    memoryCache = null;
+    const response = await apiClient.put('/api/applications/' + id + '/job', {
+      jobId,
+      jobTitle,
+      companyId: companyId || '',
+      companyName: companyName || '',
+      categoryId: categoryId || '',
     });
     return response.data;
   },

@@ -68,6 +68,8 @@ export default function AdminHrScreen({ onNavigateTab, initialHr = null, initial
   }, [loadData]);
 
   const onRefresh = () => {
+    hrService.clearCache();
+    applicationService.clearCache();
     setRefreshing(true);
     loadData();
   };
@@ -95,10 +97,13 @@ export default function AdminHrScreen({ onNavigateTab, initialHr = null, initial
           style: 'destructive',
           onPress: async () => {
             try {
-              await hrService.deleteHr(hr._id || hr.id);
+              const targetId = hr.id || hr._id || hr.referralCode;
+              await hrService.deleteHr(targetId);
+              setHrs((prev) => prev.filter((h) => (h.id || h._id) !== (hr.id || hr._id) && h.referralCode !== hr.referralCode));
               loadData();
+              Alert.alert('Success', `HR "${hr.name}" has been removed.`);
             } catch (err) {
-              Alert.alert('Error', err.message || 'Failed to remove HR');
+              Alert.alert('Error', err.response?.data?.error || err.message || 'Failed to remove HR');
             }
           },
         },
