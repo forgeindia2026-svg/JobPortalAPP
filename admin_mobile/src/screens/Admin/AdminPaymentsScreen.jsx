@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -73,6 +73,7 @@ export default function AdminPaymentsScreen({ onNavigateTab }) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [approvingId, setApprovingId] = useState(null);
+  const [syncingRazorpay, setSyncingRazorpay] = useState(false);
 
   // Exact matching tabs: 'transactions' (Payment Transactions) | 'pending' (Payment Pending)
   // Default to 'pending' to match web active view for urgent action items
@@ -80,6 +81,7 @@ export default function AdminPaymentsScreen({ onNavigateTab }) {
 
   // Filters
   const [searchTerm, setSearchTerm] = useState('');
+  const searchInputRef = useRef(null);
   const [dateFilter, setDateFilter] = useState('all'); // 'all' | 'today' | 'yesterday' | 'last7' | 'thisMonth'
 
   const loadData = useCallback(async () => {
@@ -102,8 +104,32 @@ export default function AdminPaymentsScreen({ onNavigateTab }) {
     loadData();
   }, [loadData]);
 
-  const onRefresh = () => {
+  const handleSyncRazorpay = async () => {
+    setSyncingRazorpay(true);
+    try {
+      const res = await applicationService.syncRazorpayPayments();
+      if (res && res.success) {
+        if (res.count > 0) {
+          Alert.alert('Razorpay Sync', `Successfully synced and updated ${res.count} application(s) from Razorpay!`);
+        } else {
+          Alert.alert('Razorpay Sync', 'All pending applications are up to date with Razorpay.');
+        }
+        await loadData();
+      } else {
+        Alert.alert('Sync Notice', res?.error || 'Unable to sync with Razorpay.');
+      }
+    } catch (e) {
+      Alert.alert('Error', e.message || 'Error syncing with Razorpay');
+    } finally {
+      setSyncingRazorpay(false);
+    }
+  };
+
+  const onRefresh = async () => {
     setRefreshing(true);
+    try {
+      await applicationService.syncRazorpayPayments();
+    } catch (e) {}
     loadData();
   };
 
@@ -444,6 +470,25 @@ export default function AdminPaymentsScreen({ onNavigateTab }) {
         </TouchableOpacity>
       </View>
 
+      {/* Razorpay Sync Action Button */}
+      {activeTab === 'pending' && (
+        <TouchableOpacity
+          style={styles.syncBtn}
+          onPress={handleSyncRazorpay}
+          disabled={syncingRazorpay}
+          activeOpacity={0.8}
+        >
+          {syncingRazorpay ? (
+            <ActivityIndicator size="small" color="#ffffff" style={{ marginRight: 8 }} />
+          ) : (
+            <Text style={{ fontSize: 15, marginRight: 8 }}>🔄</Text>
+          )}
+          <Text style={styles.syncBtnText}>
+            {syncingRazorpay ? 'Syncing with Razorpay...' : 'Sync with Razorpay'}
+          </Text>
+        </TouchableOpacity>
+      )}
+
       {/* Follow-up Assistance Alert Banner in Pending view */}
       {activeTab === 'pending' && summary.pendingCount > 0 && (
         <View style={styles.assistBanner}>
@@ -459,23 +504,7 @@ export default function AdminPaymentsScreen({ onNavigateTab }) {
 
       {/* Search & Date Filters */}
       <View style={styles.filterCard}>
-        {/* Search */}
-        <View style={styles.searchInputRow}>
-          <Text style={styles.searchIcon}>🔍</Text>
-          <TextInput
-            style={styles.searchInput}
-            placeholder="Search candidate name, mobile, HR code, job..."
-            placeholderTextColor="#94a3b8"
-            value={searchTerm}
-            onChangeText={setSearchTerm}
-            autoCapitalize="none"
-          />
-          {searchTerm ? (
-            <TouchableOpacity onPress={() => setSearchTerm('')} style={styles.clearBtn}>
-              <Text style={styles.clearIcon}>✕</Text>
-            </TouchableOpacity>
-          ) : null}
-        </View>
+        {/* Search bar moved outside FlatList to prevent keyboard dismissal */}
 
         {/* Date Filter Pills */}
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.datePillsRow}>
@@ -638,7 +667,7 @@ export default function AdminPaymentsScreen({ onNavigateTab }) {
               {app.referredBy ? (
                 <>
                   <Text style={styles.hrRefName}>
-                    {matchedHr ? matchedHr.name : 'Unknown HR'}
+                    {matchedHr ? matchedHr.name : (app.partnerName || app.referringHrName || 'Unknown HR')}
                   </Text>
                   <Text style={styles.hrRefCode}>{app.referredBy}</Text>
                 </>
@@ -731,7 +760,28 @@ export default function AdminPaymentsScreen({ onNavigateTab }) {
           <Text style={styles.loadingText}>Loading Payment Transactions...</Text>
         </View>
       ) : (
-        <FlatList
+        <>
+          <View style={[styles.searchInputRow, { marginHorizontal: 16, marginTop: 12, marginBottom: 4, backgroundColor: '#ffffff', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 2, borderWidth: 1, borderColor: '#e2e8f0' }]}>
+            <Text style={styles.searchIcon}>🔍</Text>
+            <TextInput
+              ref={searchInputRef}
+              style={styles.searchInput}
+              placeholder="Search candidate name, mobile, HR code, job..."
+              placeholderTextColor="#94a3b8"
+              value={searchTerm}
+              onChangeText={setSearchTerm}
+              autoCapitalize="none"
+              returnKeyType="search"
+              blurOnSubmit={false}
+            />
+            {searchTerm ? (
+              <TouchableOpacity onPress={() => { setSearchTerm(''); searchInputRef.current?.focus(); }} style={styles.clearBtn}>
+                <Text style={styles.clearIcon}>✕</Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+
+          <FlatList
           data={filteredList}
           keyExtractor={(item, index) => String(item.id || item._id || index)}
           renderItem={renderItem}
@@ -767,6 +817,7 @@ export default function AdminPaymentsScreen({ onNavigateTab }) {
             </View>
           }
         />
+        </>
       )}
     </View>
   );
@@ -1444,5 +1495,25 @@ const styles = StyleSheet.create({
     color: '#ffffff',
     fontSize: 13,
     fontWeight: '600',
+  },
+  syncBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#0284c7',
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    marginBottom: 12,
+    shadowColor: '#0284c7',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 4,
+    elevation: 3,
+  },
+  syncBtnText: {
+    color: '#ffffff',
+    fontSize: 14,
+    fontWeight: '700',
   },
 });

@@ -84,6 +84,16 @@ export const applicationService = {
     return response.data;
   },
 
+  async syncRazorpayPayments() {
+    try {
+      const response = await apiClient.post('/api/payment/sync-pending');
+      return response.data;
+    } catch (err) {
+      console.warn('Error syncing Razorpay payments:', err.message);
+      return { success: false, error: err.message };
+    }
+  },
+
   async createApplication(applicationData) {
     const response = await apiClient.post('/api/applications', applicationData);
     return response.data;
