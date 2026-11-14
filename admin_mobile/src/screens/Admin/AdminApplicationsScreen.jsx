@@ -423,7 +423,7 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
 
       return true;
     });
-  }, [validApplications, dateFilter, statusFilter, hrFilter, searchTerm]);
+  }, [branchScopedApplications, dateFilter, customStartDate, customEndDate, statusFilter, hrFilter, searchTerm]);
 
   // Export CSV
   const handleExportCSV = async () => {
@@ -609,10 +609,59 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
               dateFilter === 'custom' && styles.dateTabTextActiveCustom,
             ]}
           >
-            📅 {customDateLabel} {customStartDate || customEndDate ? `(${dateCounts.custom})` : ''}
+            📑 Custom Range {customStartDate || customEndDate ? `(${dateCounts.custom})` : ''}
           </Text>
         </TouchableOpacity>
       </ScrollView>
+
+      {/* Custom Date Range Card (Matches Web Screenshot) */}
+      {dateFilter === 'custom' && (
+        <View style={styles.customRangeCard}>
+          <View style={styles.customRangeRow}>
+            <TouchableOpacity
+              style={styles.customDateBox}
+              onPress={() => setCalendarVisible(true)}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.customDateBoxLabel}>From Date</Text>
+              <Text style={styles.customDateBoxVal}>
+                {customStartDate || 'YYYY-MM-DD'} 📅
+              </Text>
+            </TouchableOpacity>
+
+            <Text style={styles.customRangeArrow}>➔</Text>
+
+            <TouchableOpacity
+              style={styles.customDateBox}
+              onPress={() => setCalendarVisible(true)}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.customDateBoxLabel}>To Date</Text>
+              <Text style={styles.customDateBoxVal}>
+                {customEndDate || 'YYYY-MM-DD'} 📅
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          <View style={styles.customRangeInfoRow}>
+            <Text style={styles.customRangeInfoText}>
+              Total in Range: <Text style={styles.customRangeInfoBold}>{dateCounts.custom} applications</Text>
+            </Text>
+            {(customStartDate || customEndDate) && (
+              <TouchableOpacity
+                onPress={() => {
+                  setCustomStartDate(null);
+                  setCustomEndDate(null);
+                  setDateFilter('all');
+                }}
+                activeOpacity={0.7}
+              >
+                <Text style={styles.customRangeClearText}>Clear Filter ✕</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        </View>
+      )}
 
       {/* 3. Search Bar — REMOVED from here, rendered as fixed sibling above FlatList */}
 
@@ -1579,6 +1628,71 @@ const styles = StyleSheet.create({
   },
   dateTabTextActiveCustom: {
     color: '#ffffff',
+    fontWeight: '700',
+  },
+
+  // Custom Range Card (Matching Web screenshot)
+  customRangeCard: {
+    backgroundColor: '#f0fdf4',
+    borderWidth: 1,
+    borderColor: '#bbf7d0',
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 12,
+  },
+  customRangeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  customDateBox: {
+    flex: 1,
+    backgroundColor: '#ffffff',
+    borderWidth: 1,
+    borderColor: '#86efac',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+  },
+  customDateBoxLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#15803d',
+    textTransform: 'uppercase',
+    marginBottom: 2,
+  },
+  customDateBoxVal: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#0f172a',
+  },
+  customRangeArrow: {
+    fontSize: 14,
+    color: '#15803d',
+    fontWeight: '800',
+  },
+  customRangeInfoRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 8,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#dcfce7',
+  },
+  customRangeInfoText: {
+    fontSize: 12,
+    color: '#166534',
+    fontWeight: '600',
+  },
+  customRangeInfoBold: {
+    fontWeight: '800',
+    color: '#15803d',
+  },
+  customRangeClearText: {
+    fontSize: 11,
+    color: '#dc2626',
     fontWeight: '700',
   },
 
