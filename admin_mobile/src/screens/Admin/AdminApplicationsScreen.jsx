@@ -24,6 +24,36 @@ import hrService from '../../services/hrService';
 import jobService from '../../services/jobService';
 import apiClient from '../../services/api';
 
+const MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December'
+];
+
+const formatYMD = (d) => {
+  if (!d || !(d instanceof Date) || isNaN(d.getTime())) return '';
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+};
+
+const isInCustomDateRange = (dateStr, startDateStr, endDateStr) => {
+  if (!dateStr) return false;
+  const d = new Date(dateStr);
+  if (isNaN(d.getTime())) return false;
+  if (startDateStr) {
+    const start = new Date(startDateStr);
+    start.setHours(0, 0, 0, 0);
+    if (d < start) return false;
+  }
+  if (endDateStr) {
+    const end = new Date(endDateStr);
+    end.setHours(23, 59, 59, 999);
+    if (d > end) return false;
+  }
+  return true;
+};
+
 const STATUS_OPTIONS = [
   'All',
   'Applied',
@@ -118,7 +148,12 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
   );
   const [hrFilter, setHrFilter] = useState('All');
   const [dateFilter, setDateFilter] = useState('all');
-  const [branchFilter, setBranchFilter] = useState('all'); // 'all' | 'krishnagiri' | 'bengaluru'
+  const [branchFilter, setBranchFilter] = useState('all'); // 'all' | 'krishnagiri' | 'bengaluru' | 'agent'
+  const [customStartDate, setCustomStartDate] = useState(null); // 'YYYY-MM-DD'
+  const [customEndDate, setCustomEndDate] = useState(null); // 'YYYY-MM-DD'
+  const [calendarVisible, setCalendarVisible] = useState(false);
+  const [calendarViewDate, setCalendarViewDate] = useState(() => new Date());
+  const [calendarRangeMode, setCalendarRangeMode] = useState(false);
 
   // Modals
   const [statusPickerVisible, setStatusPickerVisible] = useState(false);
@@ -178,58 +213,159 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
     );
   }, [applications]);
 
-  // Date counts for quick tabs
+  const isCandidateInBranch = (app, targetBranch, hrsList = []) => {
+    if (!targetBranch || targetBranch.toLowerCase() === 'all') return true;
+    const bLower = targetBranch.trim().toLowerCase();
+    const isTargetBengaluru = bLower === 'bengaluru' || bLower === 'bangalore';
+
+    const refCode = String(app.referredBy || '').trim().toLowerCase();
+    const hr = (hrsList || []).find((h) => String(h.referralCode || '').trim().toLowerCase() === refCode);
+    const hrBranch = String(hr?.branch || hr?.teamLeaderBranch || '').trim().toLowerCase();
+
+    // 1. If referred by an HR who has a branch, the HR's branch is the STRICT authority
+    if (hrBranch) {
+      if (isTargetBengaluru) {
+        return hrBranch.includes('bangalore') || hrBranch.includes('bengaluru');
+      }
+      return hrBranch.includes(bLower);
+    }
+
+    // 2. Direct application fallback (no HR): use candidate location / city
+    const candLoc = String(
+      app.candidateLocation || 
+      app.location || 
+      app.candidateDetails?.location || 
+      app.candidateDetails?.city || 
+      ''
+    ).trim().toLowerCase();
+
+    if (isTargetBengaluru) {
+      return candLoc.includes('bangalore') || candLoc.includes('bengaluru');
+    }
+
+    return candLoc.includes(bLower);
+  };
+
+  // Helper to check if an application is from an Agent/Partner
+  const isAgentApp = (app, agentsList = []) => {
+    if (!app) return false;
+    const ref = String(app.referredBy || '').trim().toUpperCase();
+    if (ref.startsWith('AG-')) return true;
+    if (app.referredByAgentCode || app.referringAgentCode) return true;
+    if (agentsList && agentsList.some((a) => String(a.referralCode || '').trim().toUpperCase() === ref)) return true;
+    return false;
+  };
+
+  // Agent applications total count
+  const agentAppCount = useMemo(() => {
+    return validApplications.filter((app) => isAgentApp(app, agents)).length;
+  }, [validApplications, agents]);
+
+  // Dynamic available branches
+  const availableBranches = useMemo(() => {
+    const branchMap = new Map();
+    branchMap.set('krishnagiri', 'Krishnagiri');
+    branchMap.set('bengaluru', 'Bengaluru');
+
+    (hrs || []).forEach((h) => {
+      const raw = (h.branch || '').trim();
+      if (raw && !['head office', 'main', 'all', 'none', 'direct'].includes(raw.toLowerCase())) {
+        const norm = raw.toLowerCase() === 'bangalore' ? 'bengaluru' : raw.toLowerCase();
+        if (!branchMap.has(norm)) {
+          branchMap.set(norm, raw.charAt(0).toUpperCase() + raw.slice(1));
+        }
+      }
+    });
+
+    return Array.from(branchMap.entries()).map(([key, label]) => ({ key, label }));
+  }, [hrs]);
+
+  // Branch application counts map
+  const branchCountsMap = useMemo(() => {
+    const map = { all: validApplications.length };
+    availableBranches.forEach((b) => {
+      map[b.key] = validApplications.filter((app) => isCandidateInBranch(app, b.key, hrs)).length;
+    });
+    return map;
+  }, [validApplications, availableBranches, hrs]);
+
+  // Applications strictly scoped to the selected branch / agent filter
+  const branchScopedApplications = useMemo(() => {
+    if (branchFilter === 'all') return validApplications;
+    if (branchFilter === 'agent') {
+      return validApplications.filter((app) => isAgentApp(app, agents));
+    }
+    return validApplications.filter((app) => isCandidateInBranch(app, branchFilter, hrs));
+  }, [validApplications, branchFilter, hrs, agents]);
+
+  // Dynamic application counts mapped by 'YYYY-MM-DD' for calendar badges
+  const appCountsByDate = useMemo(() => {
+    const map = {};
+    branchScopedApplications.forEach((app) => {
+      const raw = app.appliedAt || app.createdAt;
+      if (!raw) return;
+      const d = new Date(raw);
+      if (isNaN(d.getTime())) return;
+      const ymd = formatYMD(d);
+      map[ymd] = (map[ymd] || 0) + 1;
+    });
+    return map;
+  }, [branchScopedApplications]);
+
+  // Count of applications matching current custom date range
+  const customCount = useMemo(() => {
+    if (!customStartDate && !customEndDate) return 0;
+    return branchScopedApplications.filter((app) =>
+      isInCustomDateRange(app.appliedAt || app.createdAt, customStartDate, customEndDate)
+    ).length;
+  }, [branchScopedApplications, customStartDate, customEndDate]);
+
+  // Label to show on custom tab: e.g. "13 Nov" or "10 Nov - 14 Nov"
+  const customDateLabel = useMemo(() => {
+    if (!customStartDate && !customEndDate) return 'Custom';
+    const fmt = (s) => {
+      if (!s) return '';
+      const parts = s.split('-');
+      if (parts.length === 3) {
+        const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        const mIdx = parseInt(parts[1], 10) - 1;
+        return `${parseInt(parts[2], 10)} ${months[mIdx] || ''}`;
+      }
+      return s;
+    };
+    if (customStartDate && customEndDate) {
+      if (customStartDate === customEndDate) return fmt(customStartDate);
+      return `${fmt(customStartDate)} - ${fmt(customEndDate)}`;
+    }
+    return fmt(customStartDate || customEndDate);
+  }, [customStartDate, customEndDate]);
+
+  // Date counts for quick tabs (strictly scoped to the selected branch!)
   const dateCounts = useMemo(() => {
-    const counts = { all: validApplications.length, today: 0, yesterday: 0, last7: 0 };
-    validApplications.forEach((app) => {
+    const counts = { all: branchScopedApplications.length, today: 0, yesterday: 0, last7: 0, custom: customCount };
+    branchScopedApplications.forEach((app) => {
       const cat = getDateCategory(app.appliedAt || app.createdAt);
       if (cat === 'today') counts.today++;
       if (cat === 'yesterday') counts.yesterday++;
       if (cat === 'last7' || cat === 'today' || cat === 'yesterday') counts.last7++;
     });
     return counts;
-  }, [validApplications]);
-
-  // Branch counts for location filter pills
-  const branchCounts = useMemo(() => {
-    let krishnagiri = 0;
-    let bengaluru = 0;
-    validApplications.forEach((app) => {
-      const candLoc = String(app.candidateLocation || app.location || app.candidateDetails?.location || app.candidateDetails?.city || '').toLowerCase();
-      const refCode = String(app.referredBy || '').toLowerCase();
-      const hr = (hrs || []).find((h) => String(h.referralCode || '').toLowerCase() === refCode);
-      const hrBranch = String(hr?.branch || '').toLowerCase();
-
-      if (candLoc.includes('krishnagiri') || hrBranch.includes('krishnagiri')) krishnagiri++;
-      if (candLoc.includes('bangalore') || candLoc.includes('bengaluru') || hrBranch.includes('bangalore') || hrBranch.includes('bengaluru')) bengaluru++;
-    });
-    return { all: validApplications.length, krishnagiri, bengaluru };
-  }, [validApplications, hrs]);
+  }, [branchScopedApplications, customCount]);
 
   // Filtered applications
   const filteredApplications = useMemo(() => {
-    return validApplications.filter((app) => {
-      // 0. Branch / Location filter (Krishnagiri / Bengaluru / All)
-      if (branchFilter === 'krishnagiri') {
-        const candLoc = String(app.candidateLocation || app.location || app.candidateDetails?.location || app.candidateDetails?.city || '').toLowerCase();
-        const refCode = String(app.referredBy || '').toLowerCase();
-        const hr = (hrs || []).find((h) => String(h.referralCode || '').toLowerCase() === refCode);
-        const hrBranch = String(hr?.branch || '').toLowerCase();
-        if (!candLoc.includes('krishnagiri') && !hrBranch.includes('krishnagiri')) return false;
-      } else if (branchFilter === 'bengaluru') {
-        const candLoc = String(app.candidateLocation || app.location || app.candidateDetails?.location || app.candidateDetails?.city || '').toLowerCase();
-        const refCode = String(app.referredBy || '').toLowerCase();
-        const hr = (hrs || []).find((h) => String(h.referralCode || '').toLowerCase() === refCode);
-        const hrBranch = String(hr?.branch || '').toLowerCase();
-        if (!candLoc.includes('bangalore') && !candLoc.includes('bengaluru') && !hrBranch.includes('bangalore') && !hrBranch.includes('bengaluru')) return false;
-      }
-
+    return branchScopedApplications.filter((app) => {
       // 1. Date filter
       if (dateFilter === 'today' && getDateCategory(app.appliedAt || app.createdAt) !== 'today') return false;
       if (dateFilter === 'yesterday' && getDateCategory(app.appliedAt || app.createdAt) !== 'yesterday') return false;
       if (dateFilter === 'last7') {
         const cat = getDateCategory(app.appliedAt || app.createdAt);
         if (cat !== 'today' && cat !== 'yesterday' && cat !== 'last7') return false;
+      }
+      if (dateFilter === 'custom') {
+        if (customStartDate || customEndDate) {
+          if (!isInCustomDateRange(app.appliedAt || app.createdAt, customStartDate, customEndDate)) return false;
+        }
       }
 
       // 2. Status filter (matching Web categorization exactly)
@@ -456,6 +592,24 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
         >
           <Text style={[styles.dateTabText, dateFilter === 'last7' && styles.dateTabTextActive]}>
             Last 7D ({dateCounts.last7})
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[styles.dateTab, dateFilter === 'custom' && styles.dateTabActiveCustom]}
+          onPress={() => {
+            setDateFilter('custom');
+            setCalendarVisible(true);
+          }}
+          activeOpacity={0.7}
+        >
+          <Text
+            style={[
+              styles.dateTabText,
+              dateFilter === 'custom' && styles.dateTabTextActiveCustom,
+            ]}
+          >
+            📅 {customDateLabel} {customStartDate || customEndDate ? `(${dateCounts.custom})` : ''}
           </Text>
         </TouchableOpacity>
       </ScrollView>
@@ -689,6 +843,125 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
     );
   };
 
+  const handleDateCellPress = (ymd) => {
+    if (!calendarRangeMode) {
+      setCustomStartDate(ymd);
+      setCustomEndDate(ymd);
+      setDateFilter('custom');
+    } else {
+      if (!customStartDate || (customStartDate && customEndDate)) {
+        setCustomStartDate(ymd);
+        setCustomEndDate(null);
+      } else {
+        if (ymd < customStartDate) {
+          setCustomEndDate(customStartDate);
+          setCustomStartDate(ymd);
+        } else {
+          setCustomEndDate(ymd);
+        }
+        setDateFilter('custom');
+      }
+    }
+  };
+
+  const selectQuickPreset = (type) => {
+    const now = new Date();
+    if (type === 'today') {
+      const ymd = formatYMD(now);
+      setCustomStartDate(ymd);
+      setCustomEndDate(ymd);
+      setCalendarViewDate(now);
+      setDateFilter('custom');
+    } else if (type === 'yesterday') {
+      const y = new Date(now);
+      y.setDate(y.getDate() - 1);
+      const ymd = formatYMD(y);
+      setCustomStartDate(ymd);
+      setCustomEndDate(ymd);
+      setCalendarViewDate(y);
+      setDateFilter('custom');
+    } else if (type === 'last7') {
+      const start = new Date(now);
+      start.setDate(start.getDate() - 6);
+      setCustomStartDate(formatYMD(start));
+      setCustomEndDate(formatYMD(now));
+      setCalendarViewDate(now);
+      setDateFilter('custom');
+    } else if (type === 'thisMonth') {
+      const start = new Date(now.getFullYear(), now.getMonth(), 1);
+      const end = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+      setCustomStartDate(formatYMD(start));
+      setCustomEndDate(formatYMD(end));
+      setCalendarViewDate(now);
+      setDateFilter('custom');
+    }
+  };
+
+  const renderCalendarDays = () => {
+    const year = calendarViewDate.getFullYear();
+    const month = calendarViewDate.getMonth();
+    const totalDays = new Date(year, month + 1, 0).getDate();
+    const firstDayIndex = new Date(year, month, 1).getDay();
+
+    const cells = [];
+    for (let i = 0; i < firstDayIndex; i++) {
+      cells.push(<View key={`empty-${i}`} style={styles.dayCellEmpty} />);
+    }
+
+    const todayYMD = formatYMD(new Date());
+
+    for (let d = 1; d <= totalDays; d++) {
+      const ymd = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      const count = appCountsByDate[ymd] || 0;
+      const isToday = ymd === todayYMD;
+
+      let isSelected = false;
+      let isInRange = false;
+      if (customStartDate && customEndDate) {
+        if (ymd === customStartDate || ymd === customEndDate) {
+          isSelected = true;
+        } else if (ymd > customStartDate && ymd < customEndDate) {
+          isInRange = true;
+        }
+      } else if (customStartDate && ymd === customStartDate) {
+        isSelected = true;
+      }
+
+      cells.push(
+        <TouchableOpacity
+          key={`day-${d}`}
+          style={[
+            styles.dayCell,
+            isToday && styles.dayCellToday,
+            isInRange && styles.dayCellInRange,
+            isSelected && styles.dayCellSelected,
+          ]}
+          onPress={() => handleDateCellPress(ymd)}
+          activeOpacity={0.7}
+        >
+          <Text
+            style={[
+              styles.dayCellText,
+              isToday && styles.dayCellTextToday,
+              isSelected && styles.dayCellTextSelected,
+              isInRange && styles.dayCellTextInRange,
+            ]}
+          >
+            {d}
+          </Text>
+          {count > 0 && (
+            <View style={[styles.dayCountBadge, isSelected && styles.dayCountBadgeSelected]}>
+              <Text style={[styles.dayCountText, isSelected && styles.dayCountTextSelected]}>
+                {count > 99 ? '99+' : count}
+              </Text>
+            </View>
+          )}
+        </TouchableOpacity>
+      );
+    }
+    return cells;
+  };
+
   if (loading) {
     return (
       <View style={styles.loadingContainer}>
@@ -721,37 +994,50 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
         ) : null}
       </View>
 
-      {/* Location / Branch Filter Pills (All, Krishnagiri, Bengaluru) */}
-      <View style={styles.branchTabsRow}>
-        <TouchableOpacity
-          style={[styles.branchTab, branchFilter === 'all' && styles.branchTabActiveAll]}
-          onPress={() => setBranchFilter('all')}
-          activeOpacity={0.7}
+      {/* Location / Branch Filter Pills (Dynamic from DB) */}
+      <View style={{ backgroundColor: '#ffffff', borderBottomWidth: 1, borderBottomColor: '#f1f5f9' }}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.branchTabsRow}
         >
-          <Text style={[styles.branchTabText, branchFilter === 'all' && styles.branchTabTextActive]}>
-            All ({branchCounts.all})
-          </Text>
-        </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.branchTab, branchFilter === 'all' && styles.branchTabActiveAll]}
+            onPress={() => setBranchFilter('all')}
+            activeOpacity={0.7}
+          >
+            <Text style={[styles.branchTabText, branchFilter === 'all' && styles.branchTabTextActive]}>
+              All ({validApplications.length})
+            </Text>
+          </TouchableOpacity>
 
-        <TouchableOpacity
-          style={[styles.branchTab, branchFilter === 'krishnagiri' && styles.branchTabActiveKrishnagiri]}
-          onPress={() => setBranchFilter('krishnagiri')}
-          activeOpacity={0.7}
-        >
-          <Text style={[styles.branchTabText, branchFilter === 'krishnagiri' && styles.branchTabTextActive]}>
-            📍 Krishnagiri ({branchCounts.krishnagiri})
-          </Text>
-        </TouchableOpacity>
+          {availableBranches.map((b) => {
+            const isActive = branchFilter === b.key;
+            const count = branchCountsMap[b.key] || 0;
+            return (
+              <TouchableOpacity
+                key={b.key}
+                style={[styles.branchTab, isActive && styles.branchTabActiveBranch]}
+                onPress={() => setBranchFilter(b.key)}
+                activeOpacity={0.7}
+              >
+                <Text style={[styles.branchTabText, isActive && styles.branchTabTextActive]}>
+                  📍 {b.label} ({count})
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
 
-        <TouchableOpacity
-          style={[styles.branchTab, branchFilter === 'bengaluru' && styles.branchTabActiveBengaluru]}
-          onPress={() => setBranchFilter('bengaluru')}
-          activeOpacity={0.7}
-        >
-          <Text style={[styles.branchTabText, branchFilter === 'bengaluru' && styles.branchTabTextActive]}>
-            📍 Bengaluru ({branchCounts.bengaluru})
-          </Text>
-        </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.branchTab, branchFilter === 'agent' && styles.branchTabActiveAgent]}
+            onPress={() => setBranchFilter('agent')}
+            activeOpacity={0.7}
+          >
+            <Text style={[styles.branchTabText, branchFilter === 'agent' && styles.branchTabTextActive]}>
+              🤝 Agent ({agentAppCount})
+            </Text>
+          </TouchableOpacity>
+        </ScrollView>
       </View>
 
       <FlatList
@@ -990,6 +1276,165 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
           loadData();
         }}
       />
+
+      {/* Interactive Calendar / Custom Date Range Modal */}
+      <Modal
+        visible={calendarVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setCalendarVisible(false)}
+      >
+        <View style={styles.calendarModalBackdrop}>
+          <View style={styles.calendarModalContainer}>
+            {/* Modal Header */}
+            <View style={styles.calendarHeaderRow}>
+              <View>
+                <Text style={styles.calendarTitle}>📅 Select Date / Range</Text>
+                <Text style={styles.calendarSubtitle}>Filter applications by specific day or range</Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setCalendarVisible(false)}
+                style={styles.calendarCloseBtn}
+                activeOpacity={0.7}
+              >
+                <Text style={styles.calendarCloseText}>✕</Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Mode Switch: Single Date vs Date Range */}
+            <View style={styles.calendarModeRow}>
+              <TouchableOpacity
+                style={[styles.calendarModeBtn, !calendarRangeMode && styles.calendarModeBtnActive]}
+                onPress={() => setCalendarRangeMode(false)}
+                activeOpacity={0.7}
+              >
+                <Text style={[styles.calendarModeText, !calendarRangeMode && styles.calendarModeTextActive]}>
+                  Single Date
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.calendarModeBtn, calendarRangeMode && styles.calendarModeBtnActive]}
+                onPress={() => setCalendarRangeMode(true)}
+                activeOpacity={0.7}
+              >
+                <Text style={[styles.calendarModeText, calendarRangeMode && styles.calendarModeTextActive]}>
+                  Date Range
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Month Navigation */}
+            <View style={styles.monthNavRow}>
+              <TouchableOpacity
+                onPress={() => {
+                  setCalendarViewDate(new Date(calendarViewDate.getFullYear(), calendarViewDate.getMonth() - 1, 1));
+                }}
+                style={styles.monthNavBtn}
+                activeOpacity={0.7}
+              >
+                <Text style={styles.monthNavArrow}>‹</Text>
+              </TouchableOpacity>
+
+              <Text style={styles.monthNavTitle}>
+                {MONTH_NAMES[calendarViewDate.getMonth()]} {calendarViewDate.getFullYear()}
+              </Text>
+
+              <TouchableOpacity
+                onPress={() => {
+                  setCalendarViewDate(new Date(calendarViewDate.getFullYear(), calendarViewDate.getMonth() + 1, 1));
+                }}
+                style={styles.monthNavBtn}
+                activeOpacity={0.7}
+              >
+                <Text style={styles.monthNavArrow}>›</Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Weekdays Header */}
+            <View style={styles.weekdaysRow}>
+              {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map((day, idx) => (
+                <Text key={idx} style={styles.weekdayText}>{day}</Text>
+              ))}
+            </View>
+
+            {/* Days Grid */}
+            <View style={styles.daysGrid}>
+              {renderCalendarDays()}
+            </View>
+
+            {/* Quick Presets */}
+            <View style={styles.presetsRow}>
+              <TouchableOpacity
+                style={styles.presetChip}
+                onPress={() => selectQuickPreset('today')}
+                activeOpacity={0.7}
+              >
+                <Text style={styles.presetChipText}>Today</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.presetChip}
+                onPress={() => selectQuickPreset('yesterday')}
+                activeOpacity={0.7}
+              >
+                <Text style={styles.presetChipText}>Yesterday</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.presetChip}
+                onPress={() => selectQuickPreset('last7')}
+                activeOpacity={0.7}
+              >
+                <Text style={styles.presetChipText}>Last 7 Days</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.presetChip}
+                onPress={() => selectQuickPreset('thisMonth')}
+                activeOpacity={0.7}
+              >
+                <Text style={styles.presetChipText}>This Month</Text>
+              </TouchableOpacity>
+              {(customStartDate || customEndDate) && (
+                <TouchableOpacity
+                  style={[styles.presetChip, { borderColor: '#ef4444' }]}
+                  onPress={() => {
+                    setCustomStartDate(null);
+                    setCustomEndDate(null);
+                    setDateFilter('all');
+                  }}
+                  activeOpacity={0.7}
+                >
+                  <Text style={[styles.presetChipText, { color: '#ef4444' }]}>Clear</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+
+            {/* Summary & Apply Bar */}
+            <View style={styles.calendarFooter}>
+              <View style={styles.calendarSummary}>
+                <Text style={styles.calendarSummaryLabel}>
+                  {customStartDate || customEndDate ? `Selected: ${customDateLabel}` : 'No date selected'}
+                </Text>
+                <Text style={styles.calendarSummaryCount}>
+                  {customCount} Application{customCount === 1 ? '' : 's'} found
+                </Text>
+              </View>
+              <TouchableOpacity
+                style={styles.calendarApplyBtn}
+                onPress={() => {
+                  if (customStartDate || customEndDate) {
+                    setDateFilter('custom');
+                  }
+                  setCalendarVisible(false);
+                }}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.calendarApplyBtnText}>
+                  Apply ({customCount})
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -1115,6 +1560,10 @@ const styles = StyleSheet.create({
     backgroundColor: '#d97706',
     borderColor: '#d97706',
   },
+  dateTabActiveCustom: {
+    backgroundColor: '#7c3aed',
+    borderColor: '#7c3aed',
+  },
   dateTabText: {
     fontSize: 12,
     fontWeight: '600',
@@ -1125,6 +1574,10 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   dateTabTextActiveYesterday: {
+    color: '#ffffff',
+    fontWeight: '700',
+  },
+  dateTabTextActiveCustom: {
     color: '#ffffff',
     fontWeight: '700',
   },
@@ -1164,8 +1617,9 @@ const styles = StyleSheet.create({
   branchTabsRow: {
     flexDirection: 'row',
     gap: 8,
-    marginBottom: 10,
-    flexWrap: 'wrap',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    alignItems: 'center',
   },
   branchTab: {
     paddingHorizontal: 12,
@@ -1181,11 +1635,19 @@ const styles = StyleSheet.create({
     backgroundColor: '#0f172a',
     borderColor: '#0f172a',
   },
+  branchTabActiveBranch: {
+    backgroundColor: '#2563eb',
+    borderColor: '#2563eb',
+  },
   branchTabActiveKrishnagiri: {
     backgroundColor: '#2563eb',
     borderColor: '#2563eb',
   },
   branchTabActiveBengaluru: {
+    backgroundColor: '#7c3aed',
+    borderColor: '#7c3aed',
+  },
+  branchTabActiveAgent: {
     backgroundColor: '#7c3aed',
     borderColor: '#7c3aed',
   },
@@ -1196,6 +1658,252 @@ const styles = StyleSheet.create({
   },
   branchTabTextActive: {
     color: '#ffffff',
+  },
+
+  // Calendar Modal Styles
+  calendarModalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.65)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 16,
+  },
+  calendarModalContainer: {
+    backgroundColor: '#ffffff',
+    borderRadius: 20,
+    width: '100%',
+    maxWidth: 380,
+    padding: 18,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.25,
+    shadowRadius: 16,
+    elevation: 10,
+  },
+  calendarHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    marginBottom: 12,
+  },
+  calendarTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#0f172a',
+  },
+  calendarSubtitle: {
+    fontSize: 12,
+    color: '#64748b',
+    marginTop: 2,
+  },
+  calendarCloseBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: '#f1f5f9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  calendarCloseText: {
+    fontSize: 14,
+    color: '#64748b',
+    fontWeight: '700',
+  },
+  calendarModeRow: {
+    flexDirection: 'row',
+    backgroundColor: '#f1f5f9',
+    borderRadius: 10,
+    padding: 3,
+    marginBottom: 14,
+  },
+  calendarModeBtn: {
+    flex: 1,
+    paddingVertical: 6,
+    borderRadius: 8,
+    alignItems: 'center',
+  },
+  calendarModeBtnActive: {
+    backgroundColor: '#ffffff',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.1,
+    shadowRadius: 2,
+    elevation: 2,
+  },
+  calendarModeText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#64748b',
+  },
+  calendarModeTextActive: {
+    color: '#0f172a',
+    fontWeight: '700',
+  },
+  monthNavRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  monthNavBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#f8fafc',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  monthNavArrow: {
+    fontSize: 18,
+    color: '#334155',
+    fontWeight: '700',
+    marginTop: -2,
+  },
+  monthNavTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#0f172a',
+  },
+  weekdaysRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    marginBottom: 6,
+    paddingBottom: 4,
+    borderBottomWidth: 1,
+    borderBottomColor: '#f1f5f9',
+  },
+  weekdayText: {
+    width: 36,
+    textAlign: 'center',
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#94a3b8',
+  },
+  daysGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'flex-start',
+    marginBottom: 12,
+  },
+  dayCellEmpty: {
+    width: '14.28%',
+    height: 42,
+  },
+  dayCell: {
+    width: '14.28%',
+    height: 42,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 8,
+    position: 'relative',
+  },
+  dayCellToday: {
+    borderWidth: 1,
+    borderColor: '#2563eb',
+  },
+  dayCellInRange: {
+    backgroundColor: '#ede9fe',
+    borderRadius: 0,
+  },
+  dayCellSelected: {
+    backgroundColor: '#7c3aed',
+    borderRadius: 8,
+  },
+  dayCellText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#1e293b',
+  },
+  dayCellTextToday: {
+    color: '#2563eb',
+    fontWeight: '800',
+  },
+  dayCellTextInRange: {
+    color: '#5b21b6',
+    fontWeight: '700',
+  },
+  dayCellTextSelected: {
+    color: '#ffffff',
+    fontWeight: '800',
+  },
+  dayCountBadge: {
+    position: 'absolute',
+    bottom: 2,
+    backgroundColor: '#dbeafe',
+    paddingHorizontal: 3,
+    paddingVertical: 1,
+    borderRadius: 6,
+    minWidth: 14,
+    alignItems: 'center',
+  },
+  dayCountBadgeSelected: {
+    backgroundColor: 'rgba(255,255,255,0.3)',
+  },
+  dayCountText: {
+    fontSize: 8,
+    fontWeight: '800',
+    color: '#1d4ed8',
+  },
+  dayCountTextSelected: {
+    color: '#ffffff',
+  },
+  presetsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginBottom: 12,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#f1f5f9',
+  },
+  presetChip: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    backgroundColor: '#f8fafc',
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+  },
+  presetChipText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  calendarFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: '#f1f5f9',
+    gap: 8,
+  },
+  calendarSummary: {
+    flex: 1,
+  },
+  calendarSummaryLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#0f172a',
+  },
+  calendarSummaryCount: {
+    fontSize: 11,
+    color: '#10b981',
+    fontWeight: '700',
+    marginTop: 2,
+  },
+  calendarApplyBtn: {
+    backgroundColor: '#7c3aed',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 8,
+  },
+  calendarApplyBtnText: {
+    color: '#ffffff',
+    fontSize: 12,
+    fontWeight: '700',
   },
 
   // 2-Column Dropdowns Grid
