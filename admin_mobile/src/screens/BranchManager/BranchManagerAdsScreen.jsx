@@ -231,7 +231,7 @@ export default function BranchManagerAdsScreen({ currentUser }) {
           </Text>
         </View>
         <View style={[styles.kpiBox, { borderLeftColor: '#7c3aed' }]}>
-          <Text style={styles.kpiLabel}>Apps</Text>
+          <Text style={styles.kpiLabel}>Applied</Text>
           <Text style={[styles.kpiVal, { color: '#7c3aed' }]}>
             {summary ? summary.totalApplications : 0}
           </Text>
@@ -283,7 +283,7 @@ export default function BranchManagerAdsScreen({ currentUser }) {
                   <Text style={[styles.statVal, { color: '#2563eb' }]}>{camp.leadsCount}</Text>
                 </View>
                 <View style={styles.statCell}>
-                  <Text style={styles.statLabel}>Apps</Text>
+                  <Text style={styles.statLabel}>Applied</Text>
                   <Text style={[styles.statVal, { color: '#7c3aed' }]}>{camp.applicationsCount}</Text>
                 </View>
                 <View style={styles.statCell}>

@@ -385,7 +385,7 @@ export default function AdminAdCampaignsScreen({ currentUser }) {
                     <Text style={[styles.metricVal, { color: '#2563eb' }]}>{camp.leadsCount}</Text>
                   </View>
                   <View style={styles.metricBox}>
-                    <Text style={styles.metricLabel}>Apps</Text>
+                    <Text style={styles.metricLabel}>Applied</Text>
                     <Text style={[styles.metricVal, { color: '#7c3aed' }]}>{camp.applicationsCount}</Text>
                   </View>
                   <View style={styles.metricBox}>
