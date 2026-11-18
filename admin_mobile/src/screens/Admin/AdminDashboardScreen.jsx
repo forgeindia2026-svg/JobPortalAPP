@@ -21,6 +21,13 @@ import jobService from '../../services/jobService';
 import hrService from '../../services/hrService';
 import interviewService from '../../services/interviewService';
 import apiClient from '../../services/api';
+import {
+  LEADERBOARD_DATE_FILTERS,
+  filterApplicationsByDate,
+  getRecentMonthOptions,
+  getActiveDateRangeSubtext,
+  computeBranchLeaderboardStats,
+} from '../../constants/leaderboardHelper';
 
 const CLOSED_STATUSES = ['selected', 'closed', 'joined', 'joined manipal', 'converted', 'hired'];
 
@@ -155,8 +162,16 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
   const [viewUpcomingIncentives, setViewUpcomingIncentives] = useState(false);
   const [selectedHrForUpcoming, setSelectedHrForUpcoming] = useState(null);
   const [selectedBankForDashboard, setSelectedBankForDashboard] = useState(null);
+  const [selectedBankJobRole, setSelectedBankJobRole] = useState(null);
   const [dashboardBankStatusFilter, setDashboardBankStatusFilter] = useState('all');
   const [dashboardBankSearch, setDashboardBankSearch] = useState('');
+
+  // Leaderboard Date Filter
+  const [leaderboardDateFilter, setLeaderboardDateFilter] = useState('today');
+  const [leaderboardCustomMonth, setLeaderboardCustomMonth] = useState(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  });
 
   // Branch IT Projects Drilldown Modal State
   const [selectedBranchForProjects, setSelectedBranchForProjects] = useState(null);
@@ -440,29 +455,50 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
     return upcomingIncentivesData.reduce((sum, item) => sum + item.upcomingAmount, 0);
   }, [upcomingIncentivesData]);
 
+  // Dynamic Date Filtered Applications for Leaderboards
+  const filteredLeaderboardApps = useMemo(() => {
+    return filterApplicationsByDate(validApplications, leaderboardDateFilter, leaderboardCustomMonth);
+  }, [validApplications, leaderboardDateFilter, leaderboardCustomMonth]);
+
   // Leaderboard Stats: Top Sourced & Top Closers per HR
   const hrLeaderboardStats = useMemo(() => {
     return hrs
-      .filter(hr => hr.name !== '__FOLLOW_UP_HR_MARKER__' && !String(hr.email || '').startsWith('fu_'))
+      .filter((hr) => hr.name !== '__FOLLOW_UP_HR_MARKER__' && !String(hr.email || '').startsWith('fu_'))
       .map((hr) => {
-      const hrCode = String(hr.referralCode || '').toLowerCase();
-      const agentCodes = Array.isArray(hr.agentCodes) ? hr.agentCodes : [];
-      const matchCodes = [hrCode, ...agentCodes].filter(Boolean);
+        const hrCode = String(hr.referralCode || '').toLowerCase().trim();
 
-      const hrApps = validApplications.filter((a) =>
-        matchCodes.includes(String(a.referredBy || '').toLowerCase())
-      );
-      const closed = hrApps.filter((a) =>
-        CLOSED_STATUSES.includes(String(a.status || '').toLowerCase())
-      );
+        // Direct candidate applications referred by this HR (matching Web exactly!)
+        const hrApps = filteredLeaderboardApps.filter(
+          (a) => String(a.referredBy || '').toLowerCase().trim() === hrCode
+        );
 
-      return {
-        ...hr,
-        totalSourced: hrApps.length,
-        totalClosed: closed.length,
-      };
-    });
-  }, [hrs, validApplications]);
+        const closed = hrApps.filter((app) => {
+          const s = String(app.status || '').toLowerCase().trim();
+          if (['payment pending', 'unpaid', 'rejected', 'not interested', 'cancelled'].includes(s)) return false;
+          if (s.includes('l1') || s.includes('l2')) return false;
+          const isSel = ['selected', 'final selected'].includes(s) || (s.includes('select') && !s.includes('l1') && !s.includes('l2'));
+          const isClo = ['closed', 'joined', 'converted', 'hired', 'enrollment', 'joined manipal'].includes(s) || s.includes('closed') || s.includes('joined') || s.includes('hired');
+          return isSel || isClo;
+        });
+
+        return {
+          ...hr,
+          totalSourced: hrApps.length,
+          totalClosed: closed.length,
+        };
+      });
+  }, [hrs, filteredLeaderboardApps]);
+
+  // Branch Leaderboard Stats
+  const branchLeaderboardStats = useMemo(() => {
+    return computeBranchLeaderboardStats(hrs, filteredLeaderboardApps, branchManagers);
+  }, [hrs, filteredLeaderboardApps, branchManagers]);
+
+  const activeRangeSubtext = useMemo(() => {
+    return getActiveDateRangeSubtext(leaderboardDateFilter, leaderboardCustomMonth);
+  }, [leaderboardDateFilter, leaderboardCustomMonth]);
+
+  const monthOptions = useMemo(() => getRecentMonthOptions(12), []);
 
   // Dynamic Branch Operations Calculation (Matching HR Manager & Web)
   const branchSummaries = useMemo(() => {
@@ -722,6 +758,15 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
       return appBank.toLowerCase() === selectedBankForDashboard.toLowerCase();
     });
 
+    // Filter by specific job role if selected
+    if (selectedBankJobRole && selectedBankJobRole !== 'all') {
+      const targetRole = selectedBankJobRole.trim().toLowerCase();
+      list = list.filter((app) => {
+        const appJob = String(app.jobTitle || app.title || '').trim().toLowerCase();
+        return appJob === targetRole;
+      });
+    }
+
     // Status Filter
     if (dashboardBankStatusFilter !== 'all') {
       list = list.filter((app) => {
@@ -744,7 +789,101 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
     }
 
     return list;
-  }, [validApplications, selectedBankForDashboard, dashboardBankStatusFilter, dashboardBankSearch, interviews]);
+  }, [validApplications, selectedBankForDashboard, selectedBankJobRole, dashboardBankStatusFilter, dashboardBankSearch, interviews]);
+
+  // Group active jobs under the selected bank
+  const selectedBankJobGroups = useMemo(() => {
+    if (!selectedBankForDashboard) return [];
+
+    const bankApps = validApplications.filter((app) => {
+      const appBank = getNormalizedBankName(app.companyName);
+      return appBank.toLowerCase() === selectedBankForDashboard.toLowerCase();
+    });
+
+    const jobMap = {};
+
+    (jobs || []).forEach((j) => {
+      const bName = getNormalizedBankName(j.companyName || '');
+      if (bName.toLowerCase() === selectedBankForDashboard.toLowerCase()) {
+        const title = String(j.title || '').trim();
+        if (title && !jobMap[title.toLowerCase()]) {
+          jobMap[title.toLowerCase()] = {
+            jobTitle: title,
+            jobId: j.id || j._id,
+            totalCount: 0,
+            processing: 0,
+            interview: 0,
+            document: 0,
+            selected: 0,
+            closed: 0,
+            rejected: 0,
+            applications: [],
+          };
+        }
+      }
+    });
+
+    bankApps.forEach((app) => {
+      const rawTitle = String(app.jobTitle || app.title || 'Banking Executive').trim();
+      const key = rawTitle.toLowerCase();
+      if (!jobMap[key]) {
+        jobMap[key] = {
+          jobTitle: rawTitle,
+          jobId: app.jobId || null,
+          totalCount: 0,
+          processing: 0,
+          interview: 0,
+          document: 0,
+          selected: 0,
+          closed: 0,
+          rejected: 0,
+          applications: [],
+        };
+      }
+
+      jobMap[key].totalCount++;
+      jobMap[key].applications.push(app);
+
+      const cat = getBankAppCategoryStatus(app, interviews);
+      if (cat === 'selected') jobMap[key].selected++;
+      else if (cat === 'closed') jobMap[key].closed++;
+      else if (cat === 'rejected') jobMap[key].rejected++;
+      else if (cat === 'interview') jobMap[key].interview++;
+      else if (cat === 'document') jobMap[key].document++;
+      else jobMap[key].processing++;
+    });
+
+    return Object.values(jobMap).sort((a, b) => b.totalCount - a.totalCount);
+  }, [validApplications, jobs, selectedBankForDashboard, interviews]);
+
+  // Active Job Detail Object
+  const activeBankJobObj = useMemo(() => {
+    if (!selectedBankJobRole) return null;
+    if (selectedBankJobRole === 'all') {
+      return {
+        jobTitle: 'All Roles Combined',
+        totalCount: selectedAdminBankObj?.totalCount || 0,
+        processing: selectedAdminBankObj?.processing || 0,
+        interview: selectedAdminBankObj?.interview || 0,
+        selected: selectedAdminBankObj?.selected || 0,
+        closed: selectedAdminBankObj?.closed || 0,
+        rejected: selectedAdminBankObj?.rejected || 0,
+      };
+    }
+    return (
+      selectedBankJobGroups.find(
+        (j) => j.jobTitle.trim().toLowerCase() === selectedBankJobRole.trim().toLowerCase()
+      ) || {
+        jobTitle: selectedBankJobRole,
+        totalCount: filteredDashboardBankCandidates.length,
+        processing: 0,
+        interview: 0,
+        selected: 0,
+        closed: 0,
+        rejected: 0,
+      }
+    );
+  }, [selectedBankJobRole, selectedBankJobGroups, selectedAdminBankObj, filteredDashboardBankCandidates.length]);
 
   // 11 KPI Cards matching Web Layout & Styling
   const kpiCards = [
@@ -885,6 +1024,19 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
       labelColor: '#065f46',
       onPress: () => onNavigateTab && onNavigateTab('applications'),
     },
+    {
+      id: 'ads',
+      iconText: '📢',
+      value: 'Ads & Leads',
+      label: 'Digital Ad Campaigns',
+      subText: 'Spend, Leads, Apps & CPL',
+      bg: '#eff6ff',
+      border: '#bfdbfe',
+      iconBg: '#dbeafe',
+      valueColor: '#1e40af',
+      labelColor: '#1e40af',
+      onPress: () => onNavigateTab && onNavigateTab('ads'),
+    },
   ];
 
   // Chunk KPI Cards into 2-column rows
@@ -1015,14 +1167,194 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
         >
           {/* Back Navigation Bar */}
           <View style={styles.bankTopNav}>
-            <TouchableOpacity
-              style={styles.bankBackBtn}
-              onPress={() => setSelectedBankForDashboard(null)}
-              activeOpacity={0.7}
-            >
-              <Text style={styles.bankBackBtnText}>← Back to Dashboard Overview</Text>
-            </TouchableOpacity>
+            {selectedBankJobRole ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
+                <TouchableOpacity
+                  style={styles.bankBackBtn}
+                  onPress={() => setSelectedBankJobRole(null)}
+                  activeOpacity={0.7}
+                >
+                  <Text style={styles.bankBackBtnText}>← Back to ${selectedBankForDashboard} Job Roles</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.bankBackBtn, { backgroundColor: '#f1f5f9' }]}
+                  onPress={() => {
+                    setSelectedBankForDashboard(null);
+                    setSelectedBankJobRole(null);
+                  }}
+                  activeOpacity={0.7}
+                >
+                  <Text style={[styles.bankBackBtnText, { color: '#475569' }]}>All Banks</Text>
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <TouchableOpacity
+                style={styles.bankBackBtn}
+                onPress={() => {
+                  setSelectedBankForDashboard(null);
+                  setSelectedBankJobRole(null);
+                }}
+                activeOpacity={0.7}
+              >
+                <Text style={styles.bankBackBtnText}>← Back to Dashboard Overview</Text>
+              </TouchableOpacity>
+            )}
           </View>
+
+          {!selectedBankJobRole ? (
+            /* STAGE 1: Job Roles KPI Cards for selected bank */
+            <View>
+              {/* Hero Banner with Bank Branding */}
+              <View style={[styles.bankHeroBanner, { backgroundColor: bankStyle.bg }]}>
+                <View style={styles.bankHeroTopRow}>
+                  <View style={styles.bankHeroLogoBox}>
+                    <Image
+                      source={selectedAdminBankObj.logo}
+                      style={styles.bankHeroLogo}
+                      resizeMode="contain"
+                    />
+                  </View>
+                  <View style={{ flex: 1, marginLeft: 12 }}>
+                    <Text style={styles.bankHeroTitle}>{selectedAdminBankObj.bankName}</Text>
+                    <Text style={styles.bankHeroSub}>Banking Partner • Select a Job Role Below</Text>
+                  </View>
+                  <View style={styles.bankHeroBadge}>
+                    <Text style={styles.bankHeroBadgeText}>
+                      {selectedAdminBankObj.totalCount} Applied
+                    </Text>
+                  </View>
+                </View>
+
+                {/* Status Pills */}
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.bankFilterScroll}>
+                  <View style={styles.bankFilterPill}>
+                    <Text style={styles.bankFilterPillText}>Total: {selectedAdminBankObj.totalCount}</Text>
+                  </View>
+                  <View style={styles.bankFilterPill}>
+                    <Text style={styles.bankFilterPillText}>⏳ Processing: {selectedAdminBankObj.processing}</Text>
+                  </View>
+                  <View style={styles.bankFilterPill}>
+                    <Text style={styles.bankFilterPillText}>📅 Interview: {selectedAdminBankObj.interview}</Text>
+                  </View>
+                  <View style={styles.bankFilterPill}>
+                    <Text style={styles.bankFilterPillText}>✓ Selected: {selectedAdminBankObj.selected}</Text>
+                  </View>
+                  <View style={styles.bankFilterPill}>
+                    <Text style={styles.bankFilterPillText}>🔒 Closed: {selectedAdminBankObj.closed}</Text>
+                  </View>
+                </ScrollView>
+              </View>
+
+              {/* Section Header */}
+              <View style={{ marginHorizontal: 16, marginTop: 16, marginBottom: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 16, fontWeight: '800', color: '#0f172a' }}>
+                    💼 Select a Job Role ({selectedBankJobGroups.length} Roles)
+                  </Text>
+                  <Text style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>
+                    Tap any job role to view candidates for that position.
+                  </Text>
+                </View>
+                {selectedAdminBankObj.totalCount > 0 && (
+                  <TouchableOpacity
+                    onPress={() => setSelectedBankJobRole('all')}
+                    style={{ backgroundColor: '#f1f5f9', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 }}
+                  >
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: '#334155' }}>View All</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+
+              {/* Job Role Cards */}
+              <View style={{ paddingHorizontal: 16 }}>
+                {selectedBankJobGroups.length === 0 ? (
+                  <View style={styles.emptyCard}>
+                    <Text style={styles.emptyIcon}>💼</Text>
+                    <Text style={styles.emptyText}>No Job Roles Found</Text>
+                    <Text style={styles.emptySubText}>No active jobs found for this bank.</Text>
+                  </View>
+                ) : (
+                  selectedBankJobGroups.map((job) => (
+                    <TouchableOpacity
+                      key={job.jobTitle}
+                      style={{
+                        backgroundColor: bankStyle.bg,
+                        borderRadius: 18,
+                        padding: 16,
+                        marginBottom: 14,
+                        borderWidth: 1.5,
+                        borderColor: 'rgba(255, 255, 255, 0.22)',
+                        shadowColor: '#000',
+                        shadowOffset: { width: 0, height: 4 },
+                        shadowOpacity: 0.2,
+                        shadowRadius: 8,
+                        elevation: 4
+                      }}
+                      onPress={() => {
+                        setSelectedBankJobRole(job.jobTitle);
+                        setDashboardBankStatusFilter('all');
+                        setDashboardBankSearch('');
+                      }}
+                      activeOpacity={0.85}
+                    >
+                      {/* Top Row: Icon + Subtitle + Applied Badge */}
+                      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                          <View style={{ width: 38, height: 38, borderRadius: 10, backgroundColor: '#ffffff', alignItems: 'center', justifyContent: 'center', marginRight: 10 }}>
+                            <Text style={{ fontSize: 18 }}>💼</Text>
+                          </View>
+                          <Text style={{ fontSize: 12, color: 'rgba(255,255,255,0.85)', fontWeight: '600' }}>
+                            {selectedBankForDashboard} • Banking Role
+                          </Text>
+                        </View>
+                        <View style={{ backgroundColor: 'rgba(255,255,255,0.25)', paddingHorizontal: 12, paddingVertical: 4, borderRadius: 20, borderWidth: 1, borderColor: 'rgba(255,255,255,0.4)' }}>
+                          <Text style={{ fontSize: 12, fontWeight: '800', color: '#ffffff' }}>
+                            {job.totalCount} Applied
+                          </Text>
+                        </View>
+                      </View>
+
+                      {/* Job Title - Full width with clean wrap without collision */}
+                      <Text style={{ fontSize: 16, fontWeight: '800', color: '#ffffff', lineHeight: 22, marginBottom: 12 }}>
+                        {job.jobTitle}
+                      </Text>
+
+                      {/* Status Pills (Colorful Translucent Badges matching Web Image 4) */}
+                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 14 }}>
+                        <View style={{ backgroundColor: 'rgba(254, 240, 138, 0.25)', borderColor: 'rgba(254, 240, 138, 0.45)', borderWidth: 1, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 }}>
+                          <Text style={{ color: '#fef08a', fontSize: 11, fontWeight: '700' }}>⏳ Processing: {job.processing}</Text>
+                        </View>
+                        <View style={{ backgroundColor: 'rgba(233, 213, 255, 0.25)', borderColor: 'rgba(233, 213, 255, 0.45)', borderWidth: 1, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 }}>
+                          <Text style={{ color: '#e9d5ff', fontSize: 11, fontWeight: '700' }}>📅 Interview: {job.interview}</Text>
+                        </View>
+                        <View style={{ backgroundColor: 'rgba(187, 247, 208, 0.25)', borderColor: 'rgba(187, 247, 208, 0.45)', borderWidth: 1, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 }}>
+                          <Text style={{ color: '#bbf7d0', fontSize: 11, fontWeight: '800' }}>✓ Selected: {job.selected}</Text>
+                        </View>
+                        <View style={{ backgroundColor: 'rgba(134, 239, 172, 0.25)', borderColor: 'rgba(134, 239, 172, 0.45)', borderWidth: 1, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 }}>
+                          <Text style={{ color: '#86efac', fontSize: 11, fontWeight: '800' }}>🔒 Closed: {job.closed || 0}</Text>
+                        </View>
+                        {job.rejected > 0 && (
+                          <View style={{ backgroundColor: 'rgba(254, 202, 202, 0.25)', borderColor: 'rgba(254, 202, 202, 0.45)', borderWidth: 1, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 }}>
+                            <Text style={{ color: '#fecaca', fontSize: 11, fontWeight: '700' }}>✕ Rejected: {job.rejected}</Text>
+                          </View>
+                        )}
+                      </View>
+
+                      {/* Footer CTA Row */}
+                      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.2)', paddingTop: 10 }}>
+                        <Text style={{ color: '#ffffff', fontSize: 13, fontWeight: '700' }}>View Candidates & Status</Text>
+                        <View style={{ width: 24, height: 24, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.25)', alignItems: 'center', justifyContent: 'center' }}>
+                          <Text style={{ color: '#ffffff', fontSize: 14, fontWeight: '800' }}>›</Text>
+                        </View>
+                      </View>
+                    </TouchableOpacity>
+                  ))
+                )}
+              </View>
+            </View>
+          ) : (
+            /* STAGE 2: Candidate Cards for Selected Job Role */
+            <View>
 
           {/* Hero Banner with Bank Branding */}
           <View style={[styles.bankHeroBanner, { backgroundColor: bankStyle.bg }]}>
@@ -1270,6 +1602,8 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
               })
             )}
           </View>
+            </View>
+          )}
         </ScrollView>
 
         {/* Modals */}
@@ -1489,14 +1823,172 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
           </TouchableOpacity>
         </View>
 
-        {/* SECTION 1: 🚀 Top Applications Received (HRs) */}
+        {/* 📅 Period Filter Chips Bar for Leaderboards */}
+        <View style={styles.leaderboardFilterWrap}>
+          <View style={styles.leaderboardFilterHeader}>
+            <Text style={styles.leaderboardFilterTitle}>📅 Filter Leaderboards</Text>
+            <Text style={styles.leaderboardFilterSubtext}>({activeRangeSubtext})</Text>
+          </View>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.leaderboardChipsContainer}
+          >
+            {LEADERBOARD_DATE_FILTERS.map((f) => {
+              const isSelected = leaderboardDateFilter === f.id;
+              return (
+                <TouchableOpacity
+                  key={f.id}
+                  style={[styles.leaderboardChip, isSelected && styles.leaderboardChipActive]}
+                  onPress={() => setLeaderboardDateFilter(f.id)}
+                  activeOpacity={0.7}
+                >
+                  <Text style={[styles.leaderboardChipText, isSelected && styles.leaderboardChipTextActive]}>
+                    {f.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+
+          {leaderboardDateFilter === 'month_wise' && (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.monthChipsContainer}
+            >
+              {monthOptions.map((m) => {
+                const isMonthActive = leaderboardCustomMonth === m.value;
+                return (
+                  <TouchableOpacity
+                    key={m.value}
+                    style={[styles.monthChip, isMonthActive && styles.monthChipActive]}
+                    onPress={() => setLeaderboardCustomMonth(m.value)}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={[styles.monthChipText, isMonthActive && styles.monthChipTextActive]}>
+                      {m.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          )}
+        </View>
+
+        {/* SECTION 1: 🏢 Branch Top Applications Received */}
+        <View style={styles.leaderboardCard}>
+          <View style={styles.leaderboardHeader}>
+            <Text style={styles.leaderboardTitle}>
+              🏢 Branch Top Applications{' '}
+              <Text style={styles.leaderboardSub}>({branchLeaderboardStats.length} Branches)</Text>
+            </Text>
+            <Text style={styles.leaderboardHint}>
+              {activeRangeSubtext} • Click on any branch to view candidates
+            </Text>
+          </View>
+
+          <View style={styles.leaderboardList}>
+            {branchLeaderboardStats.map((branch, idx) => {
+              const hasCount = Number(branch.totalSourced || 0) > 0;
+
+              return (
+                <TouchableOpacity
+                  key={branch.branch || idx}
+                  style={[
+                    styles.leaderboardRow,
+                    {
+                      backgroundColor: idx === 0 ? '#16a34a' : idx === 1 ? '#dc2626' : '#ea580c',
+                      borderColor: 'rgba(255, 255, 255, 0.25)',
+                      borderWidth: 1,
+                      borderRadius: 16,
+                      paddingVertical: 12,
+                      paddingHorizontal: 14,
+                      shadowColor: idx === 0 ? '#16a34a' : '#dc2626',
+                      shadowOffset: { width: 0, height: 4 },
+                      shadowOpacity: 0.25,
+                      shadowRadius: 8,
+                      elevation: 4,
+                    }
+                  ]}
+                  onPress={() => onNavigateTab && onNavigateTab('applications')}
+                  activeOpacity={0.8}
+                >
+                  <View style={styles.leaderboardLeft}>
+                    <View style={styles.avatarWrapper}>
+                      <View
+                        style={[
+                          styles.avatarCircle,
+                          {
+                            borderColor: '#ffffff',
+                            borderWidth: 2,
+                            backgroundColor: '#ffffff',
+                            overflow: 'hidden',
+                            borderRadius: 22,
+                            width: 44,
+                            height: 44,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          },
+                        ]}
+                      >
+                        <Image source={require('../../assets/images/logos/fic_branch_logo.png')} style={{ width: 28, height: 28, resizeMode: 'contain' }} />
+                      </View>
+                      {hasCount && (
+                        <View style={[styles.rankBadge, { backgroundColor: idx === 0 ? '#f59e0b' : idx === 1 ? '#94a3b8' : '#ea580c', borderColor: '#ffffff', borderWidth: 1.5 }]}>
+                          <Text style={styles.rankBadgeText}>#{idx + 1}</Text>
+                        </View>
+                      )}
+                    </View>
+
+                    <View style={styles.hrInfoCol}>
+                      <Text style={[styles.hrName, { color: '#ffffff', fontWeight: '800', fontSize: 16 }]} numberOfLines={1}>
+                        {branch.branch}
+                      </Text>
+                      <Text style={[styles.hrCode, { color: 'rgba(255, 255, 255, 0.9)', fontWeight: '600' }]}>
+                        👥 {branch.hrCount} HRs • <Text style={{ color: '#ffffff', fontWeight: '800' }}>🏆 {branch.totalClosed} Closed</Text>
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={{
+                    backgroundColor: 'rgba(255, 255, 255, 0.22)',
+                    paddingHorizontal: 12,
+                    paddingVertical: 6,
+                    borderRadius: 10,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    borderWidth: 1,
+                    borderColor: 'rgba(255, 255, 255, 0.35)',
+                  }}>
+                    <Text
+                      style={[
+                        styles.leaderboardScore,
+                        { color: '#ffffff', fontWeight: '900', fontSize: 18, lineHeight: 22 },
+                      ]}
+                    >
+                      {branch.totalSourced || 0}
+                    </Text>
+                    <Text style={{ color: 'rgba(255, 255, 255, 0.9)', fontSize: 9, fontWeight: '800', textTransform: 'uppercase' }}>
+                      Apps
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </View>
+
+        {/* SECTION 2: 🚀 Top Applications Received (HRs) */}
         <View style={styles.leaderboardCard}>
           <View style={styles.leaderboardHeader}>
             <Text style={styles.leaderboardTitle}>
               🚀 Top Applications Received{' '}
               <Text style={styles.leaderboardSub}>({topApplicationsReceived.length} HRs)</Text>
             </Text>
-            <Text style={styles.leaderboardHint}>Click on any HR to view candidates</Text>
+            <Text style={styles.leaderboardHint}>
+              {activeRangeSubtext} • Click on any HR to view candidates
+            </Text>
           </View>
 
           <View style={styles.leaderboardList}>
@@ -1580,7 +2072,9 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
               🏆 Top Closers{' '}
               <Text style={styles.leaderboardSub}>({topClosers.length} HRs - Selected & Closed)</Text>
             </Text>
-            <Text style={styles.leaderboardHint}>Click on any HR to view candidates</Text>
+            <Text style={styles.leaderboardHint}>
+              {activeRangeSubtext} • Click on any HR to view candidates
+            </Text>
           </View>
 
           <View style={styles.leaderboardList}>
@@ -1678,6 +2172,7 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
                   style={[styles.bankCard, { backgroundColor: brandStyle.bg }]}
                   onPress={() => {
                     setSelectedBankForDashboard(bank.bankName);
+                    setSelectedBankJobRole(null);
                     setDashboardBankStatusFilter('all');
                     setDashboardBankSearch('');
                   }}
@@ -3294,5 +3789,86 @@ const styles = StyleSheet.create({
     fontSize: 10,
     color: '#64748b',
     marginTop: 1,
+  },
+
+  // Leaderboard Filter Chips Styles
+  leaderboardFilterWrap: {
+    backgroundColor: '#ffffff',
+    borderRadius: 14,
+    padding: 12,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+  },
+  leaderboardFilterHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 10,
+  },
+  leaderboardFilterTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#0f172a',
+    textTransform: 'uppercase',
+  },
+  leaderboardFilterSubtext: {
+    fontSize: 12,
+    color: '#2563eb',
+    fontWeight: '700',
+  },
+  leaderboardChipsContainer: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingVertical: 2,
+  },
+  leaderboardChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: '#f1f5f9',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+  },
+  leaderboardChipActive: {
+    backgroundColor: '#2563eb',
+    borderColor: '#1d4ed8',
+  },
+  leaderboardChipText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  leaderboardChipTextActive: {
+    color: '#ffffff',
+    fontWeight: '800',
+  },
+  monthChipsContainer: {
+    flexDirection: 'row',
+    gap: 6,
+    marginTop: 10,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#f1f5f9',
+  },
+  monthChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 6,
+    backgroundColor: '#eff6ff',
+    borderWidth: 1,
+    borderColor: '#bfdbfe',
+  },
+  monthChipActive: {
+    backgroundColor: '#1d4ed8',
+    borderColor: '#1e40af',
+  },
+  monthChipText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#1d4ed8',
+  },
+  monthChipTextActive: {
+    color: '#ffffff',
   },
 });

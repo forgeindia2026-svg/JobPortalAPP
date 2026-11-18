@@ -36,6 +36,7 @@ import AdminReportsScreen from '../screens/Admin/AdminReportsScreen';
 import AdminIncentivesScreen from '../screens/Admin/AdminIncentivesScreen';
 import AdminPaymentsScreen from '../screens/Admin/AdminPaymentsScreen';
 import AdminHierarchyScreen from '../screens/Admin/AdminHierarchyScreen';
+import AdminAdCampaignsScreen from '../screens/Admin/AdminAdCampaignsScreen';
 import BranchManagerDashboardScreen from '../screens/BranchManager/BranchManagerDashboardScreen';
 import HrManagerDashboardScreen from '../screens/HrManager/HrManagerDashboardScreen';
 import OffersTargetsScreen from '../screens/OffersTargets/OffersTargetsScreen';
@@ -612,6 +613,11 @@ export default function AppNavigator() {
             title: 'Follow-up Central',
             content: <FollowUpScreen currentUser={currentUser} />,
           };
+        case 'ads':
+          return {
+            title: 'Digital Ads & Campaigns',
+            content: <AdminAdCampaignsScreen currentUser={currentUser} />,
+          };
         default:
           return {
             title: 'Recruitment Dashboard Overview',
@@ -639,6 +645,7 @@ export default function AppNavigator() {
       { key: 'partners', label: 'Partners', icon: '👤+' },
       { key: 'follow_ups', label: 'Follow-up Central 🎧', icon: '🎧' },
       { key: 'offer_letters', label: 'Offer Letters 📄', icon: '📄' },
+      { key: 'ads', label: 'Ads & Campaigns 📢', icon: '📢' },
       { key: 'offer_targets', label: 'Offers & Targets 🔥', icon: '🎯' },
       { key: 'incentives', label: 'Incentives & Payouts', icon: '🎁' },
       { key: 'jobs', label: `Job Openings (${counts.jobs})`, icon: '💼' },
