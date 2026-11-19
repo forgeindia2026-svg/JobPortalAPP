@@ -35,7 +35,7 @@ const PLATFORMS = [
 
 export default function BranchManagerAdsScreen({ currentUser }) {
   const managerBranch = currentUser?.branch
-    ? (currentUser.branch.toLowerCase().includes('bengaluru') ? 'Bengaluru' : 'Krishnagiri')
+    ? (/(bengaluru|bangalore)/i.test(currentUser.branch) ? 'Bengaluru' : 'Krishnagiri')
     : 'Krishnagiri';
 
   const [campaigns, setCampaigns] = useState([]);

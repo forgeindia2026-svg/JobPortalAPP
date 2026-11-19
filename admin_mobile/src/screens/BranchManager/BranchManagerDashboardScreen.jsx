@@ -148,13 +148,24 @@ export default function BranchManagerDashboardScreen({ currentUser, onLogout }) 
   const [dateFilter, setDateFilter] = useState('all'); // 'all' | 'today' | 'yesterday' | 'last7'
   const [hrSearch, setHrSearch] = useState('');
   const [hrTlFilter, setHrTlFilter] = useState('all');
+  const [adSuggestions, setAdSuggestions] = useState([]);
+
+  const cleanManagerBranch = currentUser?.branch
+    ? (/(bengaluru|bangalore)/i.test(currentUser.branch) ? 'Bengaluru' : 'Krishnagiri')
+    : 'Krishnagiri';
 
   const loadData = useCallback(async () => {
     try {
       setLoading(true);
-      const res = await apiClient.get(`/api/users/branch-managers/${currentUser?.id}/overview`);
+      const [res, sugRes] = await Promise.all([
+        apiClient.get(`/api/users/branch-managers/${currentUser?.id}/overview`),
+        apiClient.get('/api/ads/suggestions', { params: { branch: cleanManagerBranch } }).catch(() => ({ data: [] }))
+      ]);
       if (res.data) {
         setData(res.data);
+      }
+      if (sugRes && Array.isArray(sugRes.data)) {
+        setAdSuggestions(sugRes.data);
       }
     } catch (err) {
       console.error('Error fetching branch overview:', err);
@@ -162,7 +173,7 @@ export default function BranchManagerDashboardScreen({ currentUser, onLogout }) 
       setLoading(false);
       setRefreshing(false);
     }
-  }, [currentUser?.id]);
+  }, [currentUser?.id, cleanManagerBranch]);
 
   useEffect(() => {
     loadData();
@@ -531,7 +542,7 @@ export default function BranchManagerDashboardScreen({ currentUser, onLogout }) 
             { key: 'tls', label: `👔 Team Leaders (${tls.length})` },
             { key: 'hrs', label: `👥 Branch HRs (${hrs.length})` },
             { key: 'it_projects', label: '💻 IT Team' },
-            { key: 'ads', label: '📢 Branch Ads' },
+            { key: 'ads', label: adSuggestions.length > 0 ? `📢 Branch Ads (${adSuggestions.length} New)` : '📢 Branch Ads' },
             { key: 'incentives', label: '🎁 Incentives' },
             { key: 'offers_targets', label: '🔥 Offers & Targets' },
           ].map((t) => (
@@ -731,6 +742,60 @@ export default function BranchManagerDashboardScreen({ currentUser, onLogout }) 
             {/* ===================== TAB 1: OVERVIEW ===================== */}
             {activeTab === 'overview' && (
               <View style={styles.tabContent}>
+                {/* Admin Recommendation Banner for Branch Ads */}
+                {adSuggestions.length > 0 && (
+                  <View style={{
+                    backgroundColor: '#fffbeb',
+                    borderWidth: 1.5,
+                    borderColor: '#fde68a',
+                    borderRadius: 14,
+                    padding: 14,
+                    marginBottom: 16,
+                  }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                        <Text style={{ fontSize: 16, marginRight: 6 }}>💡</Text>
+                        <Text style={{ fontSize: 13, fontWeight: '800', color: '#92400e' }}>
+                          Admin Recommendation
+                        </Text>
+                      </View>
+                      <View style={{ backgroundColor: '#fef3c7', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8, borderWidth: 1, borderColor: '#f59e0b' }}>
+                        <Text style={{ fontSize: 11, fontWeight: '800', color: '#b45309' }}>
+                          {adSuggestions.length} Suggested
+                        </Text>
+                      </View>
+                    </View>
+
+                    {adSuggestions.slice(0, 2).map((sug) => (
+                      <View key={sug.id} style={{ backgroundColor: '#ffffff', borderRadius: 10, padding: 12, marginBottom: 8, borderWidth: 1, borderColor: '#fed7aa' }}>
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                          <Text style={{ fontSize: 15, fontWeight: '800', color: '#0f172a' }}>{sug.bankName}</Text>
+                          <Text style={{ fontSize: 10, fontWeight: '800', color: '#dc2626', backgroundColor: '#fee2e2', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 }}>
+                            {sug.priority ? sug.priority.toUpperCase() : 'HIGH'}
+                          </Text>
+                        </View>
+                        <Text style={{ fontSize: 13, fontWeight: '700', color: '#2563eb', marginBottom: 6 }}>{sug.jobTitle}</Text>
+                        <Text style={{ fontSize: 12, color: '#475569', marginBottom: 8 }}>
+                          Budget: <Text style={{ fontWeight: '800', color: '#059669' }}>₹{sug.recommendedBudget}</Text> • Target: <Text style={{ fontWeight: '800' }}>{sug.targetLeads} leads</Text>
+                        </Text>
+                        <TouchableOpacity
+                          style={{
+                            backgroundColor: '#f59e0b',
+                            borderRadius: 8,
+                            paddingVertical: 7,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                          onPress={() => setActiveTab('ads')}
+                          activeOpacity={0.8}
+                        >
+                          <Text style={{ color: '#ffffff', fontWeight: '800', fontSize: 12 }}>⚡ Open Branch Ads & Run</Text>
+                        </TouchableOpacity>
+                      </View>
+                    ))}
+                  </View>
+                )}
+
                 {/* 2-Column Soft-Colored KPI Cards Grid Matching Website Mobile View exactly */}
                 <View style={styles.webKpiGrid}>
                   {/* 1. Applications Received */}
