@@ -8,6 +8,7 @@ import {
   StyleSheet,
   ActivityIndicator,
   StatusBar,
+  Alert,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { fetchJobById } from '../../services/jobService';
@@ -24,6 +25,7 @@ const BANK_LOGOS = {
   yes: require('../../assets/images/logos/Yes_Bank_Logo.jpg'),
   hdfc: require('../../assets/images/logos/Hdfc.jpg'),
   tata: require('../../assets/images/logos/tata_aig.png'),
+  suryoday: require('../../assets/images/logos/suryoday.webp'),
 };
 
 const getCompanyLogo = (compName, compLogo) => {
@@ -189,7 +191,8 @@ export const JobDetailsScreen = ({ route, navigation }) => {
     ? (currentProcess.salarySubtext || job.salarySubtext).split('|').map((s) => s.trim()).filter(Boolean)
     : ['Fixed CTC per Annum', 'Incentives over and above'];
 
-  const activeLocation = (currentProcess.location || job.location || (isCourse ? 'ONLINE' : 'PAN INDIA')).toUpperCase();
+  const rawActiveLoc = (currentProcess.location || job.location || (isCourse ? 'ONLINE' : 'PAN INDIA'));
+  const activeLocation = rawActiveLoc.replace(/^job location\s*:\s*/i, '').trim().toUpperCase();
   let locationSubtextLines = [];
   if (isItJob) {
     if (isCourse) locationSubtextLines = ['Course Location: Online'];
@@ -244,6 +247,78 @@ export const JobDetailsScreen = ({ route, navigation }) => {
   // Crucial: Only present if DB has a non-empty string! NO fake fallback!
   const activeBond = (currentProcess.bondPeriod || job.bondPeriod || '').trim();
   const activeOriginals = (currentProcess.originalsRequired || job.originalsRequired || '').trim();
+
+  const parseBranchLocations = (text, mainLoc) => {
+    if (!text && !mainLoc) return [];
+    const groups = [];
+    const combined = `${text || ''}\n${mainLoc || ''}`;
+
+    // Blacklist words that are NOT real branch regions or branches
+    const ignoredKeywords = [
+      'pan india', 'nearby', 'aadhar card', 'based on', 'position', 'company',
+      'employment', 'employment type', 'work location', 'location', 'salary',
+      'role', 'designation', 'qualification', 'experience', 'eligibility',
+      'job description', 'requirements', 'responsibilities', 'full-time', 'part-time',
+      'branch / field', 'field', 'as per business requirement'
+    ];
+
+    // 1. Check for Pattern: REGION(branch1, branch2, ...)
+    const parenRegex = /([A-Za-z\s]+?)\s*\(([^)]+)\)/g;
+    let match;
+    while ((match = parenRegex.exec(combined)) !== null) {
+      const rawRegion = match[1].replace(/Job Location\s*:\s*/i, '').trim();
+      const branches = match[2].split(/[,/|•\n]+/).map(b => b.trim()).filter(Boolean);
+      if (
+        rawRegion &&
+        branches.length > 0 &&
+        !ignoredKeywords.includes(rawRegion.toLowerCase())
+      ) {
+        const validBranches = branches.filter(
+          b => !ignoredKeywords.includes(b.toLowerCase())
+        );
+        if (validBranches.length > 0) {
+          const existing = groups.find(g => g.region.toLowerCase() === rawRegion.toLowerCase());
+          if (existing) {
+            validBranches.forEach(b => { if (!existing.branches.includes(b)) existing.branches.push(b); });
+          } else {
+            groups.push({ region: rawRegion, branches: validBranches });
+          }
+        }
+      }
+    }
+
+    // 2. Fallback: line-by-line colon format (only if explicitly written as Region: City1, City2...)
+    if (groups.length === 0 && text) {
+      const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      for (const line of lines) {
+        const colonMatch = line.match(/^([A-Za-z\s]{3,}?):\s*(.+)$/);
+        if (colonMatch) {
+          const rawRegion = colonMatch[1].trim();
+          if (!ignoredKeywords.includes(rawRegion.toLowerCase())) {
+            const branches = colonMatch[2]
+              .split(/[,/|•]+/)
+              .map(b => b.trim())
+              .filter(b => b && !ignoredKeywords.includes(b.toLowerCase()));
+            if (branches.length > 0) {
+              groups.push({ region: rawRegion, branches });
+            }
+          }
+        }
+      }
+    }
+
+    return groups;
+  };
+
+  const branchLocations = parseBranchLocations(
+    currentProcess.branchLocationsText ||
+      job.branchLocationsText ||
+      currentProcess.branchLocations ||
+      job.branchLocations ||
+      currentProcess.description ||
+      job.description,
+    currentProcess.location || job.location
+  );
 
   const activeDesc =
     currentProcess.description ||
@@ -300,6 +375,9 @@ export const JobDetailsScreen = ({ route, navigation }) => {
       { stepNumber: 3, title: 'Technical & HR Interview', description: 'Discussion with hiring manager & interview clearance' },
       { stepNumber: 4, title: 'Batch Onboarding', description: 'Offer letter issuance, document submission, and training commencement' },
     ];
+
+  const isHoldOn = (currentProcess?.status || job?.status || routeJob?.status) &&
+    String(currentProcess?.status || job?.status || routeJob?.status).toLowerCase() === 'hold on';
 
   const applyButtonLabel = isCourse
     ? '📖 Enroll Now'
@@ -374,6 +452,11 @@ export const JobDetailsScreen = ({ route, navigation }) => {
                 {job.categoryName || (isItJob ? 'IT & Software Development' : 'Banking & Financial Services')}
               </Text>
             </Text>
+            {isHoldOn ? (
+              <View style={styles.holdOnHeaderBadge}>
+                <Text style={styles.holdOnHeaderBadgeText}>⏸️ HOLD ON - This job is currently hold on</Text>
+              </View>
+            ) : null}
           </View>
         </View>
 
@@ -428,14 +511,16 @@ export const JobDetailsScreen = ({ route, navigation }) => {
             {/* 2. ROLE / DESIGNATION */}
             <View style={styles.programItem}>
               <Text style={styles.programIcon}>👤</Text>
-              <Text style={styles.programItemValue}>{activeTitle}</Text>
+              <Text style={[styles.programItemValue, { color: '#0F172A' }]}>{activeTitle}</Text>
               <Text style={styles.programItemSub}>Role Category</Text>
             </View>
 
             {/* 3. LOCATION */}
             <View style={styles.programItem}>
               <Text style={styles.programIcon}>📍</Text>
-              <Text style={styles.programItemValue}>{activeLocation}</Text>
+              <Text style={[styles.programItemValue, activeLocation.length > 30 ? { fontSize: 10.5, lineHeight: 13 } : null]}>
+                {activeLocation}
+              </Text>
               <Text style={styles.programItemSub}>
                 {locationSubtextLines.join('\n')}
               </Text>
@@ -494,6 +579,8 @@ export const JobDetailsScreen = ({ route, navigation }) => {
           </View>
         </View>
 
+
+
         {/* Roles & Responsibilities Section */}
         {responsibilitiesList && responsibilitiesList.length > 0 && (
           <View style={styles.sectionContainer}>
@@ -522,7 +609,7 @@ export const JobDetailsScreen = ({ route, navigation }) => {
                   ? 'INTERNSHIP LOCATION'
                   : 'JOB LOCATION'}
               </Text>
-              <Text style={styles.specValue}>📍 {currentProcess.location || job.location || 'PAN INDIA'}</Text>
+              <Text style={styles.specValue}>📍 {activeLocation || 'PAN INDIA'}</Text>
             </View>
 
             {isPlacement && (
@@ -710,26 +797,40 @@ export const JobDetailsScreen = ({ route, navigation }) => {
           </View>
         )}
 
-        {/* Bottom Floating Apply Now Button */}
-        <TouchableOpacity
-          style={styles.applyNowFloatingBtn}
-          onPress={() => {
-            navigation.navigate('Apply', {
-              job: {
-                id: currentProcess.id || job.id,
-                title: activeTitle,
-                company: activeCompany,
-                companyName: activeCompany,
-                location: activeLocation,
-                salary: activeSalary,
-                isFicFlow: Boolean(isFicFlow || routeJob?.isFicFlow),
-              },
-            });
-          }}
-          activeOpacity={0.9}
-        >
-          <Text style={styles.applyNowFloatingBtnText}>{applyButtonLabel}</Text>
-        </TouchableOpacity>
+        {/* Bottom Floating Apply Now Button or Hold On Banner */}
+        {isHoldOn ? (
+          <TouchableOpacity
+            style={styles.holdOnFloatingBanner}
+            onPress={() => {
+              Alert.alert('Job On Hold', 'This job is currently hold on. Applications are temporarily paused.');
+            }}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.holdOnFloatingTitle}>⏸️ HOLD ON</Text>
+            <Text style={styles.holdOnFloatingSubtitle}>This job is currently hold on</Text>
+          </TouchableOpacity>
+        ) : (
+          <TouchableOpacity
+            style={styles.applyNowFloatingBtn}
+            onPress={() => {
+              navigation.navigate('Apply', {
+                job: {
+                  id: currentProcess.id || job.id,
+                  title: activeTitle,
+                  company: activeCompany,
+                  companyName: activeCompany,
+                  location: activeLocation,
+                  salary: activeSalary,
+                  status: currentProcess?.status || job?.status || routeJob?.status,
+                  isFicFlow: Boolean(isFicFlow || routeJob?.isFicFlow),
+                },
+              });
+            }}
+            activeOpacity={0.9}
+          >
+            <Text style={styles.applyNowFloatingBtnText}>{applyButtonLabel}</Text>
+          </TouchableOpacity>
+        )}
 
         <View style={{ height: 40 }} />
       </ScrollView>
@@ -926,31 +1027,144 @@ const styles = StyleSheet.create({
   programGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 10,
+    justifyContent: 'space-between',
+    rowGap: 14,
   },
   programItem: {
-    width: '48%',
+    width: '31.5%',
+    backgroundColor: '#FFFFFF',
+    borderLeftWidth: 2.5,
+    borderLeftColor: '#EA580C',
+    borderRadius: 6,
+    paddingLeft: 8,
+    paddingVertical: 4,
+    paddingRight: 2,
+    minHeight: 95,
+    justifyContent: 'space-between',
+  },
+  programIcon: {
+    fontSize: 20,
+    marginBottom: 4,
+  },
+  programItemValue: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#1D4ED8',
+    marginBottom: 3,
+    lineHeight: 16,
+  },
+  programItemSub: {
+    fontSize: 10,
+    color: '#475569',
+    lineHeight: 13.5,
+    fontWeight: '600',
+  },
+  branchLocationsContainer: {
     backgroundColor: '#F8FAFC',
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 16,
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+  },
+  branchLocHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 14,
+  },
+  branchLocIconCircle: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    backgroundColor: '#0284C7',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  branchLocTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  branchLocSub: {
+    fontSize: 11.5,
+    color: '#64748B',
+    fontWeight: '600',
+  },
+  branchLocBadgePill: {
+    backgroundColor: '#E0F2FE',
+    borderWidth: 1,
+    borderColor: '#BAE6FD',
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 16,
+  },
+  branchLocBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#0369A1',
+  },
+  regionCard: {
+    backgroundColor: '#FFFFFF',
     borderRadius: 12,
     padding: 12,
     borderWidth: 1,
     borderColor: '#E2E8F0',
   },
-  programIcon: {
-    fontSize: 22,
-    marginBottom: 4,
+  regionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+    paddingBottom: 8,
+    marginBottom: 10,
   },
-  programItemValue: {
-    fontSize: 14.5,
+  regionTitle: {
+    fontSize: 13.5,
     fontWeight: '800',
-    color: '#0F172A',
-    marginBottom: 2,
+    color: '#1E293B',
+    letterSpacing: 0.5,
   },
-  programItemSub: {
+  regionCountBadge: {
+    backgroundColor: '#EFF6FF',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 12,
+  },
+  regionCountText: {
     fontSize: 11,
-    color: '#64748B',
-    lineHeight: 15,
-    fontWeight: '500',
+    fontWeight: '700',
+    color: '#0284C7',
+  },
+  branchChipsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 7,
+  },
+  branchChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+  },
+  branchDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
+    backgroundColor: '#0284C7',
+  },
+  branchChipText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#334155',
   },
   sectionContainer: {
     backgroundColor: '#FFFFFF',
@@ -1326,6 +1540,45 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: '#0F172A',
     marginBottom: 8,
+  },
+  holdOnHeaderBadge: {
+    marginTop: 8,
+    backgroundColor: '#FEF3C7',
+    borderColor: '#F59E0B',
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    alignSelf: 'flex-start',
+  },
+  holdOnHeaderBadgeText: {
+    color: '#92400E',
+    fontWeight: '800',
+    fontSize: 12,
+  },
+  holdOnFloatingBanner: {
+    backgroundColor: '#F3F4F6',
+    borderColor: '#D1D5DB',
+    borderWidth: 1.5,
+    borderRadius: 14,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginHorizontal: 16,
+    marginTop: 10,
+  },
+  holdOnFloatingTitle: {
+    color: '#9CA3AF',
+    fontSize: 15,
+    fontWeight: '900',
+    letterSpacing: 1,
+  },
+  holdOnFloatingSubtitle: {
+    color: '#6B7280',
+    fontSize: 12,
+    fontWeight: '600',
+    marginTop: 2,
   },
   applyNowFloatingBtn: {
     backgroundColor: '#2563EB',
