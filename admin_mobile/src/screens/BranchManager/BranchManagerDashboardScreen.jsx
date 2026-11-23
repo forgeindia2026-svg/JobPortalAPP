@@ -18,10 +18,12 @@ import AdminHeader from '../../components/common/AdminHeader';
 import OffersTargetsScreen from '../OffersTargets/OffersTargetsScreen';
 import BranchItProjectsScreen from './BranchItProjectsScreen';
 import BranchManagerAdsScreen from './BranchManagerAdsScreen';
+import AdminBankProofsScreen from '../Admin/AdminBankProofsScreen';
 import {
   computeHrLeaderboardStats,
   LEADERBOARD_DATE_FILTERS,
   filterApplicationsByDate,
+  filterClosedApplicationsByDate,
   getRecentMonthOptions,
   getActiveDateRangeSubtext,
 } from '../../constants/leaderboardHelper';
@@ -397,10 +399,14 @@ export default function BranchManagerDashboardScreen({ currentUser, onLogout }) 
     return filterApplicationsByDate(applications, leaderboardDateFilter, leaderboardCustomMonth);
   }, [applications, leaderboardDateFilter, leaderboardCustomMonth]);
 
+  const filteredClosedApps = useMemo(() => {
+    return filterClosedApplicationsByDate(applications, leaderboardDateFilter, leaderboardCustomMonth);
+  }, [applications, leaderboardDateFilter, leaderboardCustomMonth]);
+
   // 2 Leadership Boards: Top Applications Received & Top Closers (matching Web exactly)
   const hrLeaderboardStats = useMemo(() => {
-    return computeHrLeaderboardStats(hrs, filteredLeaderboardApps);
-  }, [hrs, filteredLeaderboardApps]);
+    return computeHrLeaderboardStats(hrs, filteredLeaderboardApps, filteredClosedApps);
+  }, [hrs, filteredLeaderboardApps, filteredClosedApps]);
 
   const topSourcers = useMemo(() => {
     return [...hrLeaderboardStats].sort((a, b) => b.totalSourced - a.totalSourced);
@@ -483,6 +489,7 @@ export default function BranchManagerDashboardScreen({ currentUser, onLogout }) 
                 { key: 'apps', icon: '📄', label: `Applied (${applications.length})` },
                 { key: 'interviews', icon: '📅', label: `Interviews (${interviewsList.length})` },
                 { key: 'it_projects', icon: '💻', label: 'IT Team & Projects' },
+                { key: 'bank_proofs', icon: '💳', label: 'FIC Bank Proofs' },
                 { key: 'incentives', icon: '🎁', label: 'Incentives & Payouts' },
                 { key: 'offers_targets', icon: '🔥', label: 'Offers & Targets' },
               ].map((item) => {
@@ -542,6 +549,7 @@ export default function BranchManagerDashboardScreen({ currentUser, onLogout }) 
             { key: 'tls', label: `👔 Team Leaders (${tls.length})` },
             { key: 'hrs', label: `👥 Branch HRs (${hrs.length})` },
             { key: 'it_projects', label: '💻 IT Team' },
+            { key: 'bank_proofs', label: '💳 Bank Proofs' },
             { key: 'ads', label: adSuggestions.length > 0 ? `📢 Branch Ads (${adSuggestions.length} New)` : '📢 Branch Ads' },
             { key: 'incentives', label: '🎁 Incentives' },
             { key: 'offers_targets', label: '🔥 Offers & Targets' },
@@ -1694,6 +1702,13 @@ export default function BranchManagerDashboardScreen({ currentUser, onLogout }) 
             {activeTab === 'offers_targets' && (
               <View style={styles.tabContent}>
                 <OffersTargetsScreen currentUser={currentUser} />
+              </View>
+            )}
+
+            {/* ===================== TAB 9: FIC BANK PROOFS ===================== */}
+            {activeTab === 'bank_proofs' && (
+              <View style={styles.tabContent}>
+                <AdminBankProofsScreen currentUser={currentUser} branch={cleanManagerBranch} />
               </View>
             )}          </>
         )}
