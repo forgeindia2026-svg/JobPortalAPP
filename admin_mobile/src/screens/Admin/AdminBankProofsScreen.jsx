@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
@@ -30,6 +30,31 @@ export default function AdminBankProofsScreen({ currentUser, branch }) {
 
   const effectiveBranch = branch || (selectedBranch !== 'all' ? selectedBranch : undefined);
   const isBranchManager = currentUser?.role === 'branch_manager' || !!branch;
+
+  // Strict Branch Filtering guarantee on mobile
+  const filteredProofs = useMemo(() => {
+    if (!effectiveBranch || effectiveBranch === 'all') return proofs;
+    const isBlr = /(bengaluru|bangalore)/i.test(effectiveBranch);
+    return proofs.filter(p => {
+      const pb = (p.branch || '').toLowerCase();
+      if (isBlr) {
+        return pb.includes('bengaluru') || pb.includes('bangalore');
+      }
+      return !pb.includes('bengaluru') && !pb.includes('bangalore');
+    });
+  }, [proofs, effectiveBranch]);
+
+  const displayStats = useMemo(() => {
+    if (!effectiveBranch || effectiveBranch === 'all') return stats;
+    return {
+      total: filteredProofs.length,
+      pending: filteredProofs.filter(p => p.status === 'pending').length,
+      approved: filteredProofs.filter(p => p.status === 'approved').length,
+      rejected: filteredProofs.filter(p => p.status === 'rejected').length,
+      approvedAmount: filteredProofs.filter(p => p.status === 'approved').reduce((sum, p) => sum + (Number(p.amount) || 0), 0),
+      pendingAmount: filteredProofs.filter(p => p.status === 'pending').reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
+    };
+  }, [stats, filteredProofs, effectiveBranch]);
 
   const loadProofs = useCallback(async () => {
     try {
@@ -246,20 +271,20 @@ export default function AdminBankProofsScreen({ currentUser, branch }) {
       <View style={styles.kpiGrid}>
         <View style={styles.kpiCard}>
           <Text style={styles.kpiLabel}>Total Proofs</Text>
-          <Text style={styles.kpiValue}>{stats.total}</Text>
+          <Text style={styles.kpiValue}>{displayStats.total}</Text>
         </View>
         <View style={[styles.kpiCard, { borderColor: '#fde68a', backgroundColor: '#fffbeb' }]}>
           <Text style={[styles.kpiLabel, { color: '#b45309' }]}>⏳ Pending</Text>
-          <Text style={[styles.kpiValue, { color: '#d97706' }]}>{stats.pending}</Text>
+          <Text style={[styles.kpiValue, { color: '#d97706' }]}>{displayStats.pending}</Text>
         </View>
         <View style={[styles.kpiCard, { borderColor: '#bbf7d0', backgroundColor: '#f0fdf4' }]}>
           <Text style={[styles.kpiLabel, { color: '#15803d' }]}>✅ Verified</Text>
-          <Text style={[styles.kpiValue, { color: '#16a34a' }]}>{stats.approved}</Text>
+          <Text style={[styles.kpiValue, { color: '#16a34a' }]}>{displayStats.approved}</Text>
         </View>
         <View style={[styles.kpiCard, { borderColor: '#fed7aa', backgroundColor: '#fff7ed' }]}>
           <Text style={[styles.kpiLabel, { color: '#c2410c' }]}>Approved (₹)</Text>
           <Text style={[styles.kpiValue, { color: '#ea580c', fontSize: 16 }]}>
-            ₹{stats.approvedAmount.toLocaleString('en-IN')}
+            ₹{displayStats.approvedAmount.toLocaleString('en-IN')}
           </Text>
         </View>
       </View>
@@ -305,10 +330,10 @@ export default function AdminBankProofsScreen({ currentUser, branch }) {
 
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.statusPills}>
           {[
-            { id: 'all', label: `ALL (${stats.total})` },
-            { id: 'pending', label: `PENDING (${stats.pending})` },
-            { id: 'approved', label: `VERIFIED (${stats.approved})` },
-            { id: 'rejected', label: `REJECTED (${stats.rejected})` },
+            { id: 'all', label: `ALL (${displayStats.total})` },
+            { id: 'pending', label: `PENDING (${displayStats.pending})` },
+            { id: 'approved', label: `VERIFIED (${displayStats.approved})` },
+            { id: 'rejected', label: `REJECTED (${displayStats.rejected})` },
           ].map((tab) => (
             <TouchableOpacity
               key={tab.id}
@@ -334,13 +359,13 @@ export default function AdminBankProofsScreen({ currentUser, branch }) {
 
       {/* Proofs List */}
       <View style={styles.listContainer}>
-        {proofs.length === 0 ? (
+        {filteredProofs.length === 0 ? (
           <View style={styles.emptyCard}>
             <Text style={styles.emptyTitle}>No Bank Proofs Found</Text>
-            <Text style={styles.emptySub}>No transactions match the selected filters.</Text>
+            <Text style={styles.emptySub}>No transactions match the selected filters for {effectiveBranch ? `${effectiveBranch} Branch` : 'this search'}.</Text>
           </View>
         ) : (
-          proofs.map((p, idx) => {
+          filteredProofs.map((p, idx) => {
             const isApproved = p.status === 'approved';
             const isRejected = p.status === 'rejected';
             const isActionLoading = actionLoadingId === p.id;
