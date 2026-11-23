@@ -24,6 +24,7 @@ import apiClient from '../../services/api';
 import {
   LEADERBOARD_DATE_FILTERS,
   filterApplicationsByDate,
+  filterClosedApplicationsByDate,
   getRecentMonthOptions,
   getActiveDateRangeSubtext,
   computeBranchLeaderboardStats,
@@ -460,6 +461,10 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
     return filterApplicationsByDate(validApplications, leaderboardDateFilter, leaderboardCustomMonth);
   }, [validApplications, leaderboardDateFilter, leaderboardCustomMonth]);
 
+  const filteredClosedApps = useMemo(() => {
+    return filterClosedApplicationsByDate(validApplications, leaderboardDateFilter, leaderboardCustomMonth);
+  }, [validApplications, leaderboardDateFilter, leaderboardCustomMonth]);
+
   // Leaderboard Stats: Top Sourced & Top Closers per HR
   const hrLeaderboardStats = useMemo(() => {
     return hrs
@@ -472,7 +477,11 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
           (a) => String(a.referredBy || '').toLowerCase().trim() === hrCode
         );
 
-        const closed = hrApps.filter((app) => {
+        const hrClosedApps = filteredClosedApps.filter(
+          (a) => String(a.referredBy || '').toLowerCase().trim() === hrCode
+        );
+
+        const closed = hrClosedApps.filter((app) => {
           const s = String(app.status || '').toLowerCase().trim();
           if (['payment pending', 'unpaid', 'rejected', 'not interested', 'cancelled'].includes(s)) return false;
           if (s.includes('l1') || s.includes('l2')) return false;
@@ -487,12 +496,12 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
           totalClosed: closed.length,
         };
       });
-  }, [hrs, filteredLeaderboardApps]);
+  }, [hrs, filteredLeaderboardApps, filteredClosedApps]);
 
   // Branch Leaderboard Stats
   const branchLeaderboardStats = useMemo(() => {
-    return computeBranchLeaderboardStats(hrs, filteredLeaderboardApps, branchManagers);
-  }, [hrs, filteredLeaderboardApps, branchManagers]);
+    return computeBranchLeaderboardStats(hrs, filteredLeaderboardApps, branchManagers, filteredClosedApps);
+  }, [hrs, filteredLeaderboardApps, branchManagers, filteredClosedApps]);
 
   const activeRangeSubtext = useMemo(() => {
     return getActiveDateRangeSubtext(leaderboardDateFilter, leaderboardCustomMonth);
@@ -622,12 +631,22 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
 
   const topApplicationsReceived = useMemo(() => {
     return [...hrLeaderboardStats]
-      .sort((a, b) => b.totalSourced - a.totalSourced);
+      .sort((a, b) => {
+        if (b.totalSourced !== a.totalSourced) {
+          return b.totalSourced - a.totalSourced;
+        }
+        return (a.earliestSourcedTime || Infinity) - (b.earliestSourcedTime || Infinity);
+      });
   }, [hrLeaderboardStats]);
 
   const topClosers = useMemo(() => {
     return [...hrLeaderboardStats]
-      .sort((a, b) => b.totalClosed - a.totalClosed);
+      .sort((a, b) => {
+        if (b.totalClosed !== a.totalClosed) {
+          return b.totalClosed - a.totalClosed;
+        }
+        return (a.earliestClosedTime || Infinity) - (b.earliestClosedTime || Infinity);
+      });
   }, [hrLeaderboardStats]);
 
   // Rank badge and avatar styling for leaderboards
@@ -1812,7 +1831,7 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
           </View>
         )}
 
-        {/* Centered Button: View Recent Applications ➔ */}
+        {/* Centered Button: View Recent Applications ➔ & Candidate Portal */}
         <View style={styles.actionBtnContainer}>
           <TouchableOpacity
             style={styles.viewRecentAppsBtn}
@@ -1820,6 +1839,14 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
             activeOpacity={0.8}
           >
             <Text style={styles.viewRecentAppsText}>View Recent Applications ➔</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.candidatePortalBtn}
+            onPress={() => Linking.openURL('https://fic-placement-crm.vercel.app/dashboard')}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.candidatePortalText}>🎓 Candidate Portal ↗</Text>
           </TouchableOpacity>
         </View>
 
@@ -2810,6 +2837,23 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
   },
   viewRecentAppsText: {
+    color: '#ffffff',
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  candidatePortalBtn: {
+    backgroundColor: '#7c3aed',
+    paddingVertical: 12,
+    paddingHorizontal: 28,
+    borderRadius: 10,
+    marginTop: 10,
+    elevation: 2,
+    shadowColor: '#7c3aed',
+    shadowOpacity: 0.25,
+    shadowOffset: { width: 0, height: 2 },
+    shadowRadius: 4,
+  },
+  candidatePortalText: {
     color: '#ffffff',
     fontSize: 15,
     fontWeight: '700',
