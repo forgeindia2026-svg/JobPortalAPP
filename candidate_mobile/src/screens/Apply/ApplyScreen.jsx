@@ -24,6 +24,7 @@ import {
 export const ApplyScreen = ({ route, navigation }) => {
   const insets = useSafeAreaInsets();
   const { job } = route.params || {};
+  const isHoldOn = job?.status && String(job.status).toLowerCase() === 'hold on';
 
   // Form State - empty by default (no pre-fill, auto-fill, or fetched details)
   const [fullName, setFullName] = useState('');
@@ -46,6 +47,16 @@ export const ApplyScreen = ({ route, navigation }) => {
   const [createdPendingAppId, setCreatedPendingAppId] = useState(null);
 
   useEffect(() => {
+    if (isHoldOn) {
+      Alert.alert(
+        'Job On Hold',
+        'This job is currently hold on. Applications are temporarily paused.',
+        [{ text: 'Go Back', onPress: () => navigation.goBack() }]
+      );
+    }
+  }, [isHoldOn]);
+
+  useEffect(() => {
     getReferralCode().then((code) => {
       if (code) setActiveReferral(code);
     });
@@ -54,19 +65,32 @@ export const ApplyScreen = ({ route, navigation }) => {
   const expOptions = ['Fresher', '0 - 1 Year', '1 - 3 Years', '3+ Years'];
 
   // Fee calculation (matching website logic & user rules)
+  const isInternship =
+    job?.itCategory === 'Internship' ||
+    (job?.title || '').toLowerCase().includes('internship') ||
+    (job?.company || '').toLowerCase().includes('internship') ||
+    (job?.companyName || '').toLowerCase().includes('internship');
+
+  const isSuryoday = /suryoday/i.test(String(job?.companyName || job?.company || ''));
   const isCasaProcess =
-    (job?.title || '').toLowerCase().includes('casa') ||
-    (job?.role || '').toLowerCase().includes('casa') ||
-    (job?.programName || '').toLowerCase().includes('casa') ||
-    (job?.description || '').toLowerCase().includes('casa');
+    !isSuryoday && (
+      (job?.title || '').toLowerCase().includes('casa') ||
+      (job?.role || '').toLowerCase().includes('casa') ||
+      (job?.programName || '').toLowerCase().includes('casa') ||
+      (job?.description || '').toLowerCase().includes('casa')
+    );
 
-  const isFicFlow = Boolean(job?.isFicFlow);
+  const isFicFlow = Boolean(job?.isFicFlow) && !isInternship;
 
-  // 1. CASA Process: 149, 2. FIC Training 100% Placement flow: 1499, 3. Free Internship Roles & regular jobs: 49
-  const feeAmount = isCasaProcess ? 149 : (isFicFlow ? 1499 : 49);
+  // 1. CASA Process: 149, 2. FIC Training 100% Placement flow: 1499, 3. Free Internship Roles & regular jobs (including Suryoday): 49
+  const feeAmount = isSuryoday ? 49 : (isCasaProcess ? 149 : (isFicFlow ? 1499 : 49));
 
   // Step 1: Validate, save "Payment Pending" record to database, and move to payment step
   const handleProceedToPayment = async () => {
+    if (isHoldOn) {
+      Alert.alert('Job On Hold', 'This job is currently hold on. Applications are temporarily paused.');
+      return;
+    }
     if (!fullName.trim()) {
       Alert.alert('Required Field', 'Please enter your full name.');
       return;
@@ -135,12 +159,15 @@ export const ApplyScreen = ({ route, navigation }) => {
       const res = await submitApplication(job?.id, pendingPayload);
       if (res.success && res.data) {
         setCreatedPendingAppId(res.data.id || res.data._id);
+        setStep('payment');
+      } else {
+        Alert.alert('Application Notice', res?.error || res?.message || 'Unable to submit application for this job.');
       }
     } catch (err) {
       console.warn('Error saving Payment Pending application:', err);
+      Alert.alert('Error', 'Unable to initiate application process. Please check your network and try again.');
     } finally {
       setSubmitting(false);
-      setStep('payment');
     }
   };
 
