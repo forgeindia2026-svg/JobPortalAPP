@@ -47,6 +47,20 @@ export default function AdminAdCampaignsScreen({ currentUser }) {
   const [period, setPeriod] = useState('today');
   const [selectedBranch, setSelectedBranch] = useState('all');
 
+  // Calendar Modal States (Matching Select Date / Range)
+  const [calendarModalVisible, setCalendarModalVisible] = useState(false);
+  const [calendarTab, setCalendarTab] = useState('single'); // 'single' | 'range'
+  const [currentMonth, setCurrentMonth] = useState(() => new Date());
+  const [selectedSingleDate, setSelectedSingleDate] = useState(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
+  const [rangeStartDate, setRangeStartDate] = useState(null);
+  const [rangeEndDate, setRangeEndDate] = useState(null);
+  const [customRangeApplied, setCustomRangeApplied] = useState(false);
+  const [activeDateLabel, setActiveDateLabel] = useState('');
+  const [dateCounts, setDateCounts] = useState({});
+
   // Modals
   const [logModalVisible, setLogModalVisible] = useState(false);
   const [suggestModalVisible, setSuggestModalVisible] = useState(false);
@@ -82,10 +96,30 @@ export default function AdminAdCampaignsScreen({ currentUser }) {
     apiClient.get('/api/jobs').then(res => setJobs(Array.isArray(res.data) ? res.data : [])).catch(() => {});
   }, []);
 
+  const fetchDateCounts = useCallback(async () => {
+    try {
+      const res = await apiClient.get('/api/ads/date-counts', {
+        params: selectedBranch !== 'all' ? { branch: selectedBranch } : {}
+      });
+      setDateCounts(res.data || {});
+    } catch (e) {
+      // ignore
+    }
+  }, [selectedBranch]);
+
+  useEffect(() => {
+    fetchDateCounts();
+  }, [fetchDateCounts]);
+
   const fetchData = useCallback(async () => {
     try {
       const params = {};
-      if (period) params.period = period;
+      if (customRangeApplied && rangeStartDate) {
+        params.startDate = rangeStartDate;
+        params.endDate = rangeEndDate || rangeStartDate;
+      } else if (period) {
+        params.period = period;
+      }
       if (selectedBranch !== 'all') params.branch = selectedBranch;
 
       const [adsRes, sumRes, sugRes] = await Promise.all([
@@ -103,7 +137,7 @@ export default function AdminAdCampaignsScreen({ currentUser }) {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [period, selectedBranch]);
+  }, [period, selectedBranch, customRangeApplied, rangeStartDate, rangeEndDate]);
 
   useEffect(() => {
     fetchData();
@@ -112,6 +146,150 @@ export default function AdminAdCampaignsScreen({ currentUser }) {
   const onRefresh = () => {
     setRefreshing(true);
     fetchData();
+    fetchDateCounts();
+  };
+
+  const handlePresetSelect = (id) => {
+    setCustomRangeApplied(false);
+    setRangeStartDate(null);
+    setRangeEndDate(null);
+    setActiveDateLabel('');
+    setPeriod(id);
+  };
+
+  // Calendar Navigation & Helpers
+  const prevMonth = () => {
+    setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() - 1, 1));
+  };
+
+  const nextMonth = () => {
+    setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() + 1, 1));
+  };
+
+  const monthNames = [
+    'January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December'
+  ];
+  const monthTitle = `${monthNames[currentMonth.getMonth()]} ${currentMonth.getFullYear()}`;
+
+  const getCalendarDays = () => {
+    const year = currentMonth.getFullYear();
+    const month = currentMonth.getMonth();
+    const firstDayIndex = new Date(year, month, 1).getDay();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+    const days = [];
+    for (let i = 0; i < firstDayIndex; i++) {
+      days.push({ dayNumber: null, dateKey: null });
+    }
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dateKey = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      days.push({ dayNumber: d, dateKey });
+    }
+    return days;
+  };
+
+  const isDaySelected = (dateKey) => {
+    if (!dateKey) return false;
+    if (calendarTab === 'single') {
+      return selectedSingleDate === dateKey;
+    }
+    return rangeStartDate === dateKey || rangeEndDate === dateKey;
+  };
+
+  const isDayInRange = (dateKey) => {
+    if (!dateKey || calendarTab !== 'range' || !rangeStartDate || !rangeEndDate) return false;
+    return dateKey > rangeStartDate && dateKey < rangeEndDate;
+  };
+
+  const handleDayClick = (dateKey) => {
+    if (!dateKey) return;
+    if (calendarTab === 'single') {
+      setSelectedSingleDate(dateKey);
+    } else {
+      if (!rangeStartDate || (rangeStartDate && rangeEndDate)) {
+        setRangeStartDate(dateKey);
+        setRangeEndDate(null);
+      } else {
+        if (dateKey < rangeStartDate) {
+          setRangeStartDate(dateKey);
+        } else {
+          setRangeEndDate(dateKey);
+        }
+      }
+    }
+  };
+
+  const applyCalendarSelection = () => {
+    if (calendarTab === 'single') {
+      if (!selectedSingleDate) return;
+      setCustomRangeApplied(true);
+      setRangeStartDate(selectedSingleDate);
+      setRangeEndDate(selectedSingleDate);
+      setPeriod('custom');
+      const parts = selectedSingleDate.split('-');
+      const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+      setActiveDateLabel(d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }));
+    } else {
+      if (!rangeStartDate) return;
+      setCustomRangeApplied(true);
+      const end = rangeEndDate || rangeStartDate;
+      setRangeEndDate(end);
+      setPeriod('custom');
+      const startParts = rangeStartDate.split('-');
+      const endParts = end.split('-');
+      const dStart = new Date(Number(startParts[0]), Number(startParts[1]) - 1, Number(startParts[2]));
+      const dEnd = new Date(Number(endParts[0]), Number(endParts[1]) - 1, Number(endParts[2]));
+      const startStr = dStart.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+      const endStr = dEnd.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+      setActiveDateLabel(startStr === endStr ? startStr : `${startStr} - ${endStr}`);
+    }
+    setCalendarModalVisible(false);
+  };
+
+  const applyPresetInModal = (presetId) => {
+    const now = new Date();
+    const formatYMD = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const todayStr = formatYMD(now);
+
+    if (presetId === 'today') {
+      setCalendarTab('single');
+      setSelectedSingleDate(todayStr);
+      setRangeStartDate(todayStr);
+      setRangeEndDate(todayStr);
+      setCurrentMonth(now);
+    } else if (presetId === 'yesterday') {
+      const y = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+      const yStr = formatYMD(y);
+      setCalendarTab('single');
+      setSelectedSingleDate(yStr);
+      setRangeStartDate(yStr);
+      setRangeEndDate(yStr);
+      setCurrentMonth(y);
+    } else if (presetId === 'last_7_days') {
+      const s = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
+      const sStr = formatYMD(s);
+      setCalendarTab('range');
+      setRangeStartDate(sStr);
+      setRangeEndDate(todayStr);
+      setCurrentMonth(now);
+    } else if (presetId === 'this_month') {
+      const first = new Date(now.getFullYear(), now.getMonth(), 1);
+      const last = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+      setCalendarTab('range');
+      setRangeStartDate(formatYMD(first));
+      setRangeEndDate(formatYMD(last));
+      setCurrentMonth(now);
+    }
+  };
+
+  const resetCalendarFilter = () => {
+    setCustomRangeApplied(false);
+    setRangeStartDate(null);
+    setRangeEndDate(null);
+    setActiveDateLabel('');
+    setPeriod('today');
+    setCalendarModalVisible(false);
   };
 
   // Submit Log Ad
@@ -228,12 +406,12 @@ export default function AdminAdCampaignsScreen({ currentUser }) {
       <View style={styles.filterSection}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.periodScroll}>
           {PERIOD_OPTIONS.map((f) => {
-            const active = period === f.id;
+            const active = !customRangeApplied && period === f.id;
             return (
               <TouchableOpacity
                 key={f.id}
                 style={[styles.periodPill, active && styles.periodPillActive]}
-                onPress={() => setPeriod(f.id)}
+                onPress={() => handlePresetSelect(f.id)}
               >
                 <Text style={[styles.periodPillText, active && styles.periodPillTextActive]}>
                   {f.label}
@@ -241,6 +419,19 @@ export default function AdminAdCampaignsScreen({ currentUser }) {
               </TouchableOpacity>
             );
           })}
+
+          {/* Calendar Picker Trigger Pill */}
+          <TouchableOpacity
+            style={[styles.periodPill, styles.calendarTriggerPill, customRangeApplied && styles.periodPillActive]}
+            onPress={() => {
+              fetchDateCounts();
+              setCalendarModalVisible(true);
+            }}
+          >
+            <Text style={[styles.periodPillText, customRangeApplied && styles.periodPillTextActive]}>
+              📅 {customRangeApplied && activeDateLabel ? activeDateLabel : 'Calendar'}
+            </Text>
+          </TouchableOpacity>
         </ScrollView>
 
         {/* Branch Toggle */}
@@ -630,6 +821,149 @@ export default function AdminAdCampaignsScreen({ currentUser }) {
                 disabled={submitting}
               >
                 <Text style={styles.saveBtnText}>{submitting ? 'Sending...' : 'Send Recommendation'}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Select Date / Range Calendar Modal (Matching Reference) */}
+      <Modal
+        visible={calendarModalVisible}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => setCalendarModalVisible(false)}
+      >
+        <View style={styles.calModalOverlay}>
+          <View style={styles.calModalCard}>
+            {/* Header */}
+            <View style={styles.calModalHeader}>
+              <View style={styles.calModalTitleRow}>
+                <Text style={styles.calHeaderIcon}>📅</Text>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.calModalTitle}>Select Date / Range</Text>
+                  <Text style={styles.calModalSubtitle}>Filter ads & stats by specific day or range</Text>
+                </View>
+              </View>
+              <TouchableOpacity
+                style={styles.calCloseBtn}
+                onPress={() => setCalendarModalVisible(false)}
+                activeOpacity={0.7}
+              >
+                <Text style={styles.calCloseBtnText}>✕</Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Mode Switcher Tabs */}
+            <View style={styles.calTabsContainer}>
+              <TouchableOpacity
+                style={[styles.calTab, calendarTab === 'single' && styles.calTabActive]}
+                onPress={() => setCalendarTab('single')}
+                activeOpacity={0.8}
+              >
+                <Text style={[styles.calTabText, calendarTab === 'single' && styles.calTabTextActive]}>
+                  Single Date
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.calTab, calendarTab === 'range' && styles.calTabActive]}
+                onPress={() => setCalendarTab('range')}
+                activeOpacity={0.8}
+              >
+                <Text style={[styles.calTabText, calendarTab === 'range' && styles.calTabTextActive]}>
+                  Date Range
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Month Navigation */}
+            <View style={styles.calMonthNav}>
+              <TouchableOpacity style={styles.calNavBtn} onPress={prevMonth} activeOpacity={0.7}>
+                <Text style={styles.calNavBtnText}>‹</Text>
+              </TouchableOpacity>
+              <Text style={styles.calMonthTitle}>{monthTitle}</Text>
+              <TouchableOpacity style={styles.calNavBtn} onPress={nextMonth} activeOpacity={0.7}>
+                <Text style={styles.calNavBtnText}>›</Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Days of Week Header */}
+            <View style={styles.calWeekHeader}>
+              {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map((d) => (
+                <Text key={d} style={styles.calWeekDayText}>{d}</Text>
+              ))}
+            </View>
+
+            {/* Days Grid */}
+            <View style={styles.calGrid}>
+              {getCalendarDays().map((item, idx) => {
+                if (!item.dayNumber) {
+                  return <View key={`blank-${idx}`} style={styles.calDayCell} />;
+                }
+                const isSelected = isDaySelected(item.dateKey);
+                const isInRange = isDayInRange(item.dateKey);
+                const count = dateCounts[item.dateKey];
+
+                return (
+                  <TouchableOpacity
+                    key={item.dateKey}
+                    style={[
+                      styles.calDayCell,
+                      isInRange && styles.calDayInRange,
+                      isSelected && styles.calDaySelected
+                    ]}
+                    onPress={() => handleDayClick(item.dateKey)}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={[styles.calDayNumber, isSelected && styles.calDayNumberSelected]}>
+                      {item.dayNumber}
+                    </Text>
+                    {count !== undefined && count > 0 && (
+                      <View style={[styles.calBadge, isSelected && styles.calBadgeSelected]}>
+                        <Text style={[styles.calBadgeText, isSelected && styles.calBadgeTextSelected]}>
+                          {count}
+                        </Text>
+                      </View>
+                    )}
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            {/* Quick Presets Row at Bottom */}
+            <View style={styles.calPresetsRow}>
+              {[
+                { label: 'Today', id: 'today' },
+                { label: 'Yesterday', id: 'yesterday' },
+                { label: 'Last 7 Days', id: 'last_7_days' },
+                { label: 'This Month', id: 'this_month' }
+              ].map((p) => (
+                <TouchableOpacity
+                  key={p.id}
+                  style={styles.calPresetBtn}
+                  onPress={() => applyPresetInModal(p.id)}
+                  activeOpacity={0.7}
+                >
+                  <Text style={styles.calPresetBtnText}>{p.label}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            {/* Footer Buttons */}
+            <View style={styles.calFooter}>
+              <TouchableOpacity
+                style={styles.calResetBtn}
+                onPress={resetCalendarFilter}
+                activeOpacity={0.7}
+              >
+                <Text style={styles.calResetText}>Clear</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.calApplyBtn}
+                onPress={applyCalendarSelection}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.calApplyText}>Apply Filter</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -1027,5 +1361,240 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '800',
     color: '#ffffff'
+  },
+  // Calendar Modal Styles (Matching Reference)
+  calModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.65)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 16
+  },
+  calModalCard: {
+    backgroundColor: '#ffffff',
+    borderRadius: 22,
+    width: '100%',
+    maxWidth: 375,
+    padding: 20,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.25,
+    shadowRadius: 20,
+    elevation: 10
+  },
+  calModalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    marginBottom: 16
+  },
+  calModalTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1
+  },
+  calHeaderIcon: {
+    fontSize: 24
+  },
+  calModalTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#0f172a'
+  },
+  calModalSubtitle: {
+    fontSize: 12,
+    color: '#64748b',
+    marginTop: 2
+  },
+  calCloseBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#f1f5f9',
+    justifyContent: 'center',
+    alignItems: 'center'
+  },
+  calCloseBtnText: {
+    fontSize: 15,
+    color: '#64748b',
+    fontWeight: '700'
+  },
+  calTabsContainer: {
+    flexDirection: 'row',
+    backgroundColor: '#f1f5f9',
+    borderRadius: 12,
+    padding: 4,
+    marginBottom: 16
+  },
+  calTab: {
+    flex: 1,
+    paddingVertical: 9,
+    borderRadius: 9,
+    alignItems: 'center'
+  },
+  calTabActive: {
+    backgroundColor: '#ffffff',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.1,
+    shadowRadius: 2,
+    elevation: 2
+  },
+  calTabText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#64748b'
+  },
+  calTabTextActive: {
+    color: '#0f172a',
+    fontWeight: '800'
+  },
+  calMonthNav: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 14
+  },
+  calNavBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    backgroundColor: '#ffffff',
+    justifyContent: 'center',
+    alignItems: 'center'
+  },
+  calNavBtnText: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#334155',
+    lineHeight: 20
+  },
+  calMonthTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#0f172a'
+  },
+  calWeekHeader: {
+    flexDirection: 'row',
+    marginBottom: 8
+  },
+  calWeekDayText: {
+    flex: 1,
+    textAlign: 'center',
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#64748b'
+  },
+  calGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    marginBottom: 16
+  },
+  calDayCell: {
+    width: `${100 / 7}%`,
+    height: 48,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderRadius: 10,
+    marginVertical: 2
+  },
+  calDaySelected: {
+    borderWidth: 2,
+    borderColor: '#2563eb',
+    backgroundColor: '#eff6ff'
+  },
+  calDayInRange: {
+    backgroundColor: '#f1f5f9',
+    borderRadius: 0
+  },
+  calDayNumber: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#1e293b'
+  },
+  calDayNumberSelected: {
+    color: '#2563eb',
+    fontWeight: '800'
+  },
+  calBadge: {
+    backgroundColor: '#dbeafe',
+    borderRadius: 10,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    marginTop: 2,
+    minWidth: 16,
+    alignItems: 'center'
+  },
+  calBadgeSelected: {
+    backgroundColor: '#2563eb'
+  },
+  calBadgeText: {
+    fontSize: 9.5,
+    fontWeight: '800',
+    color: '#1d4ed8'
+  },
+  calBadgeTextSelected: {
+    color: '#ffffff'
+  },
+  calPresetsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#f1f5f9',
+    marginBottom: 14
+  },
+  calPresetBtn: {
+    flex: 1,
+    paddingVertical: 6,
+    paddingHorizontal: 8,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    backgroundColor: '#ffffff',
+    alignItems: 'center'
+  },
+  calPresetBtnText: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: '#475569'
+  },
+  calFooter: {
+    flexDirection: 'row',
+    gap: 10
+  },
+  calResetBtn: {
+    flex: 1,
+    paddingVertical: 11,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    backgroundColor: '#ffffff',
+    alignItems: 'center'
+  },
+  calResetText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#64748b'
+  },
+  calApplyBtn: {
+    flex: 2,
+    paddingVertical: 11,
+    borderRadius: 10,
+    backgroundColor: '#2563eb',
+    alignItems: 'center'
+  },
+  calApplyText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#ffffff'
+  },
+  calendarTriggerPill: {
+    borderColor: '#93c5fd',
+    backgroundColor: '#f0fdf4'
   }
 });
