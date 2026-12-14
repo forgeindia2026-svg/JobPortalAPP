@@ -559,36 +559,28 @@ export default function AdminHierarchyScreen({ initialTab = 'team_leaders' }) {
                           👑 TL: {tl.showTlBadge !== false ? 'ON' : 'OFF'}
                         </Text>
                       </TouchableOpacity>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: '#fef3c7', borderWidth: 1, borderColor: '#fcd34d', borderRadius: 8, paddingHorizontal: 4, paddingVertical: 2, gap: 4 }}>
-                        <TouchableOpacity
-                          disabled={(tl.tlStreakWeeks || 1) <= 1}
-                          onPress={async () => {
-                            try {
-                              await apiClient.put(`/api/users/team-leaders/${tl.id}/streak`, { action: 'decrement' });
-                              Alert.alert('Updated', `${tl.name} streak reduced to ${Math.max(1, (tl.tlStreakWeeks || 1) - 1)} week(s)!`);
-                              fetchData();
-                            } catch {}
-                          }}
-                          style={{ backgroundColor: (tl.tlStreakWeeks || 1) <= 1 ? '#e2e8f0' : '#ef4444', borderRadius: 5, width: 22, height: 22, alignItems: 'center', justifyContent: 'center' }}
-                        >
-                          <Text style={{ color: (tl.tlStreakWeeks || 1) <= 1 ? '#94a3b8' : '#ffffff', fontWeight: '900', fontSize: 13 }}>−</Text>
-                        </TouchableOpacity>
-                        <Text style={{ color: '#92400e', fontWeight: '800', fontSize: 11, paddingHorizontal: 2 }}>
-                          🔥 Wk {tl.tlStreakWeeks || 1}
+                      <TouchableOpacity
+                        style={[
+                          styles.btnAction,
+                          {
+                            backgroundColor: tl.showTopPerformerBadge ? '#fef3c7' : '#f1f5f9',
+                            borderWidth: 1,
+                            borderColor: tl.showTopPerformerBadge ? '#f59e0b' : '#cbd5e1',
+                          },
+                        ]}
+                        onPress={async () => {
+                          try {
+                            const nextTop = !tl.showTopPerformerBadge;
+                            await apiClient.put(`/api/users/team-leaders/${tl.id}/badge`, { showTopPerformerBadge: nextTop });
+                            Alert.alert('Updated', `Top Performer Badge ${nextTop ? 'Approved (ON)' : 'Removed (OFF)'} for ${tl.name}!`);
+                            fetchData();
+                          } catch {}
+                        }}
+                      >
+                        <Text style={[styles.btnActionText, { color: tl.showTopPerformerBadge ? '#b45309' : '#64748b' }]}>
+                          🌟 Top Performer: {tl.showTopPerformerBadge ? 'ON' : 'OFF'}
                         </Text>
-                        <TouchableOpacity
-                          onPress={async () => {
-                            try {
-                              await apiClient.put(`/api/users/team-leaders/${tl.id}/streak`, { action: 'increment' });
-                              Alert.alert('Updated', `${tl.name} streak updated to ${(tl.tlStreakWeeks || 1) + 1} weeks!`);
-                              fetchData();
-                            } catch {}
-                          }}
-                          style={{ backgroundColor: '#16a34a', borderRadius: 5, width: 22, height: 22, alignItems: 'center', justifyContent: 'center' }}
-                        >
-                          <Text style={{ color: '#ffffff', fontWeight: '900', fontSize: 13 }}>+</Text>
-                        </TouchableOpacity>
-                      </View>
+                      </TouchableOpacity>
                       <TouchableOpacity
                         style={[styles.btnAction, { backgroundColor: '#fff7ed', borderWidth: 1, borderColor: '#fdba74' }]}
                         onPress={() => handleTlApproval(tl.id, tl.name, 'deactivated')}

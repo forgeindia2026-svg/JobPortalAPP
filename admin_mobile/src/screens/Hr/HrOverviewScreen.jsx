@@ -237,8 +237,8 @@ export default function HrOverviewScreen({ currentUser, onNavigateTab }) {
           name: h.teamLeaderName || 'Team Leader',
           branch: normBranch,
           photo: h.teamLeaderPhoto || matchedHrForPhoto?.profilePhoto || '',
-          streakWeeks: Number(h.teamLeaderStreak) || 1,
           showTlBadge: h.teamLeaderShowBadge !== false,
+          showTopPerformerBadge: Boolean(h.teamLeaderTopPerformer),
           hrCount: 0,
           totalSourced: 0,
           totalClosed: 0,
@@ -820,23 +820,14 @@ export default function HrOverviewScreen({ currentUser, onNavigateTab }) {
                           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                             <Text style={[styles.webHrName, { color: '#ffffff', fontWeight: '800' }]}>{tl.name}</Text>
                             {tl.showTlBadge !== false && (
-                              <>
-                                <View style={{ backgroundColor: '#facc15', borderRadius: 10, paddingHorizontal: 7, paddingVertical: 1 }}>
-                                  <Text style={{ color: '#0f172a', fontSize: 9, fontWeight: '900' }}>👑 TL</Text>
-                                </View>
-                                <View style={{
-                                  backgroundColor: (tl.streakWeeks || 1) >= 2 ? '#ea580c' : 'rgba(255,255,255,0.22)',
-                                  borderRadius: 10,
-                                  paddingHorizontal: 7,
-                                  paddingVertical: 1,
-                                  borderWidth: 1,
-                                  borderColor: (tl.streakWeeks || 1) >= 2 ? '#fed7aa' : 'rgba(255,255,255,0.35)',
-                                }}>
-                                  <Text style={{ color: '#ffffff', fontSize: 9, fontWeight: '900' }}>
-                                    {(tl.streakWeeks || 1) >= 2 ? `🔥 ${tl.streakWeeks} Weeks Continuous TL` : '⭐ Week 1'}
-                                  </Text>
-                                </View>
-                              </>
+                              <View style={{ backgroundColor: '#facc15', borderRadius: 10, paddingHorizontal: 7, paddingVertical: 1 }}>
+                                <Text style={{ color: '#0f172a', fontSize: 9, fontWeight: '900' }}>👑 TL</Text>
+                              </View>
+                            )}
+                            {tl.showTopPerformerBadge && (
+                              <View style={{ backgroundColor: '#f59e0b', borderRadius: 10, paddingHorizontal: 7, paddingVertical: 1, borderWidth: 1, borderColor: '#fef08a' }}>
+                                <Text style={{ color: '#451a03', fontSize: 9, fontWeight: '900' }}>🌟 Top Performer</Text>
+                              </View>
                             )}
                             {tl.isMyTl && (
                               <View style={{ backgroundColor: '#10b981', borderRadius: 10, paddingHorizontal: 7, paddingVertical: 1 }}>

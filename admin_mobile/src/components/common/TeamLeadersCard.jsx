@@ -17,11 +17,39 @@ export const getMonToSatWeekRange = (dateInput = new Date()) => {
   return { label: `${shortLabel} ${sat.getFullYear()}`, shortLabel };
 };
 
-export default function TeamLeadersCard({ hrStatsList = [], teamLeaders = [], currentUser = null, activeRangeSubtext = 'Showing Today', processFilter = 'all' }) {
+export default function TeamLeadersCard({ hrStatsList = [], teamLeaders = [], currentUser = null, activeRangeSubtext = 'Showing Today', processFilter = 'all', isAdmin = false, onRefresh = null }) {
   const [showTlHistoryModal, setShowTlHistoryModal] = useState(false);
   const [tlHistoryBranchFilter, setTlHistoryBranchFilter] = useState('all');
   const [globalTlHistory, setGlobalTlHistory] = useState([]);
   const [selectedTlDrilldown, setSelectedTlDrilldown] = useState(null);
+  const [busyTlId, setBusyTlId] = useState(null);
+  const [localOverrides, setLocalOverrides] = useState({});
+
+  const handleToggleBadge = async (tlId, nextShow) => {
+    if (!tlId) return;
+    setBusyTlId(tlId);
+    setLocalOverrides((prev) => ({ ...prev, [tlId]: { ...(prev[tlId] || {}), showTlBadge: nextShow } }));
+    try {
+      await apiClient.put(`/api/users/team-leaders/${tlId}/badge`, { showTlBadge: nextShow });
+      if (typeof onRefresh === 'function') onRefresh();
+    } catch {}
+    finally {
+      setBusyTlId(null);
+    }
+  };
+
+  const handleToggleTopPerformer = async (tlId, nextTop) => {
+    if (!tlId) return;
+    setBusyTlId(tlId);
+    setLocalOverrides((prev) => ({ ...prev, [tlId]: { ...(prev[tlId] || {}), showTopPerformerBadge: nextTop } }));
+    try {
+      await apiClient.put(`/api/users/team-leaders/${tlId}/badge`, { showTopPerformerBadge: nextTop });
+      if (typeof onRefresh === 'function') onRefresh();
+    } catch {}
+    finally {
+      setBusyTlId(null);
+    }
+  };
 
   useEffect(() => {
     apiClient.get('/api/users/tl-history')
@@ -53,13 +81,19 @@ export default function TeamLeadersCard({ hrStatsList = [], teamLeaders = [], cu
           const xn = String(x.name || '').toLowerCase().trim();
           return x.profilePhoto && (xn === tn || xn.startsWith(tn + ' ') || tn.startsWith(xn + ' '));
         }) : null;
+        const realTlId = matchedTlDoc?.id || (String(tlKey).startsWith('tl_') ? tlKey : '');
+        const override = realTlId ? localOverrides[realTlId] : null;
+        const baseShowBadge = matchedTlDoc ? (matchedTlDoc.showTlBadge !== false) : (h.teamLeaderShowBadge !== false);
+        const baseTopPerformer = matchedTlDoc ? Boolean(matchedTlDoc.showTopPerformerBadge) : Boolean(h.teamLeaderTopPerformer);
         tlMap[tlKey] = {
           id: tlKey,
+          realTlId,
           name: h.teamLeaderName || matchedTlDoc?.name || 'Team Leader',
           branch: normBranch,
           processType: tlProcessType,
           photo: h.teamLeaderPhoto || matchedTlDoc?.profilePhoto || matchedHrForPhoto?.profilePhoto || '',
-          streakWeeks: Number(h.teamLeaderStreak || matchedTlDoc?.tlStreakWeeks) || 1,
+          showTlBadge: override?.showTlBadge !== undefined ? override.showTlBadge : baseShowBadge,
+          showTopPerformerBadge: override?.showTopPerformerBadge !== undefined ? override.showTopPerformerBadge : baseTopPerformer,
           hrCount: 0,
           totalSourced: 0,
           totalClosed: 0,
@@ -87,7 +121,7 @@ export default function TeamLeadersCard({ hrStatsList = [], teamLeaders = [], cu
         return (tl.processType || 'regular') === processFilter;
       })
       .sort((a, b) => b.totalSourced - a.totalSourced || b.hrCount - a.hrCount);
-  }, [hrStatsList, teamLeaders, currentUser, processFilter]);
+  }, [hrStatsList, teamLeaders, currentUser, processFilter, localOverrides]);
 
   return (
     <View style={styles.card}>
@@ -142,20 +176,58 @@ export default function TeamLeadersCard({ hrStatsList = [], teamLeaders = [], cu
                 <View style={{ flex: 1 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                     <Text style={styles.tlName}>{tl.name}</Text>
-                    <View style={styles.yourTlBadge}>
-                      <Text style={styles.yourTlText}>👑 TL</Text>
-                    </View>
-                    <View style={[styles.yourTlBadge, { backgroundColor: (tl.streakWeeks || 1) >= 2 ? '#ea580c' : 'rgba(255,255,255,0.22)' }]}>
-                      <Text style={[styles.yourTlText, { color: '#ffffff' }]}>
-                        {(tl.streakWeeks || 1) >= 2 ? `🔥 ${tl.streakWeeks} Weeks Continuous TL` : '⭐ Week 1'}
-                      </Text>
-                    </View>
+                    {tl.showTlBadge !== false && (
+                      <View style={styles.yourTlBadge}>
+                        <Text style={styles.yourTlText}>👑 TL</Text>
+                      </View>
+                    )}
+                    {tl.showTopPerformerBadge && (
+                      <View style={[styles.yourTlBadge, { backgroundColor: '#f59e0b', borderWidth: 1, borderColor: '#fef08a' }]}>
+                        <Text style={[styles.yourTlText, { color: '#451a03' }]}>🌟 Top Performer</Text>
+                      </View>
+                    )}
                     {tl.isMyTl && (
                       <View style={[styles.yourTlBadge, { backgroundColor: '#10b981' }]}>
                         <Text style={[styles.yourTlText, { color: '#ffffff' }]}>★ Your TL</Text>
                       </View>
                     )}
                   </View>
+                  {isAdmin && tl.realTlId ? (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 5, flexWrap: 'wrap' }}>
+                      <TouchableOpacity
+                        disabled={busyTlId === tl.realTlId}
+                        onPress={() => handleToggleBadge(tl.realTlId, !(tl.showTlBadge !== false))}
+                        style={{
+                          paddingHorizontal: 7,
+                          paddingVertical: 2,
+                          borderRadius: 8,
+                          borderWidth: 1,
+                          borderColor: tl.showTlBadge !== false ? '#facc15' : 'rgba(255,255,255,0.35)',
+                          backgroundColor: tl.showTlBadge !== false ? 'rgba(250, 204, 21, 0.25)' : 'rgba(15, 23, 42, 0.45)',
+                        }}
+                      >
+                        <Text style={{ fontSize: 9.5, fontWeight: '800', color: tl.showTlBadge !== false ? '#fef08a' : '#cbd5e1' }}>
+                          {tl.showTlBadge !== false ? '👑 TL: ON' : 'TL: OFF'}
+                        </Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        disabled={busyTlId === tl.realTlId}
+                        onPress={() => handleToggleTopPerformer(tl.realTlId, !tl.showTopPerformerBadge)}
+                        style={{
+                          paddingHorizontal: 7,
+                          paddingVertical: 2,
+                          borderRadius: 8,
+                          borderWidth: 1,
+                          borderColor: tl.showTopPerformerBadge ? '#fbbf24' : 'rgba(255,255,255,0.35)',
+                          backgroundColor: tl.showTopPerformerBadge ? 'rgba(245, 158, 11, 0.35)' : 'rgba(15, 23, 42, 0.45)',
+                        }}
+                      >
+                        <Text style={{ fontSize: 9.5, fontWeight: '800', color: tl.showTopPerformerBadge ? '#fef3c7' : '#cbd5e1' }}>
+                          {tl.showTopPerformerBadge ? '🌟 Top Performer: ON' : '🌟 Top Performer: OFF'}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  ) : null}
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 3, flexWrap: 'wrap' }}>
                     <View style={styles.branchPill}>
                       <Text style={styles.branchPillText}>📍 {tl.branch}</Text>

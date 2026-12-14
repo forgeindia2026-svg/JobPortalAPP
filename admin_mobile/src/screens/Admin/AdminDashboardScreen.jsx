@@ -2347,6 +2347,8 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab, curren
           teamLeaders={teamLeaders}
           activeRangeSubtext={activeRangeSubtext}
           processFilter={leaderboardProcessFilter}
+          isAdmin={true}
+          onRefresh={onRefresh}
         />
 
         {/* SECTION 1.6: 🌟 Last Week Top Performers (Admin chooses 1 per branch) */}
