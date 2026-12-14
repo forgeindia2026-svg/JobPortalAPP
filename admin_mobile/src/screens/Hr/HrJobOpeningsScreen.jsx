@@ -50,6 +50,14 @@ export default function HrJobOpeningsScreen({ currentUser, initialTab = 'banking
   const [activeTab, setActiveTab] = useState(initialTab || 'banking'); // 'banking' | 'it'
   const [jobs, setJobs] = useState([]);
   const [itPrograms, setItPrograms] = useState([]);
+  const [ficCompanies, setFicCompanies] = useState([
+    { id: 'b1', name: 'Axis Bank' },
+    { id: 'b2', name: 'IDFC First Bank' },
+    { id: 'b3', name: 'Kotak Mahindra Bank' },
+    { id: 'b4', name: 'Bandhan Bank' },
+    { id: 'b5', name: 'Aditya Birla Capital' },
+  ]);
+  const [showFicBankLinks, setShowFicBankLinks] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
@@ -67,12 +75,28 @@ export default function HrJobOpeningsScreen({ currentUser, initialTab = 'banking
 
   const loadData = useCallback(async () => {
     try {
-      const [jobsData, itData] = await Promise.all([
+      const [jobsData, itData, companiesData] = await Promise.all([
         jobService.getJobs().catch(() => []),
         itTrainingService.getItProcesses().catch(() => []),
+        fetch('https://api.jobs.forgeindiaconnect.in/api/companies').then(r => (r.ok ? r.json() : [])).catch(() => []),
       ]);
       setJobs(Array.isArray(jobsData) ? jobsData : []);
       setItPrograms(Array.isArray(itData) ? itData : []);
+      if (Array.isArray(companiesData) && companiesData.length > 0) {
+        const priorityMap = {
+          'Axis Bank': 1, 'IDFC First Bank': 2, 'Kotak Mahindra Bank': 3,
+          'Bandhan Bank': 4, 'Aditya Birla Capital': 5, 'HDFC Bank': 6,
+          'Mahindra Finance': 7, 'Tata AIG': 8, 'Yes Bank': 9,
+          'Suryoday Bank': 10, 'Hero Housing Finance': 11,
+        };
+        const sorted = [...companiesData].sort((a, b) => {
+          const oa = a.displayOrder !== undefined && a.displayOrder !== null && a.displayOrder !== '' ? Number(a.displayOrder) : (priorityMap[a.name] ?? 99);
+          const ob = b.displayOrder !== undefined && b.displayOrder !== null && b.displayOrder !== '' ? Number(b.displayOrder) : (priorityMap[b.name] ?? 99);
+          if (oa !== ob) return oa - ob;
+          return String(a.name || '').localeCompare(String(b.name || ''));
+        });
+        setFicCompanies(sorted);
+      }
     } catch (err) {
       console.warn('Error loading jobs:', err);
     } finally {
@@ -99,6 +123,30 @@ export default function HrJobOpeningsScreen({ currentUser, initialTab = 'banking
   const bankingReferralLink = referralCode
     ? portalBaseUrl + '/?category=banking&ref=' + referralCode
     : portalBaseUrl + '/?category=banking';
+
+  // FIC Banking Training 100% Placement or Refund (Main + Bank-Wise)
+  const ficBankingMainLink = referralCode
+    ? portalBaseUrl + '/?category=fic_banking_training&ref=' + referralCode
+    : portalBaseUrl + '/?category=fic_banking_training';
+
+  const getFicBankingBankLink = (comp) => {
+    const bankParam = encodeURIComponent(comp.id || comp.name);
+    return referralCode
+      ? portalBaseUrl + '/?category=fic_banking_training&bank=' + bankParam + '&ref=' + referralCode
+      : portalBaseUrl + '/?category=fic_banking_training&bank=' + bankParam;
+  };
+
+  const shareFicBankingLink = async (comp = null) => {
+    try {
+      const link = comp ? getFicBankingBankLink(comp) : ficBankingMainLink;
+      const msg = comp
+        ? '🏦 FIC Banking Training — 100% Placement or Refund (' + comp.name + ')\n\n👉 View ' + comp.name + ' Program Roadmap & Apply: ' + link + (referralCode ? '\nReferral Code: ' + referralCode : '')
+        : '🏦 FIC Banking Training — 100% Placement or Refund\n\nExplore partner banks & apply directly:\n👉 ' + link + (referralCode ? '\nReferral Code: ' + referralCode : '');
+      await Share.share({ message: msg });
+    } catch (err) {
+      console.warn(err);
+    }
+  };
 
   const handleCopy = (text, id) => {
     if (Clipboard && Clipboard.setString) {
@@ -308,6 +356,109 @@ export default function HrJobOpeningsScreen({ currentUser, initialTab = 'banking
       ) : (
         <FlatList
           data={filteredJobs}
+          ListHeaderComponent={
+            activeTab === 'banking' ? (
+              <View style={{
+                backgroundColor: '#831843',
+                borderRadius: 14,
+                padding: 14,
+                marginBottom: 14,
+                borderWidth: 1,
+                borderColor: '#be185d',
+              }}>
+                <Text style={{ fontSize: 10, fontWeight: '800', color: '#fbcfe8', letterSpacing: 0.6 }}>
+                  SEPARATE PROGRAM & BANK LINKS
+                </Text>
+                <Text style={{ fontSize: 14.5, fontWeight: '900', color: '#ffffff', marginTop: 2 }}>
+                  🏦 FIC Banking Training 100% placement or Refund
+                </Text>
+                <Text style={{ fontSize: 11.5, color: '#fce7f3', marginTop: 3, marginBottom: 10 }}>
+                  Share the main program link or pick a specific bank link below.
+                </Text>
+
+                <View style={{ flexDirection: 'row', gap: 8, marginBottom: 10 }}>
+                  <TouchableOpacity
+                    style={[styles.copyBtn, { backgroundColor: '#ffffff', borderColor: '#ffffff' }]}
+                    onPress={() => handleCopy(ficBankingMainLink, 'fic_main')}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={[styles.copyBtnText, { color: '#831843' }]}>
+                      {copiedId === 'fic_main' ? '✓ Copied!' : '📋 Copy Main Link'}
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.whatsappBtn}
+                    onPress={() => shareFicBankingLink(null)}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={styles.whatsappBtnText}>💬 Share Main</Text>
+                  </TouchableOpacity>
+                </View>
+
+                <TouchableOpacity
+                  onPress={() => setShowFicBankLinks(prev => !prev)}
+                  style={{
+                    backgroundColor: 'rgba(255,255,255,0.16)',
+                    borderRadius: 8,
+                    paddingVertical: 8,
+                    paddingHorizontal: 10,
+                    alignItems: 'center',
+                    borderWidth: 1,
+                    borderColor: 'rgba(255,255,255,0.28)',
+                  }}
+                >
+                  <Text style={{ color: '#ffffff', fontSize: 12, fontWeight: '800' }}>
+                    {showFicBankLinks
+                      ? `▲ Hide Bank-Wise Links (${ficCompanies.length})`
+                      : `▼ Show Bank-Wise Separate Links (${ficCompanies.length} Banks)`}
+                  </Text>
+                </TouchableOpacity>
+
+                {showFicBankLinks && (
+                  <View style={{ marginTop: 10, gap: 8 }}>
+                    {ficCompanies.map((comp) => {
+                      const bKey = 'fic_bank_' + (comp.id || comp.name);
+                      const bUrl = getFicBankingBankLink(comp);
+                      return (
+                        <View
+                          key={comp.id || comp.name}
+                          style={{
+                            backgroundColor: 'rgba(0,0,0,0.22)',
+                            borderRadius: 10,
+                            padding: 10,
+                            borderWidth: 1,
+                            borderColor: 'rgba(255,255,255,0.18)',
+                          }}
+                        >
+                          <Text style={{ color: '#ffffff', fontSize: 13, fontWeight: '800', marginBottom: 6 }}>
+                            🏦 {comp.name}
+                          </Text>
+                          <View style={{ flexDirection: 'row', gap: 8 }}>
+                            <TouchableOpacity
+                              style={[styles.copyBtn, { backgroundColor: '#ffffff', borderColor: '#ffffff', paddingVertical: 7 }]}
+                              onPress={() => handleCopy(bUrl, bKey)}
+                              activeOpacity={0.8}
+                            >
+                              <Text style={[styles.copyBtnText, { color: '#831843', fontSize: 11 }]}>
+                                {copiedId === bKey ? '✓ Copied!' : '📋 Copy Bank Link'}
+                              </Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                              style={[styles.whatsappBtn, { paddingVertical: 7 }]}
+                              onPress={() => shareFicBankingLink(comp)}
+                              activeOpacity={0.8}
+                            >
+                              <Text style={[styles.whatsappBtnText, { fontSize: 11 }]}>💬 WhatsApp</Text>
+                            </TouchableOpacity>
+                          </View>
+                        </View>
+                      );
+                    })}
+                  </View>
+                )}
+              </View>
+            ) : null
+          }
           keyExtractor={(item, idx) => String(item.id || item._id || idx)}
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}

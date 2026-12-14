@@ -22,6 +22,7 @@ export default function FollowUpScreen({ currentUser }) {
   const [applications, setApplications] = useState([]);
   const [counts, setCounts] = useState({ total: 0, unclaimed: 0, myFollowUps: 0 });
   const [serverSources, setServerSources] = useState([]);
+  const [assignedSources, setAssignedSources] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [search, setSearch] = useState('');
@@ -39,13 +40,14 @@ export default function FollowUpScreen({ currentUser }) {
     try {
       setLoading(true);
       const scope = activeTab === 'my' ? 'my' : activeTab === 'unclaimed' ? 'unclaimed' : 'all';
-      const myId = currentUser?.id || currentUser?.referralCode || '';
+      const myId = currentUser?.id || currentUser?.referralCode || currentUser?._id || '';
       const hrIdParam = myId ? `&hrId=${encodeURIComponent(myId)}` : '';
       const res = await apiClient.get(`/api/follow-ups/pool?scope=${scope}${hrIdParam}`);
       if (res.data) {
         setApplications(Array.isArray(res.data.applications) ? res.data.applications : []);
         if (res.data.counts) setCounts(res.data.counts);
         if (Array.isArray(res.data.sourcesList)) setServerSources(res.data.sourcesList);
+        if (Array.isArray(res.data.assignedSources)) setAssignedSources(res.data.assignedSources);
       }
     } catch (err) {
       console.error('Error fetching follow-ups:', err);
@@ -53,11 +55,18 @@ export default function FollowUpScreen({ currentUser }) {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [activeTab, currentUser?.id, currentUser?.referralCode]);
+  }, [activeTab, currentUser?.id, currentUser?.referralCode, currentUser?._id]);
 
   useEffect(() => {
     fetchFollowUps();
   }, [fetchFollowUps]);
+
+  // If HR has 0 active follow-ups, switch tab to unclaimed pool so they immediately see available candidates
+  useEffect(() => {
+    if (activeTab === 'my' && counts.myFollowUps === 0 && counts.unclaimed > 0) {
+      setActiveTab('unclaimed');
+    }
+  }, [counts.myFollowUps, counts.unclaimed]);
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -136,11 +145,52 @@ export default function FollowUpScreen({ currentUser }) {
     }
   };
 
+  // Derive effective assigned sources for this user (if restricted to specific HRs/Agents)
+  const effectiveAssigned = React.useMemo(() => {
+    if (Array.isArray(assignedSources) && assignedSources.length > 0) {
+      const filtered = assignedSources.map(s => String(s || '').trim().toLowerCase()).filter(s => s && s !== 'all');
+      if (filtered.length > 0) return filtered;
+      if (assignedSources.includes('all')) return [];
+    }
+    if (Array.isArray(currentUser?.followUpAssignedSources) && currentUser.followUpAssignedSources.length > 0) {
+      const filtered = currentUser.followUpAssignedSources.map(s => String(s || '').trim().toLowerCase()).filter(s => s && s !== 'all');
+      if (filtered.length > 0) return filtered;
+      if (currentUser.followUpAssignedSources.includes('all')) return [];
+    }
+    return [];
+  }, [assignedSources, currentUser?.followUpAssignedSources]);
+
+  // Scoped applications strictly restricted to assigned sources (if any)
+  const scopedApplications = React.useMemo(() => {
+    if (effectiveAssigned.length === 0) return applications;
+    return applications.filter(a => {
+      const hName = String(a.hrName || '').toLowerCase().trim();
+      const sName = String(a.sourceName || '').toLowerCase().trim();
+      const pName = String(a.partnerName || '').toLowerCase().trim();
+      const hCode = String(a.hrCode || '').toLowerCase().trim();
+      const refBy = String(a.referredBy || '').toLowerCase().trim();
+      return effectiveAssigned.some(target =>
+        hName === target || sName === target || pName === target || hCode === target || refBy === target
+      );
+    });
+  }, [applications, effectiveAssigned]);
+
   // Extract unique HRs & Agents with processing counts
   const sourcesList = React.useMemo(() => {
-    if (serverSources && serverSources.length > 0) return serverSources;
+    // If the server provided sourcesList computed from the complete assigned processing pool, use it directly!
+    if (Array.isArray(serverSources) && serverSources.length > 0) {
+      if (effectiveAssigned.length > 0) {
+        return serverSources.filter(src => {
+          const sName = String(src.name || '').toLowerCase().trim();
+          const sCode = String(src.code || '').toLowerCase().trim();
+          return effectiveAssigned.some(t => t === sName || t === sCode);
+        });
+      }
+      return serverSources;
+    }
+
     const map = {};
-    applications.forEach(a => {
+    scopedApplications.forEach(a => {
       const name = (a.sourceName || a.hrName || a.referredBy || 'Direct Sourced').trim();
       const type = a.sourceType || (a.isPartnerReferral ? 'Agent' : 'HR');
       const code = a.hrCode || a.referredBy || '';
@@ -150,13 +200,31 @@ export default function FollowUpScreen({ currentUser }) {
       }
       map[key].count += 1;
     });
+
+    if (effectiveAssigned.length > 0) {
+      effectiveAssigned.forEach(assignedName => {
+        const exists = Object.keys(map).some(k => k.split(':::')[1] === assignedName);
+        if (!exists) {
+          map[`HR:::${assignedName}`] = {
+            name: assignedName.charAt(0).toUpperCase() + assignedName.slice(1),
+            type: 'HR',
+            code: '',
+            count: 0
+          };
+        }
+      });
+    }
+
     return Object.values(map).sort((a, b) => b.count - a.count);
-  }, [applications, serverSources]);
+  }, [serverSources, scopedApplications, effectiveAssigned]);
 
   // Backward compatibility alias
   const hrList = sourcesList;
 
-  const filteredApps = applications.filter(a => {
+  const displayTotalCount = counts.total !== undefined ? counts.total : scopedApplications.length;
+  const displayUnclaimedCount = counts.unclaimed !== undefined ? counts.unclaimed : scopedApplications.filter(a => !a.followUpAssignedTo).length;
+
+  const filteredApps = scopedApplications.filter(a => {
     // STRICT REQUIREMENT: Only candidates currently in "Processing" are shown in Follow-up!
     // Reject and Select must NOT be shown in Follow-up!
     const s = String(a.status || '').toLowerCase().trim();
@@ -212,7 +280,7 @@ export default function FollowUpScreen({ currentUser }) {
           style={[styles.kpiCard, activeTab === 'unclaimed' && styles.kpiCardActiveUnclaimed]}
           onPress={() => setActiveTab('unclaimed')}
         >
-          <Text style={[styles.kpiVal, { color: '#b45309' }]}>{counts.unclaimed}</Text>
+          <Text style={[styles.kpiVal, { color: '#b45309' }]}>{displayUnclaimedCount}</Text>
           <Text style={styles.kpiLabel}>Unclaimed</Text>
         </TouchableOpacity>
 
@@ -220,7 +288,7 @@ export default function FollowUpScreen({ currentUser }) {
           style={[styles.kpiCard, activeTab === 'all' && styles.kpiCardActiveAll]}
           onPress={() => setActiveTab('all')}
         >
-          <Text style={[styles.kpiVal, { color: '#1d4ed8' }]}>{counts.total}</Text>
+          <Text style={[styles.kpiVal, { color: '#1d4ed8' }]}>{displayTotalCount}</Text>
           <Text style={styles.kpiLabel}>All Leads</Text>
         </TouchableOpacity>
       </View>
@@ -253,7 +321,7 @@ export default function FollowUpScreen({ currentUser }) {
             onPress={() => setHrFilter('all')}
           >
             <Text style={[styles.hrChipText, hrFilter === 'all' && styles.hrChipTextActive]}>
-              👥 All Sources ({applications.length})
+              👥 All Sources ({displayTotalCount})
             </Text>
           </TouchableOpacity>
 

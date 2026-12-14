@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -16,6 +16,8 @@ import UpdateStatusModal from '../../components/modals/UpdateStatusModal';
 import ScheduleInterviewModal from '../../components/modals/ScheduleInterviewModal';
 import hrService from '../../services/hrService';
 import applicationService from '../../services/applicationService';
+import { extractOffer } from '../OffersTargets/OfferLettersScreen';
+import FicClosedSeal, { isCandidateSelected } from '../../components/common/FicClosedSeal';
 
 const STATUS_OPTIONS = [
   'All',
@@ -26,6 +28,7 @@ const STATUS_OPTIONS = [
   'HR Screening',
   'Interview Scheduled',
   'Document Submission',
+  'Enrollment',
   'Selected',
   'Closed',
   'Joined Manipal',
@@ -44,6 +47,7 @@ const BANK_BRAND_STYLES = {
   hdfc: { bg: '#1d4ed8' },
   tata: { bg: '#1e3a8a' },
   suryoday: { bg: '#1e293b' },
+  hero: { bg: '#b91c1c' },
   icici: { bg: '#c2410c' },
 };
 
@@ -69,6 +73,7 @@ const getNormalizedBankName = (rawName) => {
   if (n.includes('aditya birla') || n.includes('aditya')) return 'Aditya Birla Capital';
   if (n.includes('yes bank') || n.includes('yes')) return 'YES Bank';
   if (n.includes('suryoday')) return 'Suryoday Small Finance Bank';
+  if (n.includes('hero')) return 'Hero Housing Finance';
   return rawName || 'Corporate Partner';
 };
 
@@ -92,12 +97,33 @@ const getDateCategory = (dateString) => {
   return 'older';
 };
 
-export default function HrAppliedScreen({ currentUser, initialFilter = 'All' }) {
+const isPaid1499App = (app) => {
+  if (!app) return false;
+  if (Number(app.paymentAmount || 0) >= 1499) return true;
+  if (app.isFicFlow === true) return true;
+  const comp = String(app.companyName || '').toLowerCase();
+  const title = String(app.jobTitle || '').toLowerCase();
+  if (
+    comp.includes('fic it') ||
+    comp.includes('fic training') ||
+    comp.includes('fic banking') ||
+    title.includes('fic training') ||
+    title.includes('100% placement')
+  ) {
+    return true;
+  }
+  return false;
+};
+
+export default function HrAppliedScreen({ currentUser, initialFilter = 'All', paidOnly = false, regularOnly = false }) {
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState(initialFilter || 'All');
+  const searchInputRef = useRef(null);
+  const [statusFilter, setStatusFilter] = useState(
+    initialFilter && String(initialFilter).toLowerCase() === 'all' ? 'All' : (initialFilter || 'All')
+  );
   const [dateFilter, setDateFilter] = useState('all');
   const [statusPickerVisible, setStatusPickerVisible] = useState(false);
 
@@ -126,6 +152,12 @@ export default function HrAppliedScreen({ currentUser, initialFilter = 'All' }) 
     loadData();
   }, [loadData]);
 
+  useEffect(() => {
+    if (initialFilter) {
+      setStatusFilter(String(initialFilter).toLowerCase() === 'all' ? 'All' : initialFilter);
+    }
+  }, [initialFilter]);
+
   const onRefresh = () => {
     setRefreshing(true);
     loadData();
@@ -135,10 +167,15 @@ export default function HrAppliedScreen({ currentUser, initialFilter = 'All' }) 
 
   // Valid applications
   const validApplications = useMemo(() => {
-    return applications.filter(
-      (app) => app.status !== 'Payment Pending' && app.status !== 'unpaid'
-    );
-  }, [applications]);
+    return applications.filter((app) => {
+      if (app.status === 'Payment Pending' || app.status === 'unpaid' || String(app.status || '').toLowerCase() === 'enquiry' || app.isEnquiry) {
+        return false;
+      }
+      if (paidOnly) return isPaid1499App(app);
+      if (regularOnly) return !isPaid1499App(app);
+      return true;
+    });
+  }, [applications, paidOnly, regularOnly]);
 
   // Quick Date Counts
   const dateCounts = useMemo(() => {
@@ -164,7 +201,7 @@ export default function HrAppliedScreen({ currentUser, initialFilter = 'All' }) 
       }
 
       // 2. Status filter
-      if (statusFilter !== 'All') {
+      if (statusFilter && statusFilter.toLowerCase() !== 'all') {
         const s = String(app.status || '').toLowerCase().trim();
         const f = statusFilter.toLowerCase().trim();
         if (s !== f && !s.includes(f)) return false;
@@ -200,7 +237,9 @@ export default function HrAppliedScreen({ currentUser, initialFilter = 'All' }) 
       {/* 1. Header Title & Count */}
       <View style={styles.topHeader}>
         <View style={styles.titleRow}>
-          <Text style={styles.screenTitle}>My Candidate Applications</Text>
+          <Text style={styles.screenTitle}>
+            {paidOnly ? '💳 Paid Applied (₹1,499)' : 'My Candidate Applications'}
+          </Text>
           <View style={styles.countBadge}>
             <Text style={styles.countBadgeText}>{filteredApplications.length}</Text>
           </View>
@@ -259,23 +298,7 @@ export default function HrAppliedScreen({ currentUser, initialFilter = 'All' }) 
         </TouchableOpacity>
       </ScrollView>
 
-      {/* 3. Search Bar */}
-      <View style={styles.searchBarWrap}>
-        <Text style={styles.searchIcon}>🔍</Text>
-        <TextInput
-          style={styles.searchInput}
-          placeholder="Search name, phone, App ID..."
-          placeholderTextColor="#94a3b8"
-          value={searchTerm}
-          onChangeText={setSearchTerm}
-          autoCapitalize="none"
-        />
-        {searchTerm ? (
-          <TouchableOpacity onPress={() => setSearchTerm('')} style={styles.clearSearchBtn}>
-            <Text style={styles.clearSearchText}>✕</Text>
-          </TouchableOpacity>
-        ) : null}
-      </View>
+      {/* 3. Search Bar moved outside FlatList to prevent keyboard dismissal */}
 
       {/* 4. Dropdown Filter: Status */}
       <TouchableOpacity
@@ -306,9 +329,10 @@ export default function HrAppliedScreen({ currentUser, initialFilter = 'All' }) 
     const incentiveAmt = Number(currentUser?.role === 'agent' ? app.agentIncentiveAmount : app.incentiveAmount) || 0;
     const isSelfReferral =
       String(app.referredBy || '').toLowerCase() === String(referralCode || '').toLowerCase();
+    const isPartnerApp = Boolean(!isSelfReferral && (app.partnerName || (app.referredBy && String(app.referredBy).toUpperCase().startsWith('AG-'))));
     const referrerLabel = isSelfReferral
-      ? currentUser?.name || 'You'
-      : `Partner (${app.referredBy || '-'})`;
+      ? (currentUser?.name || 'You')
+      : (app.partnerName || app.referringHrName || `Partner (${app.referredBy || '-'})`);
 
     const formattedDate = app.appliedAt
       ? new Date(app.appliedAt).toLocaleDateString('en-IN', {
@@ -349,9 +373,20 @@ export default function HrAppliedScreen({ currentUser, initialFilter = 'All' }) 
             </View>
           </View>
 
-          <View style={styles.cardStatusBadge}>
-            <Text style={styles.cardStatusBadgeDot}>●</Text>
-            <Text style={styles.cardStatusBadgeText}>{app.status || 'Applied'}</Text>
+          <View style={{ alignItems: 'flex-end' }}>
+            {isCandidateSelected(app.status) ? (
+              <FicClosedSeal app={app} />
+            ) : (
+              <View style={styles.cardStatusBadge}>
+                <Text style={styles.cardStatusBadgeDot}>●</Text>
+                <Text style={styles.cardStatusBadgeText}>{app.status || 'Applied'}</Text>
+              </View>
+            )}
+            {(app.followUpAssignedName || app.followUpStatus) && (
+              <View style={[styles.cardBankBadge, { marginTop: 4, backgroundColor: 'rgba(59, 130, 246, 0.25)' }]}>
+                <Text style={[styles.cardBankBadgeText, { fontSize: 10 }]}>🎧 {app.followUpAssignedName || 'Follow-up'}: {app.followUpStatus || 'Assigned'}</Text>
+              </View>
+            )}
           </View>
         </View>
 
@@ -417,7 +452,7 @@ export default function HrAppliedScreen({ currentUser, initialFilter = 'All' }) 
         {/* 4. HR + Fee & Incentive Bar (same as Admin) */}
         <View style={styles.cardHrFeeBar}>
           <View style={[styles.feeWrap, { flexShrink: 1 }]}>
-            <Text style={styles.feeLabel}>HR: </Text>
+            <Text style={styles.feeLabel}>{isPartnerApp ? 'Partner: ' : 'HR: '}</Text>
             <Text style={styles.hrNameText} numberOfLines={1}>{referrerLabel}</Text>
           </View>
           <View style={styles.feeWrap}>
@@ -441,6 +476,20 @@ export default function HrAppliedScreen({ currentUser, initialFilter = 'All' }) 
           >
             <Text style={styles.updateStatusBtnText}>Update Status</Text>
           </TouchableOpacity>
+
+          {(() => {
+            const candOffer = extractOffer(app);
+            if (!candOffer || !candOffer.url) return null;
+            return (
+              <TouchableOpacity
+                style={[styles.updateStatusBtn, { backgroundColor: '#ecfdf5', borderColor: '#86efac', borderWidth: 1 }]}
+                onPress={() => Linking.openURL(candOffer.url)}
+                activeOpacity={0.8}
+              >
+                <Text style={[styles.updateStatusBtnText, { color: '#047857', fontWeight: '800' }]}>📄 Offer Letter ✓</Text>
+              </TouchableOpacity>
+            );
+          })()}
 
           <TouchableOpacity
             style={styles.interviewBtn}
@@ -468,6 +517,27 @@ export default function HrAppliedScreen({ currentUser, initialFilter = 'All' }) 
 
   return (
     <View style={styles.container}>
+      {/* Fixed Search Bar outside FlatList so keyboard never dismisses on re-render */}
+      <View style={styles.searchBarWrap}>
+        <Text style={styles.searchIcon}>🔍</Text>
+        <TextInput
+          ref={searchInputRef}
+          style={styles.searchInput}
+          placeholder="Search name, phone, App ID..."
+          placeholderTextColor="#94a3b8"
+          value={searchTerm}
+          onChangeText={setSearchTerm}
+          autoCapitalize="none"
+          returnKeyType="search"
+          blurOnSubmit={false}
+        />
+        {searchTerm ? (
+          <TouchableOpacity onPress={() => { setSearchTerm(''); searchInputRef.current?.focus(); }} style={styles.clearSearchBtn}>
+            <Text style={styles.clearSearchText}>✕</Text>
+          </TouchableOpacity>
+        ) : null}
+      </View>
+
       <FlatList
         data={filteredApplications}
         renderItem={renderItem}
@@ -485,6 +555,10 @@ export default function HrAppliedScreen({ currentUser, initialFilter = 'All' }) 
         contentContainerStyle={styles.listContent}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         showsVerticalScrollIndicator={false}
+        initialNumToRender={8}
+        maxToRenderPerBatch={10}
+        windowSize={5}
+        removeClippedSubviews={true}
       />
 
       {/* Status Picker Modal */}
@@ -527,6 +601,10 @@ export default function HrAppliedScreen({ currentUser, initialFilter = 'All' }) 
         onSuccess={() => {
           setStatusModalVisible(false);
           setSelectedApp(null);
+          loadData();
+        }}
+        onUpdateStatus={async (appId, newStatus, adminNotes, extra) => {
+          await applicationService.updateApplicationStatus(appId, newStatus, adminNotes, null, extra);
           loadData();
         }}
       />

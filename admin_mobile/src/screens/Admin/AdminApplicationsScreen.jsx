@@ -15,6 +15,7 @@ import {
   Share,
 } from 'react-native';
 import StatusBadge from '../../components/common/StatusBadge';
+import FicClosedSeal, { isCandidateSelected } from '../../components/common/FicClosedSeal';
 import UpdateStatusModal from '../../components/modals/UpdateStatusModal';
 import ChangeJobModal from '../../components/modals/ChangeJobModal';
 import ScheduleInterviewModal from '../../components/modals/ScheduleInterviewModal';
@@ -63,6 +64,7 @@ const STATUS_OPTIONS = [
   'HR Screening',
   'Interview Scheduled',
   'Document Submission',
+  'Enrollment',
   'Selected',
   'Closed',
   'Joined Manipal',
@@ -173,8 +175,8 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
   const loadData = useCallback(async () => {
     try {
       const [appsData, jobsRes, hrsRes, agentsRes] = await Promise.all([
-        applicationService.getAllApplications({ limit: 500 }),
-        jobService.getJobs({ limit: 100 }).catch(() => ({ jobs: [] })),
+        applicationService.getAllApplications(),
+        jobService.getJobs().catch(() => ({ jobs: [] })),
         hrService.getHrs().catch(() => ({ hrs: [] })),
         apiClient.get('/api/users/agents/all').then(r => r.data).catch(() => []),
       ]);
@@ -209,7 +211,7 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
   // Valid applications
   const validApplications = useMemo(() => {
     return applications.filter(
-      (app) => app.status !== 'Payment Pending' && app.status !== 'unpaid'
+      (app) => app.status !== 'Payment Pending' && app.status !== 'unpaid' && String(app.status || '').toLowerCase() !== 'enquiry' && !app.isEnquiry
     );
   }, [applications]);
 
@@ -721,9 +723,14 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
     const candidateExp = app.candidateExperience || app.candidateDetails?.experience || 'Fresher';
     const hrObj = hrsMap[app.referredBy];
     const agObj = agentsMap[app.referredBy];
-    const isPartner = Boolean(agObj || app.isPartnerReferral || app.partnerName);
+    const isPartner = Boolean(agObj || app.isPartnerReferral || app.partnerName || (app.referredBy && String(app.referredBy).toUpperCase().startsWith('AG-')));
+    const parentHrOfAgent = agObj && agObj.parentHrId ? (hrs.find(h => String(h.id || h._id) === String(agObj.parentHrId))) : null;
+    const parentHrName = parentHrOfAgent ? parentHrOfAgent.name : (app.referringHrName && app.referringHrName !== app.referredBy && app.referringHrName !== 'Direct' ? app.referringHrName : null);
     const displayLabel = !app.referredBy || app.referredBy === 'Direct' ? '' : (isPartner ? 'Partner: ' : 'HR: ');
-    const hrName = hrObj ? hrObj.name : (agObj ? agObj.name : (app.partnerName || app.referringHrName || app.hrName || app.referredBy || 'Direct'));
+    const partnerDisplayName = agObj ? agObj.name : (app.partnerName || 'Unknown Partner');
+    const hrName = isPartner
+      ? partnerDisplayName
+      : (hrObj ? hrObj.name : (app.referringHrName || app.hrName || app.referredBy || 'Direct'));
     const paymentAmt = Number(app.paymentAmount) || 49;
     const incentiveAmt = Number(app.incentiveAmount) || (app.referredBy ? 200 : 0);
 
@@ -762,10 +769,14 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
             </View>
           </View>
 
-          <View style={styles.cardStatusBadge}>
-            <Text style={styles.cardStatusBadgeDot}>●</Text>
-            <Text style={styles.cardStatusBadgeText}>{app.status || 'Applied'}</Text>
-          </View>
+          {isCandidateSelected(app.status) ? (
+            <FicClosedSeal app={app} />
+          ) : (
+            <View style={styles.cardStatusBadge}>
+              <Text style={styles.cardStatusBadgeDot}>●</Text>
+              <Text style={styles.cardStatusBadgeText}>{app.status || 'Applied'}</Text>
+            </View>
+          )}
         </View>
 
         {/* 2. Meta Line: Job Number on Left, Date & Time on Right */}
@@ -830,13 +841,22 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
         {/* 4. HR Reference & Fee Bar */}
         <View style={styles.cardHrFeeBar}>
           <TouchableOpacity
-            style={styles.hrRefWrap}
+            style={[styles.hrRefWrap, isPartner && { flexDirection: 'column', alignItems: 'flex-start' }]}
             onPress={() => handleOpenReassignModal(app)}
             activeOpacity={0.7}
           >
-            <Text style={styles.hrRefLabel}>{displayLabel}</Text>
-            <Text style={styles.hrRefName}>{hrName}</Text>
-            <Text style={styles.hrRefEditIcon}> ✎</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <Text style={styles.hrRefLabel}>{displayLabel}</Text>
+              <Text style={styles.hrRefName}>{hrName}</Text>
+              <Text style={styles.hrRefEditIcon}> ✎</Text>
+            </View>
+            {isPartner && parentHrName ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 2 }}>
+                <Text style={{ fontSize: 11, color: '#fde047', fontWeight: '800' }}>
+                  HR: {parentHrName}
+                </Text>
+              </View>
+            ) : null}
           </TouchableOpacity>
 
           <View style={styles.feeWrap}>

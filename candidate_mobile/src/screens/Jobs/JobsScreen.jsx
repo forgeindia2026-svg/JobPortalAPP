@@ -8,6 +8,7 @@ import {
   StyleSheet,
   StatusBar,
   ActivityIndicator,
+  Alert,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { JobCard } from '../../components/JobCard';
@@ -61,6 +62,8 @@ export const JobsScreen = ({ route, navigation }) => {
         const firstWord = targetLower.split(' ')[0];
 
         let filteredJobs = allJobs.filter(j => {
+          const s = String(j.status || 'Active').toLowerCase().trim();
+          if (['draft', 'closed'].includes(s)) return false;
           if (comp && j.companyId === comp.id) return true;
           const jComp = (j.companyName || '').toLowerCase();
           if (targetLower.includes('mahindra finance') && jComp.includes('mahindra finance')) return true;
@@ -162,6 +165,10 @@ export const JobsScreen = ({ route, navigation }) => {
                   companyColor={compColor}
                   onViewDetails={() => navigation.navigate('JobDetails', { jobId: job.id, isFicFlow: !!isFicFlow })}
                   onApplyNow={() => {
+                    if (job?.status && String(job.status).toLowerCase() === 'hold on') {
+                      Alert.alert('Job On Hold', 'This job is currently hold on. Applications are temporarily paused.');
+                      return;
+                    }
                     console.log('JobsScreen: onApplyNow called for job:', job.title);
                     navigation.navigate('Apply', { job: { ...job, company: compName || 'FIC Partner', isFicFlow: !!isFicFlow } });
                   }}

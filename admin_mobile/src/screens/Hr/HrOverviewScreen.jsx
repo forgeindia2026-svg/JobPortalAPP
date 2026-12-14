@@ -10,13 +10,30 @@ import {
   Share,
   Modal,
   ScrollView,
+  Image,
 } from 'react-native';
 import StatusBadge from '../../components/common/StatusBadge';
+import HrProfileSpotlightCarousel from '../../components/common/HrProfileSpotlightCarousel';
+import HrAdvertisementBanner from '../../components/common/HrAdvertisementBanner';
+import LastWeekTopPerformersCard from '../../components/common/LastWeekTopPerformersCard';
+import QuickAttendanceBar from '../../components/common/QuickAttendanceBar';
 import UpdateStatusModal from '../../components/modals/UpdateStatusModal';
 import ScheduleInterviewModal from '../../components/modals/ScheduleInterviewModal';
 import hrService from '../../services/hrService';
 import jobService from '../../services/jobService';
 import applicationService from '../../services/applicationService';
+import apiClient from '../../services/api';
+import {
+  computeHrLeaderboardStats,
+  LEADERBOARD_DATE_FILTERS,
+  filterApplicationsByDate,
+  filterClosedApplicationsByDate,
+  getRecentMonthOptions,
+  getActiveDateRangeSubtext,
+  computeBranchLeaderboardStats,
+  filterApplicationsByProcess,
+  isTrainingProcessApp,
+} from '../../constants/leaderboardHelper';
 
 const avatarGradients = [
   { bg: '#FF6B6B', cardBg: '#fff5f5' },
@@ -27,13 +44,36 @@ const avatarGradients = [
   { bg: '#F77062', cardBg: '#fff1f2' },
 ];
 
+const getMonToSatWeekRange = (dateInput = new Date()) => {
+  const d = new Date(dateInput);
+  if (isNaN(d.getTime())) return { label: '', shortLabel: '' };
+  const day = d.getDay();
+  const diffToMon = day === 0 ? -6 : 1 - day;
+  const mon = new Date(d);
+  mon.setDate(d.getDate() + diffToMon);
+  const sat = new Date(mon);
+  sat.setDate(mon.getDate() + 5);
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const fmt = (dt) => `${String(dt.getDate()).padStart(2, '0')} ${months[dt.getMonth()]}`;
+  const shortLabel = `${fmt(mon)} - ${fmt(sat)}`;
+  return { label: `${shortLabel} ${sat.getFullYear()}`, shortLabel };
+};
+
 export default function HrOverviewScreen({ currentUser, onNavigateTab }) {
   const [stats, setStats] = useState(null);
   const [jobsList, setJobsList] = useState([]);
+  const [leaderboardHrs, setLeaderboardHrs] = useState([]);
+  const [branchManagers, setBranchManagers] = useState([]);
+  const [leaderboardAgents, setLeaderboardAgents] = useState([]);
+  const [allApps, setAllApps] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [copied, setCopied] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
+  const [showTlHistory, setShowTlHistory] = useState(false);
+  const [showTlHistoryModal, setShowTlHistoryModal] = useState(false);
+  const [tlHistoryBranchFilter, setTlHistoryBranchFilter] = useState('all');
+  const [globalTlHistory, setGlobalTlHistory] = useState([]);
 
   // Modals for HR Actions
   const [selectedApp, setSelectedApp] = useState(null);
@@ -50,7 +90,50 @@ export default function HrOverviewScreen({ currentUser, onNavigateTab }) {
     currentUser?.webReferralUrl ||
     `https://jobs.forgeindiaconnect.in?ref=${referralCode}`;
 
+  const loadLeaderboard = useCallback(async () => {
+    try {
+      if (currentUser?.role === 'agent') {
+        const [agentsRes, appsRes] = await Promise.all([
+          apiClient.get('/api/users/agents/all').catch(() => ({ data: [] })),
+          applicationService.getApplications ? applicationService.getApplications() : Promise.resolve([])
+        ]);
+        const agentsList = Array.isArray(agentsRes.data) ? agentsRes.data : (Array.isArray(agentsRes) ? agentsRes : []);
+        setLeaderboardAgents(agentsList);
+        setAllApps(Array.isArray(appsRes) ? appsRes : (appsRes?.data || []));
+      } else {
+        const wfhMode = currentUser?.role === 'wfh_hr';
+        const [hrRes, appsRes, tlHistRes, bmRes] = await Promise.all([
+          hrService.getHrs ? hrService.getHrs() : Promise.resolve([]),
+          applicationService.getApplications ? applicationService.getApplications() : Promise.resolve([]),
+          wfhMode ? Promise.resolve({ data: [] }) : apiClient.get('/api/users/tl-history').catch(() => ({ data: [] })),
+          wfhMode ? Promise.resolve({ data: [] }) : apiClient.get('/api/users/branch-managers').catch(() => ({ data: [] }))
+        ]);
+        const rawHrs = Array.isArray(hrRes) ? hrRes : (hrRes?.data || []);
+        const scopedHrs = wfhMode ? rawHrs.filter(h => h.role === 'wfh_hr') : rawHrs;
+        setLeaderboardHrs(scopedHrs);
+        const rawApps = Array.isArray(appsRes) ? appsRes : (appsRes?.data || []);
+        if (wfhMode) {
+          const wfhCodes = new Set(
+            [...scopedHrs, currentUser]
+              .map(u => String(u?.referralCode || '').toLowerCase().trim())
+              .filter(Boolean)
+          );
+          setAllApps(rawApps.filter(app => wfhCodes.has(String(app?.referredBy || '').toLowerCase().trim())));
+        } else {
+          setAllApps(rawApps);
+        }
+        const tlHistArr = Array.isArray(tlHistRes?.data) ? tlHistRes.data : (Array.isArray(tlHistRes) ? tlHistRes : []);
+        if (!wfhMode && tlHistArr.length > 0) setGlobalTlHistory(tlHistArr);
+        const bmArr = Array.isArray(bmRes?.data) ? bmRes.data : (Array.isArray(bmRes) ? bmRes : []);
+        setBranchManagers(wfhMode ? [] : bmArr);
+      }
+    } catch (e) {
+      console.log('Leaderboard load:', e.message);
+    }
+  }, [currentUser]);
+
   const loadData = useCallback(async () => {
+    loadLeaderboard();
     try {
       const [dashData, jobsData] = await Promise.all([
         referralCode ? hrService.getHrDashboard(referralCode) : Promise.resolve(null),
@@ -71,6 +154,162 @@ export default function HrOverviewScreen({ currentUser, onNavigateTab }) {
     const interval = setInterval(loadData, 30000);
     return () => clearInterval(interval);
   }, [loadData]);
+
+  const isPartner = currentUser?.role === 'agent';
+  const isWfhUser = currentUser?.role === 'wfh_hr';
+
+  // Leaderboard Date Filter State
+  const [leaderboardDateFilter, setLeaderboardDateFilter] = useState('today');
+  const [leaderboardProcessFilter, setLeaderboardProcessFilter] = useState('all'); // 'all' | 'regular' | 'training'
+  const [leaderboardCustomMonth, setLeaderboardCustomMonth] = useState(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  });
+
+  const dateFilteredLeaderboardApps = useMemo(() => {
+    return filterApplicationsByDate(allApps, leaderboardDateFilter, leaderboardCustomMonth);
+  }, [allApps, leaderboardDateFilter, leaderboardCustomMonth]);
+
+  const dateValidApps = useMemo(() => {
+    return dateFilteredLeaderboardApps.filter((a) => {
+      const s = String(a?.status || '').toLowerCase().trim();
+      return s !== 'payment pending' && s !== 'unpaid' && s !== 'enquiry' && !a?.isEnquiry;
+    });
+  }, [dateFilteredLeaderboardApps]);
+
+  const lbRegularCount = useMemo(() => {
+    return dateValidApps.filter((a) => !isTrainingProcessApp(a)).length;
+  }, [dateValidApps]);
+
+  const lbTrainingCount = useMemo(() => {
+    return dateValidApps.filter((a) => isTrainingProcessApp(a)).length;
+  }, [dateValidApps]);
+
+  const filteredLeaderboardApps = useMemo(() => {
+    return filterApplicationsByProcess(dateFilteredLeaderboardApps, leaderboardProcessFilter);
+  }, [dateFilteredLeaderboardApps, leaderboardProcessFilter]);
+
+  const filteredClosedApps = useMemo(() => {
+    const byDate = filterClosedApplicationsByDate(allApps, leaderboardDateFilter, leaderboardCustomMonth);
+    return filterApplicationsByProcess(byDate, leaderboardProcessFilter);
+  }, [allApps, leaderboardDateFilter, leaderboardCustomMonth, leaderboardProcessFilter]);
+
+  const hrStatsList = useMemo(() => {
+    if (isPartner) return []; // Partners don't need HR leaderboard data
+    const list = leaderboardHrs.length > 0 ? leaderboardHrs : (currentUser ? [currentUser] : []);
+    return computeHrLeaderboardStats(
+      list.filter(h => h.name !== '__FOLLOW_UP_HR_MARKER__' && !String(h.email || '').startsWith('fu_')),
+      filteredLeaderboardApps,
+      filteredClosedApps
+    );
+  }, [leaderboardHrs, filteredLeaderboardApps, filteredClosedApps, currentUser, isPartner]);
+
+  const hrTopSourcers = useMemo(() => {
+    return [...hrStatsList].sort((a, b) => b.totalSourced - a.totalSourced);
+  }, [hrStatsList]);
+
+  const hrTopClosers = useMemo(() => {
+    return [...hrStatsList].sort((a, b) => b.totalClosed - a.totalClosed);
+  }, [hrStatsList]);
+
+  const branchLeaderboardStats = useMemo(() => {
+    const rawStats = computeBranchLeaderboardStats(leaderboardHrs, filteredLeaderboardApps, isWfhUser ? [] : branchManagers, filteredClosedApps);
+    return isWfhUser ? rawStats.filter(b => b.hrCount > 0 || b.totalSourced > 0) : rawStats;
+  }, [leaderboardHrs, filteredLeaderboardApps, branchManagers, filteredClosedApps, isWfhUser]);
+
+  const tlLeaderboardStats = useMemo(() => {
+    const tlMap = {};
+    (hrStatsList || []).forEach(h => {
+      if (!h.teamLeaderId && !h.teamLeaderName) return;
+      const tlKey = h.teamLeaderId || h.teamLeaderName;
+      const rawBranch = String(h.teamLeaderBranch || h.branch || '').trim();
+      const normBranch = /bangalore|bengaluru/i.test(rawBranch)
+        ? 'Bengaluru'
+        : (/krishnagiri/i.test(rawBranch) ? 'Krishnagiri' : (rawBranch || 'Branch'));
+      if (!tlMap[tlKey]) {
+        const tn = String(h.teamLeaderName || '').toLowerCase().trim();
+        const matchedHrForPhoto = tn ? (hrStatsList || []).find(x => {
+          const xn = String(x.name || '').toLowerCase().trim();
+          return x.profilePhoto && (xn === tn || xn.startsWith(tn + ' ') || tn.startsWith(xn + ' '));
+        }) : null;
+        tlMap[tlKey] = {
+          id: tlKey,
+          name: h.teamLeaderName || 'Team Leader',
+          branch: normBranch,
+          photo: h.teamLeaderPhoto || matchedHrForPhoto?.profilePhoto || '',
+          streakWeeks: Number(h.teamLeaderStreak) || 1,
+          showTlBadge: h.teamLeaderShowBadge !== false,
+          hrCount: 0,
+          totalSourced: 0,
+          totalClosed: 0,
+          isMyTl: String(h.teamLeaderId || '') === String(currentUser?.teamLeaderId || '')
+        };
+      }
+      if (String(h.referralCode || '').toLowerCase() === String(currentUser?.referralCode || '').toLowerCase()) {
+        tlMap[tlKey].isMyTl = true;
+      }
+      tlMap[tlKey].hrCount += 1;
+      tlMap[tlKey].totalSourced += Number(h.totalSourced || 0);
+      tlMap[tlKey].totalClosed += Number(h.totalClosed || 0);
+    });
+    return Object.values(tlMap).sort((a, b) => b.totalSourced - a.totalSourced || b.hrCount - a.hrCount);
+  }, [hrStatsList, currentUser]);
+
+  const activeRangeSubtext = useMemo(() => {
+    return getActiveDateRangeSubtext(leaderboardDateFilter, leaderboardCustomMonth);
+  }, [leaderboardDateFilter, leaderboardCustomMonth]);
+
+  const monthOptions = useMemo(() => getRecentMonthOptions(12), []);
+
+  const partnerStatsList = useMemo(() => {
+    if (!isPartner) return [];
+    const validApps = (filteredLeaderboardApps || []).filter(app => {
+      const s = String(app.status || '').toLowerCase().trim();
+      return s !== 'payment pending' && s !== 'unpaid';
+    });
+    const validClosedApps = (filteredClosedApps || []).filter(app => {
+      const s = String(app.status || '').toLowerCase().trim();
+      return s !== 'payment pending' && s !== 'unpaid';
+    });
+    const list = leaderboardAgents.length > 0 ? leaderboardAgents : (currentUser ? [currentUser] : []);
+    return list.map(agent => {
+      const code = String(agent.referralCode || '').toLowerCase().trim();
+      const agentApps = validApps.filter(app => {
+        const ref = String(app.referredBy || '').toLowerCase().trim();
+        const candRef = String(app.candidateDetails?.referredBy || '').toLowerCase().trim();
+        return code && (ref === code || candRef === code);
+      });
+      const agentClosedApps = validClosedApps.filter(app => {
+        const ref = String(app.referredBy || '').toLowerCase().trim();
+        const candRef = String(app.candidateDetails?.referredBy || '').toLowerCase().trim();
+        return code && (ref === code || candRef === code);
+      });
+      const closedApps = agentClosedApps.filter(app => {
+        const s = String(app.status || '').toLowerCase().trim();
+        if (['payment pending', 'unpaid', 'rejected', 'not interested', 'cancelled', 'dropped'].includes(s)) return false;
+        if (s.includes('l1') || s.includes('l2')) return false;
+        return s.includes('select') || s.includes('closed') || s.includes('joined') || s.includes('hired') || s.includes('convert') || s.includes('enroll');
+      });
+      return {
+        ...agent,
+        name: agent.name || 'Partner Executive',
+        totalSourced: agentApps.length,
+        totalClosed: closedApps.length
+      };
+    });
+  }, [isPartner, leaderboardAgents, filteredLeaderboardApps, filteredClosedApps, currentUser]);
+
+  const partnerTopSourcers = useMemo(() => {
+    return [...partnerStatsList].sort((a, b) => b.totalSourced - a.totalSourced);
+  }, [partnerStatsList]);
+
+  const partnerTopClosers = useMemo(() => {
+    return [...partnerStatsList].sort((a, b) => b.totalClosed - a.totalClosed);
+  }, [partnerStatsList]);
+
+  const activeTopSourcers = isPartner ? partnerTopSourcers : hrTopSourcers;
+  const activeTopClosers = isPartner ? partnerTopClosers : hrTopClosers;
+  const entityLabel = isPartner ? 'Partners' : isWfhUser ? 'WFH HRs' : 'HRs';
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -95,8 +334,8 @@ export default function HrOverviewScreen({ currentUser, onNavigateTab }) {
     });
   };
 
-  const handleUpdateStatusSuccess = async (appId, newStatus, adminNotes) => {
-    await applicationService.updateApplicationStatus(appId, newStatus, adminNotes);
+  const handleUpdateStatusSuccess = async (appId, newStatus, adminNotes, extra) => {
+    await applicationService.updateApplicationStatus(appId, newStatus, adminNotes, null, extra);
     loadData();
   };
 
@@ -216,7 +455,7 @@ export default function HrOverviewScreen({ currentUser, onNavigateTab }) {
               <Text style={styles.welcomeTitle}>
                 Welcome, {currentUser?.name || 'Priyadharshini'}!
               </Text>
-              <Text style={styles.welcomeSub}>Here is your personal HR Dashboard.</Text>
+              <Text style={styles.welcomeSub}>{isPartner ? 'Here is your personal Partner Dashboard.' : 'Here is your personal HR Dashboard.'}</Text>
             </View>
 
             {/* Notification Bell with Red Badge */}
@@ -235,6 +474,127 @@ export default function HrOverviewScreen({ currentUser, onNavigateTab }) {
               )}
             </TouchableOpacity>
           </View>
+
+          {/* 1.5 Quick Check-In / Check-Out / Break / Lunch Bar (Always Right at Top) */}
+          {!isPartner && (
+            <QuickAttendanceBar
+              currentUser={currentUser}
+              onOpenFullAttendance={() => onNavigateTab && onNavigateTab('attendance')}
+            />
+          )}
+
+          {/* 1.6 Per-HR Branch Spotlight Carousel (Own Profile First, Then Branch Teammates) */}
+          {!isPartner && (
+            <>
+              <HrAdvertisementBanner currentUser={currentUser} />
+              <TouchableOpacity
+                style={{
+                  backgroundColor: '#0f172a',
+                  borderRadius: 14,
+                  paddingHorizontal: 14,
+                  paddingVertical: 11,
+                  marginBottom: 12,
+                  borderWidth: 1,
+                  borderColor: 'rgba(250, 204, 21, 0.4)',
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                }}
+                onPress={() => onNavigateTab && onNavigateTab('this_month_target')}
+                activeOpacity={0.85}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, gap: 10 }}>
+                  <Text style={{ fontSize: 20 }}>🎯</Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: 13.5, fontWeight: '900', color: '#fde047' }}>
+                      This Month Target
+                    </Text>
+                    <Text style={{ fontSize: 11, color: '#cbd5e1', marginTop: 1 }} numberOfLines={1}>
+                      Bank-wise, 24 Jobs &amp; Per-HR Monthly Targets
+                    </Text>
+                  </View>
+                </View>
+                <View style={{ backgroundColor: '#ea580c', paddingHorizontal: 11, paddingVertical: 7, borderRadius: 9 }}>
+                  <Text style={{ color: '#fff', fontSize: 11.5, fontWeight: '800' }}>View →</Text>
+                </View>
+              </TouchableOpacity>
+              <HrProfileSpotlightCarousel hrs={leaderboardHrs} allApplications={allApps} currentUser={currentUser} />
+            </>
+          )}
+
+          {/* This Week's Team Leader (Mon - Sat) Card - HR Only */}
+          {!isPartner && (() => {
+            const myHr = leaderboardHrs.find(h =>
+              (currentUser?.id && h.id === currentUser.id) ||
+              (currentUser?.referralCode && String(h.referralCode || '').toLowerCase() === String(currentUser.referralCode || '').toLowerCase())
+            );
+            const tlName = stats?.teamLeader?.name || myHr?.teamLeaderName || '';
+            if (isWfhUser && !tlName) return null;
+            const tlBranch = stats?.teamLeader?.branch || myHr?.teamLeaderBranch || myHr?.branch || currentUser?.branch || '';
+            const tlMobile = stats?.teamLeader?.mobile || myHr?.teamLeaderMobile || '';
+            const tlHistory = (Array.isArray(stats?.tlHistory) && stats.tlHistory.length > 0)
+              ? stats.tlHistory
+              : (Array.isArray(myHr?.tlHistory) ? myHr.tlHistory : []);
+            const weekInfo = getMonToSatWeekRange(new Date());
+
+            return (
+              <View style={styles.tlCard}>
+                <View style={styles.tlCardTopRow}>
+                  <View style={styles.tlAvatarBox}>
+                    <Text style={{ fontSize: 22 }}>👑</Text>
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.tlCardHeaderLabel}>THIS WEEK'S TEAM LEADER (MON – SAT)</Text>
+                    <View style={styles.tlBadgesRow}>
+                      {tlBranch ? (
+                        <View style={styles.tlBranchPill}>
+                          <Text style={styles.tlBranchPillText}>📍 {tlBranch} Team</Text>
+                        </View>
+                      ) : null}
+                      <View style={styles.tlWeekPill}>
+                        <Text style={styles.tlWeekPillText}>📅 {weekInfo.label}</Text>
+                      </View>
+                    </View>
+                    <Text style={styles.tlNameText}>{tlName || 'Not Assigned Yet'}</Text>
+                  </View>
+                </View>
+
+                <View style={styles.tlActionsRow}>
+                  {tlMobile ? (
+                    <TouchableOpacity
+                      style={styles.tlCallBtn}
+                      onPress={() => Linking.openURL(`tel:${tlMobile}`)}
+                    >
+                      <Text style={styles.tlCallBtnText}>📞 {tlMobile}</Text>
+                    </TouchableOpacity>
+                  ) : null}
+                  {tlHistory.length > 0 ? (
+                    <TouchableOpacity
+                      style={styles.tlHistoryBtn}
+                      onPress={() => setShowTlHistory(prev => !prev)}
+                    >
+                      <Text style={styles.tlHistoryBtnText}>
+                        🕒 {showTlHistory ? 'Hide' : 'Past'} Weekly TLs ({tlHistory.length})
+                      </Text>
+                    </TouchableOpacity>
+                  ) : null}
+                </View>
+
+                {showTlHistory && tlHistory.length > 0 && (
+                  <View style={styles.tlHistoryBox}>
+                    {tlHistory.slice(0, 6).map((item, idx) => (
+                      <View key={idx} style={styles.tlHistoryItem}>
+                        <Text style={styles.tlHistoryItemName}>👑 {item.teamLeaderName}</Text>
+                        <Text style={styles.tlHistoryItemDate}>
+                          📅 {item.weekRange || getMonToSatWeekRange(item.fromDate).label}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                )}
+              </View>
+            );
+          })()}
 
           {/* 2. Your Unique Referral Link Card (Matching Website Screenshot) */}
           <View style={styles.referralCard}>
@@ -274,6 +634,318 @@ export default function HrOverviewScreen({ currentUser, onNavigateTab }) {
               </TouchableOpacity>
             </View>
           </View>
+
+          {/* Offers & Targets Banner (Matching Website, HR only) */}
+          {!isPartner && (
+            <TouchableOpacity
+              style={styles.offersTargetsBanner}
+              onPress={() => onNavigateTab && onNavigateTab('offers_targets')}
+              activeOpacity={0.88}
+            >
+              <View style={styles.offersTargetsBannerLeft}>
+                <View style={styles.offersTargetsIconCircle}>
+                  <Text style={{ fontSize: 22 }}>🎯</Text>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <Text style={styles.offersTargetsTitle}>Offers and Targets</Text>
+                    <View style={styles.activeBonusPill}>
+                      <Text style={styles.activeBonusText}>Active Bonus 🔥</Text>
+                    </View>
+                  </View>
+                  <Text style={styles.offersTargetsSubtext} numberOfLines={2}>
+                    Free & Paid Drives: Team Target (20 Hires = ₹30k Team Bonus) + Individual Cash Bonuses up to ₹25,000!
+                  </Text>
+                </View>
+              </View>
+              <View style={styles.viewTargetsBtn}>
+                <Text style={styles.viewTargetsBtnText}>View →</Text>
+              </View>
+            </TouchableOpacity>
+          )}
+
+          {/* ================= 3 LEADERSHIP BOARDS (Dynamic: HRs for HR, Partners for Partner + Branches) ================= */}
+          {/* 📌 Process Filter Toggle Bar (All | Regular Process | Training Process) */}
+          <View style={[styles.leaderboardFilterWrap, { marginBottom: 8 }]}>
+            <View style={styles.leaderboardFilterHeader}>
+              <Text style={styles.leaderboardFilterTitle}>📌 Process Type</Text>
+            </View>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.leaderboardChipsContainer}
+            >
+              {[
+                { id: 'all', label: `All (${dateValidApps.length})`, activeBg: '#1e293b' },
+                { id: 'regular', label: `💼 Regular Process (${lbRegularCount})`, activeBg: '#2563eb' },
+                { id: 'training', label: `🎓 Training Process (${lbTrainingCount})`, activeBg: '#831843' },
+              ].map((tab) => {
+                const active = leaderboardProcessFilter === tab.id;
+                return (
+                  <TouchableOpacity
+                    key={tab.id}
+                    style={[
+                      styles.leaderboardChip,
+                      active && { backgroundColor: tab.activeBg, borderColor: tab.activeBg },
+                    ]}
+                    onPress={() => setLeaderboardProcessFilter(tab.id)}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={[styles.leaderboardChipText, active && { color: '#ffffff' }]}>
+                      {tab.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </View>
+
+          {/* 📅 Period Filter Chips Bar for Leaderboards */}
+          <View style={styles.leaderboardFilterWrap}>
+            <View style={styles.leaderboardFilterHeader}>
+              <Text style={styles.leaderboardFilterTitle}>📅 Filter Leaderboards</Text>
+              <Text style={styles.leaderboardFilterSubtext}>({activeRangeSubtext})</Text>
+            </View>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.leaderboardChipsContainer}
+            >
+              {LEADERBOARD_DATE_FILTERS.map((f) => {
+                const isSelected = leaderboardDateFilter === f.id;
+                return (
+                  <TouchableOpacity
+                    key={f.id}
+                    style={[styles.leaderboardChip, isSelected && styles.leaderboardChipActive]}
+                    onPress={() => setLeaderboardDateFilter(f.id)}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={[styles.leaderboardChipText, isSelected && styles.leaderboardChipTextActive]}>
+                      {f.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+
+            {leaderboardDateFilter === 'month_wise' && (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.monthChipsContainer}
+              >
+                {monthOptions.map((m) => {
+                  const isMonthActive = leaderboardCustomMonth === m.value;
+                  return (
+                    <TouchableOpacity
+                      key={m.value}
+                      style={[styles.monthChip, isMonthActive && styles.monthChipActive]}
+                      onPress={() => setLeaderboardCustomMonth(m.value)}
+                      activeOpacity={0.7}
+                    >
+                      <Text style={[styles.monthChipText, isMonthActive && styles.monthChipTextActive]}>
+                        {m.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            )}
+          </View>
+
+          {/* Separate Team Leaders Card (This Week: Mon - Sat) */}
+          {!isPartner && (!isWfhUser || tlLeaderboardStats.length > 0) && (
+            <View style={styles.webBoardCard}>
+              <View style={styles.webBoardHeader}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
+                  <Text style={styles.webBoardTitle}>
+                    👑 Team Leaders{' '}
+                    <Text style={styles.webBoardCountPill}>({tlLeaderboardStats.length} Active)</Text>
+                  </Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <View style={{ backgroundColor: '#fef3c7', borderWidth: 1, borderColor: '#fcd34d', borderRadius: 12, paddingHorizontal: 8, paddingVertical: 2 }}>
+                      <Text style={{ fontSize: 10, fontWeight: '800', color: '#92400e' }}>
+                        📅 {getMonToSatWeekRange(new Date()).shortLabel} (Mon–Sat)
+                      </Text>
+                    </View>
+                    <TouchableOpacity
+                      onPress={() => setShowTlHistoryModal(true)}
+                      style={{ backgroundColor: '#1e3a8a', borderRadius: 12, paddingHorizontal: 9, paddingVertical: 3 }}
+                    >
+                      <Text style={{ fontSize: 10, fontWeight: '800', color: '#ffffff' }}>
+                        🕒 TL History →
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+                <Text style={styles.webBoardSub}>Active Team Leaders by Branch • {activeRangeSubtext}</Text>
+              </View>
+
+              {tlLeaderboardStats.length === 0 ? (
+                <Text style={{ textAlign: 'center', color: '#94a3b8', fontSize: 12, paddingVertical: 14 }}>
+                  No Team Leaders assigned for this week yet.
+                </Text>
+              ) : (
+                tlLeaderboardStats.map((tl, idx) => {
+                  const rowBg = idx === 0 ? '#2563eb' : idx === 1 ? '#7c3aed' : idx === 2 ? '#059669' : '#1e293b';
+                  return (
+                    <View
+                      key={tl.id || idx}
+                      style={[
+                        styles.webBoardRow,
+                        {
+                          backgroundColor: rowBg,
+                          borderColor: tl.isMyTl ? '#facc15' : 'rgba(255, 255, 255, 0.25)',
+                          borderWidth: tl.isMyTl ? 2 : 1,
+                          borderRadius: 16,
+                          shadowColor: rowBg,
+                          shadowOffset: { width: 0, height: 4 },
+                          shadowOpacity: 0.25,
+                          shadowRadius: 8,
+                          elevation: 4,
+                        }
+                      ]}
+                    >
+                      <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+                        <View style={[styles.webAvatarCircle, { backgroundColor: '#ffffff', borderColor: '#facc15', marginRight: 12, overflow: 'hidden' }]}>
+                          {tl.photo ? (
+                            <Image source={{ uri: tl.photo }} style={{ width: '100%', height: '100%', borderRadius: 22 }} />
+                          ) : (
+                            <Text style={[styles.webAvatarText, { color: rowBg }]}>
+                              {(tl.name || 'TL').substring(0, 2).toUpperCase()}
+                            </Text>
+                          )}
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            <Text style={[styles.webHrName, { color: '#ffffff', fontWeight: '800' }]}>{tl.name}</Text>
+                            {tl.showTlBadge !== false && (
+                              <>
+                                <View style={{ backgroundColor: '#facc15', borderRadius: 10, paddingHorizontal: 7, paddingVertical: 1 }}>
+                                  <Text style={{ color: '#0f172a', fontSize: 9, fontWeight: '900' }}>👑 TL</Text>
+                                </View>
+                                <View style={{
+                                  backgroundColor: (tl.streakWeeks || 1) >= 2 ? '#ea580c' : 'rgba(255,255,255,0.22)',
+                                  borderRadius: 10,
+                                  paddingHorizontal: 7,
+                                  paddingVertical: 1,
+                                  borderWidth: 1,
+                                  borderColor: (tl.streakWeeks || 1) >= 2 ? '#fed7aa' : 'rgba(255,255,255,0.35)',
+                                }}>
+                                  <Text style={{ color: '#ffffff', fontSize: 9, fontWeight: '900' }}>
+                                    {(tl.streakWeeks || 1) >= 2 ? `🔥 ${tl.streakWeeks} Weeks Continuous TL` : '⭐ Week 1'}
+                                  </Text>
+                                </View>
+                              </>
+                            )}
+                            {tl.isMyTl && (
+                              <View style={{ backgroundColor: '#10b981', borderRadius: 10, paddingHorizontal: 7, paddingVertical: 1 }}>
+                                <Text style={{ color: '#ffffff', fontSize: 9, fontWeight: '900' }}>★ Your TL</Text>
+                              </View>
+                            )}
+                          </View>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 3, flexWrap: 'wrap' }}>
+                            <View style={{
+                              backgroundColor: 'rgba(255, 255, 255, 0.22)',
+                              borderColor: 'rgba(255, 255, 255, 0.35)',
+                              borderWidth: 1,
+                              borderRadius: 6,
+                              paddingHorizontal: 6,
+                              paddingVertical: 1
+                            }}>
+                              <Text style={{ fontSize: 9.5, fontWeight: '700', color: '#ffffff' }}>
+                                📍 {tl.branch}
+                              </Text>
+                            </View>
+                            <Text style={{ fontSize: 10, color: 'rgba(255, 255, 255, 0.95)', fontWeight: '700' }}>
+                              👥 {tl.hrCount} HRs • 🏆 {tl.totalClosed} Closed
+                            </Text>
+                          </View>
+                        </View>
+                      </View>
+                      <View style={[styles.webScoreBox, { backgroundColor: 'rgba(255, 255, 255, 0.22)', borderColor: 'rgba(255, 255, 255, 0.35)', borderWidth: 1 }]}>
+                        <Text style={[styles.webScoreVal, { color: '#ffffff', fontWeight: '900' }]}>{tl.totalSourced}</Text>
+                        <Text style={[styles.webScoreLbl, { color: 'rgba(255, 255, 255, 0.95)' }]}>Applied</Text>
+                      </View>
+                    </View>
+                  );
+                })
+              )}
+            </View>
+          )}
+
+
+          {/* Last Week Top Performers (1 per branch, chosen by Admin) */}
+          {!isPartner && (
+            <LastWeekTopPerformersCard
+              hrs={leaderboardHrs}
+              currentUser={currentUser}
+              isAdmin={false}
+              processFilter={leaderboardProcessFilter}
+            />
+          )}
+
+          {/* 1. 🏢 Branch Top Applications Received */}
+          {(!isWfhUser || branchLeaderboardStats.length > 0) && (
+          <View style={styles.webBoardCard}>
+            <View style={styles.webBoardHeader}>
+              <Text style={styles.webBoardTitle}>
+                🏢 Branch Top Applications{' '}
+                <Text style={styles.webBoardCountPill}>({branchLeaderboardStats.length} Branches)</Text>
+              </Text>
+              <Text style={styles.webBoardSub}>{activeRangeSubtext} • Ranked by applications received across branches</Text>
+            </View>
+
+            {branchLeaderboardStats.map((branch, idx) => {
+              const isScored = Number(branch.totalSourced || 0) > 0;
+              const borderCol = idx === 0 ? '#d946ef' : idx === 1 ? '#6366f1' : '#8b5cf6';
+              const avatarBg = idx === 0 ? '#f5d0fe' : idx === 1 ? '#e0e7ff' : '#ede9fe';
+
+              return (
+                <View key={branch.branch || idx} style={[
+                  styles.webBoardRow,
+                  {
+                    backgroundColor: idx === 0 ? '#16a34a' : idx === 1 ? '#dc2626' : '#ea580c',
+                    borderColor: 'rgba(255, 255, 255, 0.25)',
+                    borderWidth: 1,
+                    borderRadius: 16,
+                    shadowColor: idx === 0 ? '#16a34a' : '#dc2626',
+                    shadowOffset: { width: 0, height: 4 },
+                    shadowOpacity: 0.25,
+                    shadowRadius: 8,
+                    elevation: 4,
+                  }
+                ]}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+                    <View style={{ position: 'relative', marginRight: 12 }}>
+                      <View style={[styles.webAvatarCircle, { backgroundColor: isScored ? avatarBg : '#f1f5f9', borderColor: isScored ? borderCol : '#e2e8f0' }]}>
+                        <Image source={require('../../assets/images/logos/fic_branch_logo.png')} style={{ width: 28, height: 28, resizeMode: 'contain' }} />
+                      </View>
+                      {idx < 3 && isScored && (
+                        <View style={[styles.webRankBadge, { backgroundColor: borderCol }]}>
+                          <Text style={styles.webRankBadgeText}>{idx + 1}</Text>
+                        </View>
+                      )}
+                    </View>
+
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.webHrName, { color: "#ffffff", fontWeight: "800" }]}>{String(branch.branch || '').replace(/\s*branch\s*$/i, '')}</Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
+                        <Text style={{ fontSize: 10, color: "rgba(255, 255, 255, 0.9)", fontWeight: "600" }}>👥 {branch.hrCount} {isWfhUser ? 'WFH HRs' : 'HRs'}</Text>
+                        <Text style={{ fontSize: 10, color: "#ffffff", fontWeight: "800" }}>• 🏆 {branch.totalClosed} Closed</Text>
+                      </View>
+                    </View>
+                  </View>
+
+                  <View style={[styles.webScoreBox, { backgroundColor: "rgba(255, 255, 255, 0.22)", borderColor: "rgba(255, 255, 255, 0.35)", borderWidth: 1 }]}>
+                    <Text style={[styles.webScoreVal, { color: "#ffffff", fontWeight: "900" }]}>{branch.totalSourced}</Text>
+                    <Text style={[styles.webScoreLbl, { color: "rgba(255, 255, 255, 0.9)" }]}>Applied</Text>
+                  </View>
+                </View>
+              );
+            })}
+          </View>
+          )}
 
           {/* 3. 8 KPI Cards in 2-Column Grid (Matching Website Screenshot) */}
           <View style={styles.kpiGridSection}>
@@ -400,6 +1072,108 @@ export default function HrOverviewScreen({ currentUser, onNavigateTab }) {
             </View>
           </View>
 
+          {/* 2. 🚀 Top Applications Received */}
+          <View style={styles.webBoardCard}>
+            <View style={styles.webBoardHeader}>
+              <Text style={styles.webBoardTitle}>
+                🚀 Top Applications Received{' '}
+                <Text style={styles.webBoardCountPill}>({activeTopSourcers.length} {entityLabel})</Text>
+              </Text>
+              <Text style={styles.webBoardSub}>{activeRangeSubtext} • Ranked by total applications sourced</Text>
+            </View>
+
+            <ScrollView style={{ maxHeight: 335 }} nestedScrollEnabled={true} showsVerticalScrollIndicator={true}>
+            {activeTopSourcers.map((item, idx) => {
+              const isScored = Number(item.totalSourced || 0) > 0;
+              const initial = (item.name || (isPartner ? 'Partner' : 'HR')).substring(0, 2).toUpperCase();
+              const avatarBg = idx === 0 ? '#fef08a' : idx === 1 ? '#e2e8f0' : idx === 2 ? '#fed7aa' : '#f1f5f9';
+              const avatarColor = idx === 0 ? '#a16207' : idx === 1 ? '#475569' : idx === 2 ? '#9a3412' : '#64748b';
+              const borderCol = idx === 0 ? '#eab308' : idx === 1 ? '#94a3b8' : idx === 2 ? '#f97316' : '#e2e8f0';
+
+              return (
+                <View key={item.id || item._id || idx} style={styles.webBoardRow}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+                    <View style={{ position: 'relative', marginRight: 12 }}>
+                      <View style={[styles.webAvatarCircle, { backgroundColor: avatarBg, borderColor: borderCol }]}>
+                        <Text style={[styles.webAvatarText, { color: avatarColor }]}>{initial}</Text>
+                      </View>
+                      {idx < 3 && (
+                        <View style={[styles.webRankBadge, { backgroundColor: borderCol }]}>
+                          <Text style={styles.webRankBadgeText}>{idx + 1}</Text>
+                        </View>
+                      )}
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                        <Text style={styles.webHrName}>{item.name}</Text>
+                        {idx === 0 && <Text style={{ fontSize: 13 }}>👑</Text>}
+                      </View>
+                      <View style={styles.webCodeBox}>
+                        <Text style={styles.webCodeText}>{item.referralCode || 'N/A'}</Text>
+                      </View>
+                    </View>
+                  </View>
+                  <View style={styles.webScoreBox}>
+                    <Text style={styles.webScoreVal}>{item.totalSourced}</Text>
+                    <Text style={styles.webScoreLbl}>Applied</Text>
+                  </View>
+                </View>
+              );
+            })}
+            </ScrollView>
+          </View>
+
+          {/* 2. 🏆 Top Closers */}
+          <View style={styles.webBoardCard}>
+            <View style={styles.webBoardHeader}>
+              <Text style={styles.webBoardTitle}>
+                🏆 Top Closers{' '}
+                <Text style={styles.webBoardCountPill}>({activeTopClosers.length} {entityLabel} - Selected & Closed)</Text>
+              </Text>
+              <Text style={styles.webBoardSub}>{activeRangeSubtext} • Ranked by selected & closed candidates</Text>
+            </View>
+
+            <ScrollView style={{ maxHeight: 335 }} nestedScrollEnabled={true} showsVerticalScrollIndicator={true}>
+            {activeTopClosers.map((item, idx) => {
+              const isScored = Number(item.totalClosed || 0) > 0;
+              const initial = (item.name || (isPartner ? 'Partner' : 'HR')).substring(0, 2).toUpperCase();
+              const avatarBg = idx === 0 ? '#fef08a' : idx === 1 ? '#e2e8f0' : idx === 2 ? '#fed7aa' : '#f1f5f9';
+              const avatarColor = idx === 0 ? '#a16207' : idx === 1 ? '#475569' : idx === 2 ? '#9a3412' : '#64748b';
+              const borderCol = idx === 0 ? '#eab308' : idx === 1 ? '#94a3b8' : idx === 2 ? '#f97316' : '#e2e8f0';
+
+              return (
+                <View key={item.id || item._id || idx} style={styles.webBoardRow}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+                    <View style={{ position: 'relative', marginRight: 12 }}>
+                      <View style={[styles.webAvatarCircle, { backgroundColor: avatarBg, borderColor: borderCol }]}>
+                        <Text style={[styles.webAvatarText, { color: avatarColor }]}>{initial}</Text>
+                      </View>
+                      {idx < 3 && (
+                        <View style={[styles.webRankBadge, { backgroundColor: borderCol }]}>
+                          <Text style={styles.webRankBadgeText}>{idx + 1}</Text>
+                        </View>
+                      )}
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                        <Text style={styles.webHrName}>{item.name}</Text>
+                        {isScored && idx === 0 && <Text style={{ fontSize: 13 }}>⭐</Text>}
+                      </View>
+                      <View style={styles.webCodeBox}>
+                        <Text style={styles.webCodeText}>{item.referralCode || 'N/A'}</Text>
+                      </View>
+                    </View>
+                  </View>
+                  <View style={[styles.webScoreBox, { backgroundColor: isScored ? '#dcfce7' : '#f1f5f9' }]}>
+                    <Text style={[styles.webScoreVal, { color: isScored ? '#15803d' : '#94a3b8' }]}>{item.totalClosed}</Text>
+                    <Text style={[styles.webScoreLbl, { color: isScored ? '#166534' : '#64748b' }]}>Closed</Text>
+                  </View>
+                </View>
+              );
+            })}
+            </ScrollView>
+          </View>
+
           {/* 4. Recent Applicants Section (Matching Website Screenshot) */}
           <View style={styles.recentSectionCard}>
             <View style={styles.recentHeaderRow}>
@@ -452,14 +1226,14 @@ export default function HrOverviewScreen({ currentUser, onNavigateTab }) {
                       <Text style={styles.applicantName} numberOfLines={1}>
                         {app.candidateName}
                       </Text>
-                      <Text style={styles.applicantJob} numberOfLines={1}>
-                        {app.jobTitle}
+                      <Text style={styles.applicantJob} numberOfLines={2}>
+                        {app.jobTitle}{app.companyName ? ` • ${app.companyName}` : ''}
                       </Text>
                     </View>
 
                     {/* Status Badge */}
                     <View style={styles.badgeContainer}>
-                      <StatusBadge status={app.status} size="small" />
+                      <StatusBadge status={app.status} size="small" app={app} />
                     </View>
                   </TouchableOpacity>
                 );
@@ -468,6 +1242,170 @@ export default function HrOverviewScreen({ currentUser, onNavigateTab }) {
           </View>
         </ScrollView>
       )}
+
+      {/* Weekly TL History Modal */}
+      <Modal
+        visible={showTlHistoryModal}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowTlHistoryModal(false)}
+      >
+        <View style={{ flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.65)', justifyContent: 'flex-end' }}>
+          <View style={{ backgroundColor: '#ffffff', borderTopLeftRadius: 22, borderTopRightRadius: 22, maxHeight: '85%', padding: 18 }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+              <View style={{ flex: 1, paddingRight: 8 }}>
+                <Text style={{ fontSize: 16, fontWeight: '900', color: '#0f172a' }}>🕒 Team Leaders History (Mon–Sat)</Text>
+                <Text style={{ fontSize: 11.5, color: '#64748b', marginTop: 2 }}>Last week & past weekly Team Leaders</Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setShowTlHistoryModal(false)}
+                style={{ backgroundColor: '#f1f5f9', width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center' }}
+              >
+                <Text style={{ fontWeight: '800', color: '#475569' }}>✕</Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Branch Filter */}
+            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 14 }}>
+              {[
+                { id: 'all', label: '🌐 All' },
+                { id: 'Bengaluru', label: '📍 Bengaluru' },
+                { id: 'Krishnagiri', label: '📍 Krishnagiri' }
+              ].map(tab => (
+                <TouchableOpacity
+                  key={tab.id}
+                  onPress={() => setTlHistoryBranchFilter(tab.id)}
+                  style={{
+                    paddingHorizontal: 12,
+                    paddingVertical: 6,
+                    borderRadius: 16,
+                    backgroundColor: tlHistoryBranchFilter === tab.id ? '#1e3a8a' : '#f1f5f9',
+                  }}
+                >
+                  <Text style={{ fontSize: 11.5, fontWeight: '800', color: tlHistoryBranchFilter === tab.id ? '#ffffff' : '#334155' }}>
+                    {tab.label}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false}>
+              {(() => {
+                const lastWeekDate = new Date();
+                lastWeekDate.setDate(lastWeekDate.getDate() - 7);
+                const lastWeekInfo = getMonToSatWeekRange(lastWeekDate);
+                const thisWeekInfo = getMonToSatWeekRange(new Date());
+
+                const fallbackLastWeek = [
+                  {
+                    id: 'tlh_lastweek_blr_dhanush',
+                    teamLeaderName: 'Dhanush',
+                    branch: 'Bengaluru',
+                    photo: 'https://res.cloudinary.com/giteeaam/image/upload/v1794899566/offer_letters/xqc64ozix6oj7gcfhxhl.jpg',
+                    weekRange: lastWeekInfo.label
+                  },
+                  {
+                    id: 'tlh_lastweek_kg_priya',
+                    teamLeaderName: 'Priyadharshini',
+                    branch: 'Krishnagiri',
+                    photo: 'https://res.cloudinary.com/giteeaam/image/upload/v1791957544/ykmcj9ctroy3lou4qb2n.jpg',
+                    weekRange: lastWeekInfo.label
+                  }
+                ];
+
+                const rawHist = globalTlHistory.length > 0 ? globalTlHistory : fallbackLastWeek;
+                const filteredHist = rawHist.filter(item => {
+                  if (tlHistoryBranchFilter === 'all') return true;
+                  return String(item.branch || '').toLowerCase().includes(tlHistoryBranchFilter.toLowerCase());
+                });
+                const lastWeekItems = filteredHist.filter(item => item.weekRange === lastWeekInfo.label);
+                const olderItems = filteredHist.filter(item => item.weekRange !== lastWeekInfo.label);
+
+                const curItems = tlLeaderboardStats
+                  .filter(t => tlHistoryBranchFilter === 'all' || String(t.branch || '').toLowerCase().includes(tlHistoryBranchFilter.toLowerCase()))
+                  .map(t => ({
+                    teamLeaderName: t.name,
+                    branch: t.branch,
+                    photo: t.photo,
+                    weekRange: thisWeekInfo.label
+                  }));
+
+                const renderMobHistRow = (item, idx, isCurrent) => {
+                  const isBlr = /bengaluru|bangalore/i.test(item.branch || '');
+                  const bg = isCurrent ? '#2563eb' : (isBlr ? '#7c3aed' : '#059669');
+                  return (
+                    <View key={item.id || idx} style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      backgroundColor: bg,
+                      borderRadius: 14,
+                      padding: 10,
+                      marginBottom: 8
+                    }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, gap: 10 }}>
+                        <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: '#ffffff', borderWidth: 1.5, borderColor: '#facc15', overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }}>
+                          {item.photo ? (
+                            <Image source={{ uri: item.photo }} style={{ width: '100%', height: '100%' }} />
+                          ) : (
+                            <Text style={{ fontWeight: '900', color: bg }}>{(item.teamLeaderName || 'TL').charAt(0).toUpperCase()}</Text>
+                          )}
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={{ fontSize: 13.5, fontWeight: '800', color: '#ffffff' }}>👑 {item.teamLeaderName}</Text>
+                          <Text style={{ fontSize: 10.5, fontWeight: '700', color: '#fef08a', marginTop: 2 }}>
+                            📍 {item.branch} • 📅 {item.weekRange}
+                          </Text>
+                        </View>
+                      </View>
+                      <View style={{ backgroundColor: isCurrent ? '#facc15' : 'rgba(255,255,255,0.22)', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10 }}>
+                        <Text style={{ fontSize: 9, fontWeight: '900', color: isCurrent ? '#0f172a' : '#ffffff' }}>
+                          {isCurrent ? 'ACTIVE' : 'PAST'}
+                        </Text>
+                      </View>
+                    </View>
+                  );
+                };
+
+                return (
+                  <View style={{ paddingBottom: 20 }}>
+                    {curItems.length > 0 && (
+                      <View style={{ marginBottom: 12 }}>
+                        <Text style={{ fontSize: 11, fontWeight: '800', color: '#1d4ed8', marginBottom: 6 }}>
+                          ⚡ THIS WEEK ({thisWeekInfo.label})
+                        </Text>
+                        {curItems.map((it, i) => renderMobHistRow(it, i, true))}
+                      </View>
+                    )}
+
+                    <View style={{ marginBottom: 12 }}>
+                      <Text style={{ fontSize: 11, fontWeight: '800', color: '#7c3aed', marginBottom: 6 }}>
+                        🔥 LAST WEEK TEAM LEADERS ({lastWeekInfo.label})
+                      </Text>
+                      {lastWeekItems.length > 0 ? (
+                        lastWeekItems.map((it, i) => renderMobHistRow(it, i, false))
+                      ) : (
+                        <Text style={{ fontSize: 12, color: '#64748b', textAlign: 'center', paddingVertical: 10 }}>
+                          No records for Last Week in this branch.
+                        </Text>
+                      )}
+                    </View>
+
+                    {olderItems.length > 0 && (
+                      <View>
+                        <Text style={{ fontSize: 11, fontWeight: '800', color: '#475569', marginBottom: 6 }}>
+                          📜 EARLIER WEEKS HISTORY
+                        </Text>
+                        {olderItems.map((it, i) => renderMobHistRow(it, i, false))}
+                      </View>
+                    )}
+                  </View>
+                );
+              })()}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
 
       {/* Notifications Modal */}
       <Modal
@@ -607,6 +1545,70 @@ const styles = StyleSheet.create({
   bellBadgeText: {
     color: '#ffffff',
     fontSize: 9,
+    fontWeight: '800',
+  },
+
+  // Offers & Targets Banner (Matching Website)
+  offersTargetsBanner: {
+    backgroundColor: '#c2410c',
+    borderRadius: 14,
+    padding: 14,
+    marginBottom: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    shadowColor: '#c2410c',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
+    elevation: 3,
+  },
+  offersTargetsBannerLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  offersTargetsIconCircle: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#fff7ed',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  offersTargetsTitle: {
+    color: '#ffffff',
+    fontSize: 14.5,
+    fontWeight: '800',
+  },
+  activeBonusPill: {
+    backgroundColor: '#fef08a',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 10,
+  },
+  activeBonusText: {
+    color: '#854d0e',
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  offersTargetsSubtext: {
+    color: '#ffedd5',
+    fontSize: 11,
+    marginTop: 2,
+    lineHeight: 15,
+  },
+  viewTargetsBtn: {
+    backgroundColor: '#ffffff',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 8,
+    marginLeft: 10,
+  },
+  viewTargetsBtnText: {
+    color: '#c2410c',
+    fontSize: 12,
     fontWeight: '800',
   },
 
@@ -888,5 +1890,353 @@ const styles = StyleSheet.create({
     fontSize: 10,
     color: '#94a3b8',
     marginTop: 2,
+  },
+
+  /* Web-identical Leaderboard Boards */
+  webBoardCard: {
+    backgroundColor: '#fff',
+    borderRadius: 16,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    marginBottom: 14,
+    elevation: 2,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 3,
+  },
+  webBoardHeader: {
+    marginBottom: 12,
+  },
+  webBoardTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#0f172a',
+  },
+  webBoardCountPill: {
+    fontSize: 11,
+    color: '#64748b',
+    fontWeight: '600',
+  },
+  webBoardSub: {
+    fontSize: 11,
+    color: '#64748b',
+    marginTop: 2,
+  },
+  webBoardRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    backgroundColor: '#f8fafc',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#f1f5f9',
+    marginBottom: 8,
+  },
+  webAvatarCircle: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  webAvatarText: {
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  webRankBadge: {
+    position: 'absolute',
+    bottom: -2,
+    right: -2,
+    width: 17,
+    height: 17,
+    borderRadius: 8.5,
+    borderWidth: 1.5,
+    borderColor: '#fff',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  webRankBadgeText: {
+    color: '#fff',
+    fontSize: 9,
+    fontWeight: '900',
+  },
+  webHrName: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#0f172a',
+  },
+  webCodeBox: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#f1f5f9',
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 4,
+    marginTop: 3,
+  },
+  webCodeText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#475569',
+  },
+  webScoreBox: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#e0f2fe',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
+    minWidth: 46,
+  },
+  webScoreVal: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#0284c7',
+  },
+  webScoreLbl: {
+    fontSize: 9,
+    fontWeight: '700',
+    color: '#0369a1',
+  },
+
+  // Leaderboard Filter Chips Styles
+  leaderboardFilterWrap: {
+    backgroundColor: '#ffffff',
+    borderRadius: 14,
+    padding: 12,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+  },
+  leaderboardFilterHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 10,
+  },
+  leaderboardFilterTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#0f172a',
+    textTransform: 'uppercase',
+  },
+  leaderboardFilterSubtext: {
+    fontSize: 12,
+    color: '#2563eb',
+    fontWeight: '700',
+  },
+  leaderboardChipsContainer: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingVertical: 2,
+  },
+  leaderboardChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: '#f1f5f9',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+  },
+  leaderboardChipActive: {
+    backgroundColor: '#2563eb',
+    borderColor: '#1d4ed8',
+  },
+  leaderboardChipText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  leaderboardChipTextActive: {
+    color: '#ffffff',
+    fontWeight: '800',
+  },
+  monthChipsContainer: {
+    flexDirection: 'row',
+    gap: 6,
+    marginTop: 10,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#f1f5f9',
+  },
+  monthChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 6,
+    backgroundColor: '#eff6ff',
+    borderWidth: 1,
+    borderColor: '#bfdbfe',
+  },
+  monthChipActive: {
+    backgroundColor: '#1d4ed8',
+    borderColor: '#1e40af',
+  },
+  monthChipText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#1d4ed8',
+  },
+  monthChipTextActive: {
+    color: '#ffffff',
+  },
+  tlCard: {
+    backgroundColor: '#1e3a8a',
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.2)',
+    shadowColor: '#1e3a8a',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  tlCardTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  tlAvatarBox: {
+    width: 46,
+    height: 46,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(250, 204, 21, 0.7)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tlCardHeaderLabel: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#bfdbfe',
+    letterSpacing: 0.5,
+  },
+  tlBadgesRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 4,
+  },
+  tlBranchPill: {
+    backgroundColor: 'rgba(16, 185, 129, 0.22)',
+    borderWidth: 1,
+    borderColor: 'rgba(52, 211, 153, 0.5)',
+    borderRadius: 12,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  tlBranchPillText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#a7f3d0',
+  },
+  tlWeekPill: {
+    backgroundColor: 'rgba(250, 204, 21, 0.2)',
+    borderWidth: 1,
+    borderColor: 'rgba(250, 204, 21, 0.45)',
+    borderRadius: 12,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  tlWeekPillText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#fef08a',
+  },
+  tlNameText: {
+    fontSize: 16,
+    fontWeight: '900',
+    color: '#ffffff',
+    marginTop: 4,
+  },
+  tlActionsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 10,
+  },
+  tlCallBtn: {
+    backgroundColor: '#ffffff',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 14,
+  },
+  tlCallBtnText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#0f172a',
+  },
+  tlHistoryBtn: {
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.3)',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 14,
+  },
+  tlHistoryBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#ffffff',
+  },
+  tlHistoryBox: {
+    marginTop: 10,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255, 255, 255, 0.18)',
+    gap: 6,
+  },
+  tlHistoryItem: {
+    backgroundColor: 'rgba(15, 23, 42, 0.45)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.16)',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  tlHistoryItemName: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: '#fef08a',
+  },
+  tlHistoryItemDate: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: '#cbd5e1',
+  },
+  branchTlPill: {
+    marginTop: 4,
+    backgroundColor: 'rgba(15, 23, 42, 0.3)',
+    borderWidth: 1,
+    borderColor: 'rgba(254, 240, 138, 0.4)',
+    borderRadius: 8,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    alignSelf: 'flex-start',
+  },
+  branchTlPillText: {
+    fontSize: 9.5,
+    fontWeight: '700',
+    color: '#fef08a',
+  },
+  hrTlBadge: {
+    backgroundColor: '#fef3c7',
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+  },
+  hrTlBadgeText: {
+    fontSize: 9.5,
+    fontWeight: '700',
+    color: '#92400e',
   },
 });

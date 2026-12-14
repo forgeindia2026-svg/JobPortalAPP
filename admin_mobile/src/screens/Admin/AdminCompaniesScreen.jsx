@@ -158,6 +158,9 @@ export default function AdminCompaniesScreen() {
             placeholderTextColor="#94a3b8"
             value={searchTerm}
             onChangeText={setSearchTerm}
+            autoCapitalize="none"
+            returnKeyType="search"
+            blurOnSubmit={false}
           />
         </View>
         <TouchableOpacity

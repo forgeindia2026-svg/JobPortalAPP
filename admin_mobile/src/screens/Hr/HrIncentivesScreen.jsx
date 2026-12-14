@@ -292,7 +292,7 @@ export default function HrIncentivesScreen({ currentUser }) {
                           {c.jobTitle} • {c.companyName}
                         </Text>
                         <View style={{ flexDirection: 'row', gap: 6, marginTop: 4 }}>
-                          <StatusBadge status={c.status} size="small" />
+                          <StatusBadge status={c.status} size="small" app={c} />
                         </View>
                       </View>
                     </View>

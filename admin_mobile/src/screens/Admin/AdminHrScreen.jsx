@@ -30,6 +30,7 @@ export default function AdminHrScreen({ onNavigateTab, initialHr = null, initial
 
   // Modals
   const [addModalVisible, setAddModalVisible] = useState(false);
+  const [hrToEdit, setHrToEdit] = useState(null);
   const [selectedHrIncentives, setSelectedHrIncentives] = useState(null);
   const [selectedHrForCandidates, setSelectedHrForCandidates] = useState(initialHr || null);
   const [candidateFilter, setCandidateFilter] = useState(initialFilter || 'all');
@@ -529,7 +530,10 @@ return (
           )}
           <TouchableOpacity
             style={styles.addHrBtn}
-            onPress={() => setAddModalVisible(true)}
+            onPress={() => {
+              setHrToEdit(null);
+              setAddModalVisible(true);
+            }}
             activeOpacity={0.8}
           >
             <Text style={styles.addHrBtnText}>+ Add HR</Text>
@@ -664,6 +668,11 @@ return (
                         <Text style={styles.nameText} numberOfLines={1}>
                           {hr.name}
                         </Text>
+                        {hr.branch ? (
+                          <Text style={{ fontSize: 10, color: '#2563eb', fontWeight: '700', marginTop: 2 }}>
+                            📍 {hr.branch}
+                          </Text>
+                        ) : null}
                       </View>
 
                       {/* Email */}
@@ -729,6 +738,18 @@ return (
 
                           <TouchableOpacity
                             style={styles.iconBtnBlue}
+                            onPress={() => {
+                              setHrToEdit(hr);
+                              setAddModalVisible(true);
+                            }}
+                            activeOpacity={0.7}
+                            title="Edit HR"
+                          >
+                            <Text style={styles.iconBtnText}>✏️</Text>
+                          </TouchableOpacity>
+
+                          <TouchableOpacity
+                            style={styles.iconBtnBlue}
                             onPress={() => handleShareReferral(hr)}
                             activeOpacity={0.7}
                           >
@@ -777,6 +798,13 @@ return (
                       </View>
                     </View>
                     <Text style={styles.cardHrEmail}>{hr.email}</Text>
+                    {hr.branch ? (
+                      <View style={{ alignSelf: 'flex-start', backgroundColor: '#eff6ff', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 10, marginTop: 3 }}>
+                        <Text style={{ fontSize: 11, color: '#1d4ed8', fontWeight: '700' }}>
+                          📍 {hr.branch}
+                        </Text>
+                      </View>
+                    ) : null}
                   </View>
                 </View>
 
@@ -825,11 +853,60 @@ return (
                   </TouchableOpacity>
 
                   <TouchableOpacity
+                    style={[
+                      styles.cardShareBtn,
+                      hr.canAccessQrCode && { backgroundColor: '#dbeafe', borderColor: '#2563eb' },
+                    ]}
+                    onPress={async () => {
+                      const nextVal = !hr.canAccessQrCode;
+                      try {
+                        await apiClient.put(`/api/users/hr/${hr.id}`, { canAccessQrCode: nextVal });
+                        setHrs(prev => prev.map(h => h.id === hr.id ? { ...h, canAccessQrCode: nextVal } : h));
+                      } catch {}
+                    }}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={[styles.cardShareBtnText, hr.canAccessQrCode && { color: '#1d4ed8' }]}>
+                      {hr.canAccessQrCode ? '📱 QR ✓' : '📱 QR Off'}
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[
+                      styles.cardShareBtn,
+                      hr.canAccessEnquiryLink && { backgroundColor: '#ede9fe', borderColor: '#7c3aed' },
+                    ]}
+                    onPress={async () => {
+                      const nextVal = !hr.canAccessEnquiryLink;
+                      try {
+                        await apiClient.put(`/api/users/hr/${hr.id}`, { canAccessEnquiryLink: nextVal });
+                        setHrs(prev => prev.map(h => h.id === hr.id ? { ...h, canAccessEnquiryLink: nextVal } : h));
+                      } catch {}
+                    }}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={[styles.cardShareBtnText, hr.canAccessEnquiryLink && { color: '#6d28d9' }]}>
+                      {hr.canAccessEnquiryLink ? '🔗 Enq Link ✓' : '🔗 Enq Link Off'}
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={styles.cardShareBtn}
+                    onPress={() => {
+                      setHrToEdit(hr);
+                      setAddModalVisible(true);
+                    }}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={styles.cardShareBtnText}>✏️ Edit</Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
                     style={styles.cardShareBtn}
                     onPress={() => handleShareReferral(hr)}
                     activeOpacity={0.7}
                   >
-                    <Text style={styles.cardShareBtnText}>📤 Share Link</Text>
+                    <Text style={styles.cardShareBtnText}>📤 Share</Text>
                   </TouchableOpacity>
 
                   <TouchableOpacity
@@ -849,10 +926,14 @@ return (
 
       </>)}
 
-      {/* Add HR Modal */}
+      {/* Add / Edit HR Modal */}
       <HrFormModal
         visible={addModalVisible}
-        onClose={() => setAddModalVisible(false)}
+        hrToEdit={hrToEdit}
+        onClose={() => {
+          setAddModalVisible(false);
+          setHrToEdit(null);
+        }}
         onSaveSuccess={() => {
           loadData();
         }}

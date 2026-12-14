@@ -8,18 +8,28 @@ import {
   StyleSheet,
   ActivityIndicator,
   ScrollView,
+  Alert,
+  Linking,
 } from 'react-native';
 import { theme } from '../../styles/theme';
 import { APPLICATION_STATUSES } from '../../constants/config';
+import applicationService from '../../services/applicationService';
+import apiClient from '../../services/api';
 
 export default function UpdateStatusModal({
   visible,
   onClose,
   application,
   onUpdateStatus,
+  onSuccess,
 }) {
   const [selectedStatus, setSelectedStatus] = useState('');
   const [adminNotes, setAdminNotes] = useState('');
+  const [rejectionReason, setRejectionReason] = useState('');
+  const [offerLetterUrl, setOfferLetterUrl] = useState('');
+  const [offeredCtc, setOfferedCtc] = useState('');
+  const [selectedDate, setSelectedDate] = useState('');
+  const [joiningDate, setJoiningDate] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -27,24 +37,113 @@ export default function UpdateStatusModal({
     if (application) {
       setSelectedStatus(application.status || 'Applied');
       setAdminNotes(application.adminNotes || '');
+      setRejectionReason(application.rejectionReason || '');
+      let oUrl = application.offerLetterUrl || '';
+      let oCtc = application.offeredCtc || '';
+      let oDate = application.offerJoiningDate || '';
+      let oSelected = application.selectedDate || application.selectionDate || '';
+
+      const notesStr = application.adminNotes || '';
+      if (typeof notesStr === 'string') {
+        const m = notesStr.match(/\[OFFER:(\{.*?\})\]/);
+        if (m) {
+          try {
+            const p = JSON.parse(m[1]);
+            if (!oUrl && p.url) oUrl = p.url;
+            if (!oCtc && p.ctc) oCtc = p.ctc;
+            if (!oDate && p.date) oDate = p.date;
+            if (!oSelected && p.selectedDate) oSelected = p.selectedDate;
+          } catch (e) {}
+        }
+      }
+
+      setOfferLetterUrl(typeof oUrl === 'string' ? oUrl : String(oUrl || ''));
+      setOfferedCtc(typeof oCtc === 'string' ? oCtc : String(oCtc || ''));
+      setSelectedDate(typeof oSelected === 'string' ? oSelected : String(oSelected || ''));
+      setJoiningDate(typeof oDate === 'string' ? oDate : String(oDate || ''));
       setError('');
     }
   }, [application, visible]);
 
   if (!application) return null;
 
+  const isSelectedOrClosed =
+    String(selectedStatus || '').toLowerCase().includes('select') ||
+    String(selectedStatus || '').toLowerCase().includes('closed') ||
+    String(selectedStatus || '').toLowerCase().includes('join');
+
+  const isRejectedStatus = String(selectedStatus || '').toLowerCase().trim() === 'rejected';
+
   const handleSubmit = async () => {
     if (!selectedStatus) {
       setError('Please choose a status');
       return;
     }
+    const cleanRejReason = String(rejectionReason || adminNotes || '').trim();
+    if (isRejectedStatus && cleanRejReason.length < 2) {
+      setError('Please enter a Rejection Reason before marking as Rejected.');
+      return;
+    }
+    const appId = application?.id || application?._id;
+    if (!appId) {
+      setError('Application ID is missing');
+      return;
+    }
+
     setLoading(true);
     setError('');
     try {
-      await onUpdateStatus(application.id, selectedStatus, adminNotes);
-      onClose();
+      let cleanOfferUrl = String(offerLetterUrl || '').trim();
+      if (cleanOfferUrl.includes('res.cloudinary.com')) {
+        cleanOfferUrl = cleanOfferUrl.replace('/raw/upload/', '/image/upload/');
+        if (cleanOfferUrl.toLowerCase().endsWith('.pdf')) {
+          cleanOfferUrl = cleanOfferUrl.replace(/\.pdf$/i, '.jpg');
+        }
+      }
+
+      let finalAdminNotes = String(adminNotes || '').trim();
+      const strCtc = String(offeredCtc || '').trim();
+      const strJoining = String(joiningDate || '').trim();
+      const strSelected = String(selectedDate || '').trim();
+
+      if (cleanOfferUrl) {
+        const offerTag = `[OFFER:${JSON.stringify({
+          url: cleanOfferUrl,
+          ctc: strCtc,
+          date: strJoining,
+          selectedDate: strSelected,
+        })}]`;
+        if (finalAdminNotes.includes('[OFFER:')) {
+          finalAdminNotes = finalAdminNotes.replace(/\[OFFER:.*?\]/, offerTag).trim();
+        } else {
+          finalAdminNotes = finalAdminNotes ? `${finalAdminNotes} ${offerTag}` : offerTag;
+        }
+      }
+
+      const extraPayload = {
+        offerLetterUrl: cleanOfferUrl,
+        offeredCtc: strCtc,
+        joiningDate: strJoining,
+        selectedDate: strSelected,
+        ...(isRejectedStatus ? { rejectionReason: cleanRejReason } : {}),
+      };
+      if (isRejectedStatus && !finalAdminNotes) {
+        finalAdminNotes = `Rejected: ${cleanRejReason}`;
+      }
+
+      if (typeof onUpdateStatus === 'function') {
+        await onUpdateStatus(appId, selectedStatus, finalAdminNotes, extraPayload);
+      } else {
+        await applicationService.updateApplicationStatus(appId, selectedStatus, finalAdminNotes, null, extraPayload);
+      }
+
+      if (typeof onSuccess === 'function') {
+        onSuccess();
+      } else if (typeof onClose === 'function') {
+        onClose();
+      }
     } catch (err) {
-      setError(err.message || 'Failed to update status');
+      setError(err?.response?.data?.error || err?.message || 'Failed to update status');
     } finally {
       setLoading(false);
     }
@@ -92,6 +191,104 @@ export default function UpdateStatusModal({
               })}
             </View>
 
+            {/* Rejection Reason (Mandatory when Rejected) */}
+            {isRejectedStatus && (
+              <View style={styles.rejectionBox}>
+                <Text style={styles.rejectionTitle}>❌ Rejection Reason * (Required)</Text>
+                <View style={styles.rejectionChipGrid}>
+                  {['Not Interested', 'Not Eligible / Age Limit', 'Did Not Attend Interview', 'Location Issue', 'Communication Issue', 'Fake / Duplicate'].map((r) => {
+                    const active = rejectionReason === r;
+                    return (
+                      <TouchableOpacity
+                        key={r}
+                        onPress={() => {
+                          setRejectionReason(r);
+                          setError('');
+                        }}
+                        style={[styles.rejectionChip, active && styles.rejectionChipActive]}
+                      >
+                        <Text style={[styles.rejectionChipText, active && styles.rejectionChipTextActive]}>
+                          {r}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+                <TextInput
+                  style={styles.rejectionInput}
+                  multiline
+                  numberOfLines={3}
+                  placeholder="Enter exact reason for rejecting this candidate..."
+                  placeholderTextColor="#94a3b8"
+                  value={rejectionReason}
+                  onChangeText={(t) => {
+                    setRejectionReason(t);
+                    setError('');
+                  }}
+                />
+              </View>
+            )}
+
+            {/* Offer Letter & Details if Candidate is Selected */}
+            {isSelectedOrClosed && (
+              <View style={styles.offerLetterBox}>
+                <Text style={styles.offerLetterTitle}>📄 Candidate Offer Letter & Details</Text>
+
+                <Text style={styles.offerSubLabel}>Offer Letter Document URL / Link:</Text>
+                <TextInput
+                  style={styles.offerInput}
+                  placeholder="https://... (Drive, Cloudinary or PDF Link)"
+                  placeholderTextColor="#94a3b8"
+                  value={offerLetterUrl}
+                  onChangeText={setOfferLetterUrl}
+                  autoCapitalize="none"
+                />
+
+                {application.offerLetterUrl ? (
+                  <TouchableOpacity
+                    style={styles.viewExistingBtn}
+                    onPress={() => Linking.openURL(application.offerLetterUrl)}
+                  >
+                    <Text style={styles.viewExistingText}>✓ View Existing Offer Letter ↗</Text>
+                  </TouchableOpacity>
+                ) : null}
+
+                <View style={{ flexDirection: 'row', gap: 10, marginTop: 8 }}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.offerSubLabel}>Offered CTC (₹):</Text>
+                    <TextInput
+                      style={styles.offerInput}
+                      placeholder="e.g. 3,50,000"
+                      placeholderTextColor="#94a3b8"
+                      value={offeredCtc}
+                      onChangeText={setOfferedCtc}
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.offerSubLabel}>Selected Date (Optional):</Text>
+                    <TextInput
+                      style={styles.offerInput}
+                      placeholder="YYYY-MM-DD"
+                      placeholderTextColor="#94a3b8"
+                      value={selectedDate}
+                      onChangeText={setSelectedDate}
+                    />
+                  </View>
+                </View>
+
+                <View style={{ marginTop: 8 }}>
+                  <Text style={styles.offerSubLabel}>Joining Date (Optional):</Text>
+                  <TextInput
+                    style={styles.offerInput}
+                    placeholder="YYYY-MM-DD"
+                    placeholderTextColor="#94a3b8"
+                    value={joiningDate}
+                    onChangeText={setJoiningDate}
+                  />
+                </View>
+              </View>
+            )}
+
             <Text style={[styles.label, { marginTop: 14 }]}>Admin / HR Notes</Text>
             <TextInput
               style={styles.notesInput}
@@ -105,18 +302,10 @@ export default function UpdateStatusModal({
           </ScrollView>
 
           <View style={styles.footer}>
-            <TouchableOpacity
-              style={styles.cancelBtn}
-              onPress={onClose}
-              disabled={loading}
-            >
+            <TouchableOpacity onPress={onClose} style={styles.cancelBtn} disabled={loading}>
               <Text style={styles.cancelText}>Cancel</Text>
             </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.saveBtn}
-              onPress={handleSubmit}
-              disabled={loading}
-            >
+            <TouchableOpacity onPress={handleSubmit} style={styles.saveBtn} disabled={loading}>
               {loading ? (
                 <ActivityIndicator size="small" color="#ffffff" />
               ) : (
@@ -133,77 +322,135 @@ export default function UpdateStatusModal({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    backgroundColor: 'rgba(15, 23, 42, 0.65)',
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 16,
+    padding: 20,
   },
   dialog: {
     width: '100%',
-    maxWidth: 420,
+    maxWidth: 440,
+    maxHeight: '90%',
     backgroundColor: '#ffffff',
     borderRadius: 16,
-    maxHeight: '85%',
     overflow: 'hidden',
-    ...theme.shadows.lg,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.2,
+    shadowRadius: 20,
+    elevation: 10,
   },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 16,
+    paddingHorizontal: 18,
     paddingVertical: 14,
     borderBottomWidth: 1,
     borderBottomColor: '#f1f5f9',
-    backgroundColor: '#f8fafc',
+    backgroundColor: '#ffffff',
   },
   headerTitle: {
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '800',
     color: '#0f172a',
   },
   candidateSub: {
     fontSize: 12,
     color: '#64748b',
     marginTop: 2,
+    fontWeight: '600',
+  },
+  rejectionBox: {
+    marginTop: 14,
+    backgroundColor: '#fef2f2',
+    borderWidth: 1.5,
+    borderColor: '#fca5a5',
+    borderRadius: 12,
+    padding: 12,
+  },
+  rejectionTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#b91c1c',
+    marginBottom: 8,
+  },
+  rejectionChipGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginBottom: 10,
+  },
+  rejectionChip: {
+    backgroundColor: '#ffffff',
+    borderWidth: 1,
+    borderColor: '#fecaca',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  rejectionChipActive: {
+    backgroundColor: '#dc2626',
+    borderColor: '#dc2626',
+  },
+  rejectionChipText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#991b1b',
+  },
+  rejectionChipTextActive: {
+    color: '#ffffff',
+  },
+  rejectionInput: {
+    backgroundColor: '#ffffff',
+    borderWidth: 1,
+    borderColor: '#fca5a5',
+    borderRadius: 8,
+    padding: 10,
+    minHeight: 72,
+    textAlignVertical: 'top',
+    fontSize: 13,
+    color: '#0f172a',
   },
   closeBtn: {
     padding: 6,
   },
   closeText: {
-    fontSize: 16,
+    fontSize: 18,
     color: '#64748b',
     fontWeight: '700',
   },
   body: {
-    padding: 16,
+    padding: 18,
   },
   errorBox: {
-    backgroundColor: '#fee2e2',
+    backgroundColor: '#fef2f2',
+    borderWidth: 1,
+    borderColor: '#fca5a5',
     padding: 10,
     borderRadius: 8,
     marginBottom: 12,
   },
   errorText: {
-    color: '#dc2626',
+    color: '#b91c1c',
     fontSize: 12,
     fontWeight: '600',
   },
   label: {
-    fontSize: 13,
-    fontWeight: '600',
+    fontSize: 12.5,
+    fontWeight: '700',
     color: '#334155',
     marginBottom: 8,
   },
   statusChipsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
+    gap: 6,
   },
   statusChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 6,
     backgroundColor: '#f1f5f9',
     borderWidth: 1,
     borderColor: '#e2e8f0',
@@ -219,6 +466,45 @@ const styles = StyleSheet.create({
   },
   statusChipTextSelected: {
     color: '#ffffff',
+  },
+  offerLetterBox: {
+    backgroundColor: '#f0fdf4',
+    borderWidth: 1.5,
+    borderColor: '#86efac',
+    borderRadius: 10,
+    padding: 12,
+    marginTop: 14,
+  },
+  offerLetterTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#047857',
+    marginBottom: 8,
+  },
+  offerSubLabel: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#334155',
+    marginBottom: 4,
+  },
+  offerInput: {
+    backgroundColor: '#ffffff',
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    borderRadius: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    fontSize: 12.5,
+    color: '#0f172a',
+  },
+  viewExistingBtn: {
+    marginTop: 6,
+    alignSelf: 'flex-start',
+  },
+  viewExistingText: {
+    fontSize: 11.5,
+    color: '#2563eb',
+    fontWeight: '700',
   },
   notesInput: {
     borderWidth: 1,

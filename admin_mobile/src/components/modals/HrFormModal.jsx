@@ -12,36 +12,68 @@ import {
 import { theme } from '../../styles/theme';
 import hrService from '../../services/hrService';
 
-export default function HrFormModal({ visible, onClose, onSaveSuccess }) {
+export default function HrFormModal({ visible, onClose, onSaveSuccess, hrToEdit = null }) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [mobile, setMobile] = useState('');
+  const [branch, setBranch] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
     if (visible) {
-      setName('');
-      setEmail('');
-      setPassword('');
+      if (hrToEdit) {
+        setName(hrToEdit.name || '');
+        setEmail(hrToEdit.email || '');
+        setMobile(hrToEdit.mobile || '');
+        setBranch(hrToEdit.branch || '');
+        setPassword('');
+      } else {
+        setName('');
+        setEmail('');
+        setMobile('');
+        setBranch('');
+        setPassword('');
+      }
       setError('');
     }
-  }, [visible]);
+  }, [visible, hrToEdit]);
 
   const handleSubmit = async () => {
-    if (!name.trim() || !email.trim() || !password.trim()) {
-      setError('All fields (Name, Email, Password) are required');
+    if (!name.trim() || !email.trim()) {
+      setError('Name and Email are required');
+      return;
+    }
+    if (!hrToEdit && !password.trim()) {
+      setError('Password is required for new accounts');
       return;
     }
     setLoading(true);
     setError('');
 
     try {
-      const res = await hrService.createHr({ name, email, password });
+      const payload = {
+        name: name.trim(),
+        email: email.trim(),
+        mobile: mobile.trim(),
+        branch: branch.trim()
+      };
+      if (password.trim()) {
+        payload.password = password.trim();
+      }
+
+      let res;
+      if (hrToEdit) {
+        const targetId = hrToEdit.id || hrToEdit._id;
+        res = await hrService.updateHr(targetId, payload);
+      } else {
+        res = await hrService.createHr(payload);
+      }
       if (onSaveSuccess) onSaveSuccess(res);
       onClose();
     } catch (err) {
-      setError(err.message || 'Failed to create HR account');
+      setError(err.message || 'Failed to save HR account');
     } finally {
       setLoading(false);
     }
@@ -52,7 +84,7 @@ export default function HrFormModal({ visible, onClose, onSaveSuccess }) {
       <View style={styles.backdrop}>
         <View style={styles.dialog}>
           <View style={styles.header}>
-            <Text style={styles.headerTitle}>Add HR Executive</Text>
+            <Text style={styles.headerTitle}>{hrToEdit ? 'Edit HR Executive' : 'Add HR Executive'}</Text>
             <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
               <Text style={styles.closeText}>✕</Text>
             </TouchableOpacity>
@@ -85,10 +117,77 @@ export default function HrFormModal({ visible, onClose, onSaveSuccess }) {
               autoCapitalize="none"
             />
 
-            <Text style={[styles.label, { marginTop: 12 }]}>Password *</Text>
+            <Text style={[styles.label, { marginTop: 12 }]}>Mobile Number</Text>
             <TextInput
               style={styles.input}
-              placeholder="Minimum 6 characters"
+              placeholder="e.g. 9876543210"
+              placeholderTextColor="#94a3b8"
+              value={mobile}
+              onChangeText={setMobile}
+              keyboardType="phone-pad"
+            />
+
+            <Text style={[styles.label, { marginTop: 12 }]}>Branch / Location</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="e.g. Krishnagiri, Bengaluru"
+              placeholderTextColor="#94a3b8"
+              value={branch}
+              onChangeText={setBranch}
+            />
+
+            <View style={{ flexDirection: 'row', gap: 6, marginTop: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+              <Text style={{ fontSize: 11, color: '#64748b', fontWeight: '600' }}>Quick Select:</Text>
+              {['Krishnagiri', 'Bengaluru'].map((bName) => {
+                const isSelected = (branch || '').trim().toLowerCase() === bName.toLowerCase();
+                return (
+                  <TouchableOpacity
+                    key={bName}
+                    onPress={() => setBranch(bName)}
+                    style={{
+                      paddingHorizontal: 8,
+                      paddingVertical: 3,
+                      borderRadius: 12,
+                      backgroundColor: isSelected ? '#eef2ff' : '#f8fafc',
+                      borderWidth: 1,
+                      borderColor: isSelected ? '#4f46e5' : '#cbd5e1',
+                    }}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 11,
+                        fontWeight: '700',
+                        color: isSelected ? '#4338ca' : '#475569',
+                      }}
+                    >
+                      📍 {bName}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+              {branch ? (
+                <TouchableOpacity
+                  onPress={() => setBranch('')}
+                  style={{
+                    paddingHorizontal: 6,
+                    paddingVertical: 3,
+                    borderRadius: 12,
+                    backgroundColor: '#fef2f2',
+                    borderWidth: 1,
+                    borderColor: '#fecaca',
+                  }}
+                >
+                  <Text style={{ fontSize: 10, fontWeight: '600', color: '#ef4444' }}>✕ Clear</Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
+
+            <Text style={[styles.label, { marginTop: 12 }]}>
+              {hrToEdit ? 'New Password (optional)' : 'Password *'}
+            </Text>
+            <TextInput
+              style={styles.input}
+              placeholder={hrToEdit ? 'Leave blank to keep current' : 'Minimum 6 characters'}
               placeholderTextColor="#94a3b8"
               value={password}
               onChangeText={setPassword}
@@ -104,7 +203,7 @@ export default function HrFormModal({ visible, onClose, onSaveSuccess }) {
               {loading ? (
                 <ActivityIndicator size="small" color="#ffffff" />
               ) : (
-                <Text style={styles.saveText}>Create HR</Text>
+                <Text style={styles.saveText}>{hrToEdit ? 'Save Changes' : 'Create HR'}</Text>
               )}
             </TouchableOpacity>
           </View>

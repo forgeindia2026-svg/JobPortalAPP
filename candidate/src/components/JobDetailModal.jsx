@@ -8,7 +8,9 @@ export default function JobDetailModal({
   isAlreadyApplied,
   isFullPage = true,
   itProcesses = [],
-  onSelectItProcess
+  onSelectItProcess,
+  isDirectJobLink = false,
+  onExploreAll = null
 }) {
   const [currentSubView, setCurrentSubView] = React.useState('main'); // 'main', 'afterSelection', or 'ficTraining'
   const [expandedAfterSelection, setExpandedAfterSelection] = React.useState(false);
@@ -48,6 +50,47 @@ export default function JobDetailModal({
   }, [currentSubView]);
 
   if (!job) return null;
+
+  const parseBranchLocations = (text, mainLoc) => {
+    if (!text && !mainLoc) return [];
+    const groups = [];
+    const combined = `${text || ''}\n${mainLoc || ''}`;
+
+    // 1. Check for Pattern: REGION(branch1, branch2, ...)
+    const parenRegex = /([A-Za-z\s]+?)\s*\(([^)]+)\)/g;
+    let match;
+    while ((match = parenRegex.exec(combined)) !== null) {
+      const rawRegion = match[1].replace(/Job Location\s*:\s*/i, '').trim();
+      const branches = match[2].split(/[,/|•\n]+/).map(b => b.trim()).filter(Boolean);
+      if (rawRegion && branches.length > 0 && !['pan india', 'nearby', 'aadhar card', 'based on'].includes(rawRegion.toLowerCase())) {
+        const existing = groups.find(g => g.region.toLowerCase() === rawRegion.toLowerCase());
+        if (existing) {
+          branches.forEach(b => { if (!existing.branches.includes(b)) existing.branches.push(b); });
+        } else {
+          groups.push({ region: rawRegion, branches });
+        }
+      }
+    }
+
+    // 2. Fallback: line-by-line colon format
+    if (groups.length === 0 && text) {
+      const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      for (const line of lines) {
+        const colonMatch = line.match(/^([A-Za-z\s]{3,}?):\s*(.+)$/);
+        if (colonMatch && !colonMatch[1].toLowerCase().includes('job location')) {
+          const rawRegion = colonMatch[1].trim();
+          const branches = colonMatch[2].split(/[,/|•]+/).map(b => b.trim()).filter(Boolean);
+          if (branches.length > 0) {
+            groups.push({ region: rawRegion, branches });
+          }
+        }
+      }
+    }
+
+    return groups;
+  };
+
+  const branchLocations = parseBranchLocations(job.branchLocationsText || job.branchLocations || job.description, job.location);
 
   const getTrainingPhasesList = () => {
     if (job.trainingPhases && Array.isArray(job.trainingPhases) && job.trainingPhases.length > 0) {
@@ -123,6 +166,8 @@ export default function JobDetailModal({
     'Tech Mahindra': '/logos/tech_mahindra.svg',
     'HDFC Life': '/logos/Hdfc.jpg',
     'YES Bank': '/logos/Yes_Bank_Logo.jpg',
+    'TATA AIG': '/logos/tata_aig.png',
+    'Suryoday Small Finance Bank': '/logos/suryoday.webp',
     'FIC IT Training & Placement': '/logo.png',
     'FIC IT Training': '/logo.png',
     'FIC': '/logo.png'
@@ -135,6 +180,7 @@ export default function JobDetailModal({
     (job.companyName && (job.companyName.includes('FIC IT') || job.companyName.includes('IT Training')));
 
   const itCategory = job.itCategory || 'Placement';
+  const isHoldOn = job?.status && job.status.toLowerCase() === 'hold on';
   
   let labelApply = 'Apply Now';
   let labelResponsibilities = 'Roles & Responsibilities';
@@ -348,9 +394,46 @@ export default function JobDetailModal({
         {/* FOOTER BAR */}
         <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', borderTop: '1.5px solid #e2e8f0', paddingTop: '1.25rem', marginTop: '1.5rem', flexWrap: 'wrap', gap: '12px' }}>
           <div>
-            {isAlreadyApplied ? (
-              <button className="btn-secondary" disabled style={{ opacity: 0.8, cursor: 'not-allowed', background: '#ecfdf5', color: '#047857', border: '1px solid #a7f3d0' }}>
-                ✓ Already Applied
+            {isHoldOn ? (
+              <div style={{
+                background: '#fffbeb',
+                border: '1.5px solid #fde68a',
+                borderRadius: '10px',
+                padding: '10px 20px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '10px',
+                color: '#b45309',
+                fontWeight: 700,
+                fontSize: '0.925rem'
+              }}>
+                <span style={{
+                  background: '#fef3c7',
+                  color: '#d97706',
+                  border: '1px solid #f59e0b',
+                  padding: '2px 8px',
+                  borderRadius: '6px',
+                  fontSize: '0.78rem',
+                  fontWeight: 800
+                }}>⏸️ HOLD ON</span>
+                <span>This job is currently hold on</span>
+              </div>
+            ) : isAlreadyApplied ? (
+              <button
+                className="btn-primary-gradient"
+                style={{
+                  padding: '12px 28px',
+                  fontSize: '0.95rem',
+                  fontWeight: 800,
+                  borderRadius: '10px',
+                  background: 'linear-gradient(135deg, #10b981, #059669)',
+                  color: '#ffffff',
+                  border: 'none',
+                  cursor: 'pointer'
+                }}
+                onClick={() => onApplyClick(job)}
+              >
+                ✓ Applied (Apply Again)
               </button>
             ) : (
               <button className="btn-primary-gradient" style={{
@@ -614,9 +697,46 @@ export default function JobDetailModal({
         {/* FOOTER BAR */}
         <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', borderTop: '1.5px solid #e2e8f0', paddingTop: '1.25rem', marginTop: '1.5rem', flexWrap: 'wrap', gap: '12px' }}>
           <div>
-            {isAlreadyApplied ? (
-              <button className="btn-secondary" disabled style={{ opacity: 0.8, cursor: 'not-allowed', background: '#ecfdf5', color: '#047857', border: '1px solid #a7f3d0' }}>
-                ✓ Already Applied
+            {isHoldOn ? (
+              <div style={{
+                background: '#fffbeb',
+                border: '1.5px solid #fde68a',
+                borderRadius: '10px',
+                padding: '10px 20px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '10px',
+                color: '#b45309',
+                fontWeight: 700,
+                fontSize: '0.925rem'
+              }}>
+                <span style={{
+                  background: '#fef3c7',
+                  color: '#d97706',
+                  border: '1px solid #f59e0b',
+                  padding: '2px 8px',
+                  borderRadius: '6px',
+                  fontSize: '0.78rem',
+                  fontWeight: 800
+                }}>⏸️ HOLD ON</span>
+                <span>This job is currently hold on</span>
+              </div>
+            ) : isAlreadyApplied ? (
+              <button
+                className="btn-primary-gradient"
+                style={{
+                  padding: '12px 28px',
+                  fontSize: '0.95rem',
+                  fontWeight: 800,
+                  borderRadius: '10px',
+                  background: 'linear-gradient(135deg, #10b981, #059669)',
+                  color: '#ffffff',
+                  border: 'none',
+                  cursor: 'pointer'
+                }}
+                onClick={() => onApplyClick(job)}
+              >
+                ✓ Applied (Apply Again)
               </button>
             ) : (
               <button className="btn-primary-gradient" style={{
@@ -674,26 +794,67 @@ export default function JobDetailModal({
             </div>
           )}
           <div>
-            <h2 style={{ fontSize: '1.25rem', color: 'var(--text-main)', lineHeight: '1.2', margin: 0 }}>{job.title}</h2>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <h2 style={{ fontSize: '1.25rem', color: 'var(--text-main)', lineHeight: '1.2', margin: 0 }}>{job.title}</h2>
+              {isHoldOn && (
+                <span style={{
+                  background: '#fef3c7',
+                  color: '#92400e',
+                  border: '1.5px solid #f59e0b',
+                  padding: '3px 10px',
+                  borderRadius: '20px',
+                  fontWeight: 800,
+                  fontSize: '0.75rem',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px'
+                }}>
+                  ⏸️ Hold On
+                </span>
+              )}
+            </div>
             <span style={{ fontSize: '0.875rem', color: 'var(--text-muted)', fontWeight: 600 }}>
               {job.companyName} • <span style={{ color: 'var(--primary)' }}>{job.categoryName}</span>
             </span>
           </div>
         </div>
 
-        {!isFullPage && (
-          <button className="btn-close" onClick={onClose}>
-            <X size={20} />
-          </button>
-        )}
+        <button
+          className="btn-close"
+          onClick={onClose}
+          style={{
+            background: '#f1f5f9',
+            border: 'none',
+            borderRadius: '50%',
+            width: '36px',
+            height: '36px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            cursor: 'pointer',
+            color: '#64748b',
+            flexShrink: 0
+          }}
+          title="Back to Job"
+        >
+          <X size={20} />
+        </button>
       </div>
 
       <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-        {/* IT TRAINING PROCESS BUTTONS (PROCESS 1, PROCESS 2, PROCESS 3...) */}
-        {itProcesses && itProcesses.length > 0 && itCategory !== 'Internship' && (job.companyName?.includes('FIC IT') || (job.id && String(job.id).startsWith('it_proc'))) && (
+        {/* IT TRAINING PROCESS BUTTONS (PROCESS 1, PROCESS 2, PROCESS 3...) - ONLY for IT Training jobs */}
+        {isItJob && itProcesses && itProcesses.length > 1 && (
           <div style={{ display: 'flex', gap: '10px', overflowX: 'auto', paddingBottom: '8px', borderBottom: '1.5px solid #f1f5f9' }}>
-            {itProcesses.map((proc) => {
-              const isSelected = (job.id === proc.id) || (job.programName && job.programName.includes(proc.processName));
+            {[...itProcesses].sort((a, b) => {
+              const numA = (String(a.processName || '').match(/\d+/) || [999])[0];
+              const numB = (String(b.processName || '').match(/\d+/) || [999])[0];
+              return parseInt(numA, 10) - parseInt(numB, 10);
+            }).map((proc) => {
+              const procNum = (String(proc.processName || '').match(/\d+/) || [''])[0];
+              const jobNum = (String(job.programName || job.title || '').match(/process\s*(\d+)/i) || [''])[1];
+              const isSelected = (job.id === proc.id) || 
+                (procNum && jobNum && procNum === jobNum) || 
+                (job.programName && String(proc.processName || '').trim() && job.programName.toLowerCase().includes(String(proc.processName).toLowerCase().trim()));
               return (
                 <button
                   key={proc.id}
@@ -719,7 +880,7 @@ export default function JobDetailModal({
                     textAlign: 'center'
                   }}
                 >
-                  {proc.processName}
+                  {proc.processName ? proc.processName.toUpperCase() : `PROCESS ${procNum}`}
                 </button>
               );
             })}
@@ -909,10 +1070,122 @@ export default function JobDetailModal({
           </div>
         )}
 
-        <div>
-          <h4 style={{ fontSize: '1rem', color: 'var(--text-main)', marginBottom: '8px' }}>{labelOverview}</h4>
-          <p style={{ color: '#475569', fontSize: '0.925rem', lineHeight: '1.6' }}>{job.description}</p>
-        </div>
+        {(() => {
+          // If description was purely the location list string or contains multiline branch text, provide a clean contextual overview
+          const hasRawBranchText = (job.description || '').includes('(') && branchLocations.length > 0 &&
+            (job.description || '').split('\n').length > 5;
+
+          const isPureLocationText = hasRawBranchText || (branchLocations.length > 0 && 
+            (job.description || '')
+              .replace(/Job Location\s*:\s*/gi, '')
+              .replace(/[A-Za-z\s]+?\s*\([^)]*\)/gi, '')
+              .trim().length < 50);
+
+          const displayOverviewText = isPureLocationText
+            ? `Position: ${job.title}\nCompany: ${job.companyName || 'Axis Bank'}\nEmployment: Full-Time\nLocation: As per business requirement`
+            : (job.description || `Position: ${job.title}\nCompany: ${job.companyName || 'Axis Bank'}\nEmployment: Full-Time\nLocation: As per business requirement`);
+
+          return (
+            <div>
+              <h4 style={{ fontSize: '1rem', color: 'var(--text-main)', marginBottom: '8px' }}>{labelOverview}</h4>
+              <p style={{ color: '#475569', fontSize: '0.925rem', lineHeight: '1.7', whiteSpace: 'pre-line', margin: 0 }}>
+                {displayOverviewText}
+              </p>
+            </div>
+          );
+        })()}
+
+        {/* STRUCTURED AVAILABLE BRANCH LOCATIONS SECTION */}
+        {branchLocations.length > 0 && (
+          <div style={{
+            background: 'linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%)',
+            border: '1.5px solid #cbd5e1',
+            borderRadius: '14px',
+            padding: '1.25rem',
+            boxShadow: '0 4px 12px rgba(15, 23, 42, 0.04)'
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '8px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  width: '32px',
+                  height: '32px',
+                  borderRadius: '8px',
+                  background: '#0284c7',
+                  color: '#ffffff'
+                }}>
+                  <MapPin size={18} />
+                </span>
+                <div>
+                  <h4 style={{ fontSize: '1rem', fontWeight: 800, color: '#0f172a', margin: 0 }}>
+                    Available Branch Locations
+                  </h4>
+                  <span style={{ fontSize: '0.78rem', color: '#64748b' }}>
+                    {branchLocations.reduce((acc, g) => acc + g.branches.length, 0)} Branches across {branchLocations.length} Region{branchLocations.length > 1 ? 's' : ''}
+                  </span>
+                </div>
+              </div>
+              <span style={{
+                background: '#e0f2fe',
+                color: '#0369a1',
+                padding: '4px 10px',
+                borderRadius: '20px',
+                fontSize: '0.75rem',
+                fontWeight: 700,
+                border: '1px solid #bae6fd'
+              }}>
+                📍 Location Based on Nearby / Aadhar
+              </span>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              {branchLocations.map((group, gIdx) => (
+                <div key={gIdx} style={{
+                  background: '#ffffff',
+                  borderRadius: '10px',
+                  padding: '1rem',
+                  border: '1px solid #e2e8f0',
+                  boxShadow: '0 1px 3px rgba(0,0,0,0.02)'
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem', borderBottom: '1px solid #f1f5f9', paddingBottom: '0.5rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <Building2 size={16} color="#0284c7" />
+                      <span style={{ fontSize: '0.9rem', fontWeight: 800, color: '#1e293b', letterSpacing: '0.5px' }}>
+                        {group.region.toUpperCase()}
+                      </span>
+                    </div>
+                    <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#0284c7', background: '#eff6ff', padding: '2px 8px', borderRadius: '12px' }}>
+                      {group.branches.length} Branches
+                    </span>
+                  </div>
+
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                    {group.branches.map((branch, bIdx) => (
+                      <span key={bIdx} style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        background: '#f8fafc',
+                        border: '1px solid #e2e8f0',
+                        color: '#334155',
+                        fontSize: '0.825rem',
+                        fontWeight: 600,
+                        padding: '6px 12px',
+                        borderRadius: '8px',
+                        boxShadow: '0 1px 2px rgba(0,0,0,0.02)'
+                      }}>
+                        <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#0284c7', flexShrink: 0 }} />
+                        {branch}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* QUICK JOB METADATA BOX */}
         <div style={{
@@ -1343,20 +1616,66 @@ export default function JobDetailModal({
           borderTop: '1px solid #e2e8f0',
           marginTop: '1rem'
         }}>
-          {isAlreadyApplied ? (
+          {isHoldOn ? (
             <div style={{
-              background: '#dcfce7',
-              color: '#15803d',
-              border: '1.5px solid #86efac',
-              padding: '12px 32px',
+              background: '#fffbeb',
+              border: '1.5px solid #fde68a',
               borderRadius: '12px',
-              fontWeight: 800,
-              fontSize: '1rem',
-              display: 'inline-flex',
+              padding: '14px 28px',
+              display: 'flex',
               alignItems: 'center',
-              gap: '8px'
+              justifyContent: 'center',
+              gap: '12px',
+              color: '#b45309',
+              fontWeight: 700,
+              fontSize: '1rem',
+              boxShadow: '0 2px 10px rgba(245, 158, 11, 0.1)',
+              width: '100%',
+              maxWidth: '520px'
             }}>
-              <CheckCircle2 size={20} color="#15803d" /> Applied Successfully
+              <span style={{
+                background: '#fef3c7',
+                color: '#d97706',
+                border: '1px solid #f59e0b',
+                padding: '4px 10px',
+                borderRadius: '8px',
+                fontSize: '0.85rem',
+                fontWeight: 800,
+                letterSpacing: '0.04em'
+              }}>
+                ⏸️ HOLD ON
+              </span>
+              <span style={{ fontWeight: 800 }}>This job is currently hold on</span>
+            </div>
+          ) : isAlreadyApplied ? (
+            <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center' }}>
+              <div style={{
+                background: '#dcfce7',
+                color: '#15803d',
+                border: '1.5px solid #86efac',
+                padding: '10px 20px',
+                borderRadius: '10px',
+                fontWeight: 700,
+                fontSize: '0.9rem',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px'
+              }}>
+                <CheckCircle2 size={18} color="#15803d" /> Applied
+              </div>
+              <button
+                onClick={() => onApplyClick && onApplyClick(job)}
+                className="btn-primary-gradient"
+                style={{
+                  padding: '10px 24px',
+                  fontSize: '0.95rem',
+                  fontWeight: 800,
+                  borderRadius: '10px',
+                  cursor: 'pointer'
+                }}
+              >
+                Apply Again
+              </button>
             </div>
           ) : (
             <button

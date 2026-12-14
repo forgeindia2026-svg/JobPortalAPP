@@ -13,6 +13,9 @@ import {
   Modal,
 } from 'react-native';
 import StatusBadge from '../../components/common/StatusBadge';
+import TeamLeadersCard from '../../components/common/TeamLeadersCard';
+import LastWeekTopPerformersCard from '../../components/common/LastWeekTopPerformersCard';
+import HrProfileSpotlightCarousel from '../../components/common/HrProfileSpotlightCarousel';
 import UpdateStatusModal from '../../components/modals/UpdateStatusModal';
 import ScheduleInterviewModal from '../../components/modals/ScheduleInterviewModal';
 import reportService from '../../services/reportService';
@@ -28,7 +31,11 @@ import {
   getRecentMonthOptions,
   getActiveDateRangeSubtext,
   computeBranchLeaderboardStats,
+  filterApplicationsByProcess,
+  isTrainingProcessApp,
 } from '../../constants/leaderboardHelper';
+import AdminTlReportsScreen from './AdminTlReportsScreen';
+import AdminWfhScreen from './AdminWfhScreen';
 
 const CLOSED_STATUSES = ['selected', 'closed', 'joined', 'joined manipal', 'converted', 'hired'];
 
@@ -147,13 +154,15 @@ const getBankAppCategoryStatus = (app, interviewsList = []) => {
   return 'processing';
 };
 
-export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
+export default function AdminDashboardScreen({ navigation, onNavigateTab, currentUser = { id: 'admin', role: 'admin' } }) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [kpis, setKpis] = useState(null);
   const [allApplications, setAllApplications] = useState([]);
   const [jobs, setJobs] = useState([]);
   const [hrs, setHrs] = useState([]);
+  const [allAgents, setAllAgents] = useState([]);
+  const [clickStats, setClickStats] = useState(null);
   const [interviews, setInterviews] = useState([]);
   const [branchManagers, setBranchManagers] = useState([]);
   const [teamLeaders, setTeamLeaders] = useState([]);
@@ -162,6 +171,10 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
   // Sub-views
   const [viewUpcomingIncentives, setViewUpcomingIncentives] = useState(false);
   const [selectedHrForUpcoming, setSelectedHrForUpcoming] = useState(null);
+  const [walletSummary, setWalletSummary] = useState({ totalPayable: 0, totalEarned: 0, totalPaid: 0, usersCount: 0, users: [] });
+  const [viewIncentivePayouts, setViewIncentivePayouts] = useState(false);
+  const [incentivePayoutSearch, setIncentivePayoutSearch] = useState('');
+  const [expandedWalletUserId, setExpandedWalletUserId] = useState(null);
   const [selectedBankForDashboard, setSelectedBankForDashboard] = useState(null);
   const [selectedBankJobRole, setSelectedBankJobRole] = useState(null);
   const [dashboardBankStatusFilter, setDashboardBankStatusFilter] = useState('all');
@@ -169,6 +182,7 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
 
   // Leaderboard Date Filter
   const [leaderboardDateFilter, setLeaderboardDateFilter] = useState('today');
+  const [leaderboardProcessFilter, setLeaderboardProcessFilter] = useState('all'); // 'all' | 'regular' | 'training'
   const [leaderboardCustomMonth, setLeaderboardCustomMonth] = useState(() => {
     const now = new Date();
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
@@ -178,6 +192,8 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
   const [selectedBranchForProjects, setSelectedBranchForProjects] = useState(null);
   const [branchProjectsModalVisible, setBranchProjectsModalVisible] = useState(false);
   const [branchProjectsTab, setBranchProjectsTab] = useState('projects'); // 'projects' | 'employees'
+  const [tlReportsModalVisible, setTlReportsModalVisible] = useState(false);
+  const [wfhModalVisible, setWfhModalVisible] = useState(false);
   const [expandedProjectId, setExpandedProjectId] = useState(null);
   const [expandedMemberName, setExpandedMemberName] = useState(null);
 
@@ -188,57 +204,55 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
 
   const fetchDashboardData = useCallback(async () => {
     try {
-      const [kpiRes, appsRes, jobsRes, hrsRes, interviewsRes, bmRes, tlRes, itRes] = await Promise.allSettled([
-        reportService.getKpis(),
-        applicationService.getAllApplications({ limit: 500 }),
-        jobService.getJobs({ limit: 100 }),
-        hrService.getHrs(),
-        interviewService.getInterviews(),
-        apiClient.get('/api/users/branch-managers'),
-        apiClient.get('/api/users/team-leaders'),
-        apiClient.get('/api/branch-it-projects'),
+      // Load KPIs first so Home screen renders immediately without waiting for all 9 endpoints
+      const fastKpi = reportService.getKpis().then((kData) => {
+        setKpis(kData?.kpis ? kData : { kpis: kData || {} });
+        setLoading(false);
+      }).catch(() => {});
+
+      const restPromise = Promise.allSettled([
+        applicationService.getAllApplications({}, true).then((appsData) => {
+          const appsList = Array.isArray(appsData) ? appsData : (appsData?.applications || []);
+          setAllApplications(appsList);
+        }),
+        jobService.getJobs().then((jobsData) => {
+          setJobs(Array.isArray(jobsData) ? jobsData : (jobsData?.jobs || []));
+        }),
+        hrService.getHrs().then((hrsData) => {
+          setHrs(Array.isArray(hrsData) ? hrsData : (hrsData?.hrs || []));
+        }),
+        apiClient.get('/api/users/agents/all').then((res) => {
+          setAllAgents(Array.isArray(res?.data) ? res.data : []);
+        }).catch(() => {}),
+        apiClient.get('/api/users/stats/clicks').then((res) => {
+          if (res?.data) setClickStats(res.data);
+        }).catch(() => {}),
+        interviewService.getInterviews().then((intData) => {
+          setInterviews(Array.isArray(intData) ? intData : (intData?.interviews || []));
+        }),
+        apiClient.get('/api/users/branch-managers').then((res) => {
+          const bmsData = res?.data;
+          setBranchManagers(Array.isArray(bmsData) ? bmsData : []);
+        }),
+        apiClient.get('/api/users/team-leaders').then((res) => {
+          const tlsData = res?.data;
+          setTeamLeaders(Array.isArray(tlsData) ? tlsData : []);
+        }),
+        apiClient.get('/api/branch-it-projects').then((res) => {
+          const itData = res?.data;
+          setItProjects(Array.isArray(itData) ? itData : []);
+        }),
+        apiClient.get('/api/wallet/admin/summary').then((res) => {
+          const wsData = res?.data;
+          if (wsData && typeof wsData.totalPayable === 'number') {
+            setWalletSummary(wsData);
+          }
+        }),
       ]);
 
-      if (kpiRes.status === 'fulfilled') {
-        const kData = kpiRes.value;
-        setKpis(kData?.kpis ? kData : { kpis: kData || {} });
-      }
-
-      if (appsRes.status === 'fulfilled') {
-        const appsData = appsRes.value;
-        const appsList = Array.isArray(appsData) ? appsData : (appsData?.applications || []);
-        setAllApplications(appsList);
-      }
-
-      if (jobsRes.status === 'fulfilled') {
-        const jobsData = jobsRes.value;
-        setJobs(Array.isArray(jobsData) ? jobsData : (jobsData?.jobs || []));
-      }
-
-      if (hrsRes.status === 'fulfilled') {
-        const hrsData = hrsRes.value;
-        setHrs(Array.isArray(hrsData) ? hrsData : (hrsData?.hrs || []));
-      }
-
-      if (interviewsRes.status === 'fulfilled') {
-        const intData = interviewsRes.value;
-        setInterviews(Array.isArray(intData) ? intData : (intData?.interviews || []));
-      }
-
-      if (bmRes.status === 'fulfilled') {
-        const bmsData = bmRes.value?.data;
-        setBranchManagers(Array.isArray(bmsData) ? bmsData : []);
-      }
-
-      if (tlRes.status === 'fulfilled') {
-        const tlsData = tlRes.value?.data;
-        setTeamLeaders(Array.isArray(tlsData) ? tlsData : []);
-      }
-
-      if (itRes.status === 'fulfilled') {
-        const itData = itRes.value?.data;
-        setItProjects(Array.isArray(itData) ? itData : []);
-      }
+      await Promise.race([fastKpi, restPromise]);
+      setLoading(false);
+      await restPromise;
     } catch (err) {
       console.log('Error fetching admin dashboard data:', err);
     } finally {
@@ -274,13 +288,12 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
     return uniqueCandidates.size > 0 ? uniqueCandidates.size : validApplications.length;
   }, [kpis, validApplications]);
 
-  // Processing Count
+  // Processing Count (matching Web AdminDashboard)
   const processingCount = useMemo(() => {
     return validApplications.filter((a) => {
       const s = String(a.status || '').toLowerCase().trim();
       return (
-        !CLOSED_STATUSES.includes(s) &&
-        !['rejected', 'not interested'].includes(s) &&
+        !['selected', 'converted', 'rejected', 'not interested', 'interview scheduled'].includes(s) &&
         !s.includes('interview') &&
         !s.includes('document')
       );
@@ -388,27 +401,42 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
     ).length;
   }, [manipalPayoutCandidates]);
 
-  // Click Stats
+  // Click Stats (matching Web AdminDashboard)
   const totalHrClicks = useMemo(() => {
     return hrs.reduce((sum, h) => sum + (Number(h.linkClicks) || 0), 0);
   }, [hrs]);
 
-  const effectiveDirectClicks = useMemo(() => {
+  const totalAgentClicks = useMemo(() => {
+    return allAgents.reduce((sum, a) => sum + (Number(a.linkClicks) || 0), 0);
+  }, [allAgents]);
+
+  const directAppsCount = useMemo(() => {
     return validApplications.filter((a) => !a.referredBy || a.referredBy === 'DIRECT').length;
   }, [validApplications]);
 
-  const grandTotalClicks = totalHrClicks + effectiveDirectClicks;
+  const recordedDirectClicks = clickStats?.directClicks ?? (kpis?.kpis?.directLinkClicks || 0);
+  const effectiveDirectClicks = Math.max(recordedDirectClicks, directAppsCount);
+  const grandTotalClicks = totalHrClicks + totalAgentClicks + effectiveDirectClicks;
 
-  // HR Upcoming Incentives Calculation
+  const isCandidateClosedForIncentive = (app) => {
+    if (!app) return false;
+    const s = String(app.status || '').toLowerCase().trim();
+    if (['payment pending', 'unpaid', 'rejected', 'not interested', 'cancelled', 'selected', 'l1 selected', 'l2 selected'].includes(s) || s.includes('select')) return false;
+    return ['closed', 'joined', 'joined manipal', 'converted', 'hired', 'enrollment'].includes(s) ||
+      s.includes('closed') || s.includes('joined') || s.includes('hired');
+  };
+
+  // HR Upcoming Incentives Calculation (matching Web AdminDashboard)
   const upcomingIncentivesData = useMemo(() => {
+    const allReferrers = [...(hrs || []), ...(allAgents || [])];
     const results = [];
-    (hrs || []).forEach((hr) => {
+    allReferrers.forEach((referrer) => {
       let upcomingAmount = 0;
       let upcomingCount = 0;
       const upcomingApps = [];
 
-      const hrCode = String(hr.referralCode || '').toLowerCase();
-      const agentCodes = Array.isArray(hr.agentCodes) ? hr.agentCodes : [];
+      const hrCode = String(referrer.referralCode || '').toLowerCase();
+      const agentCodes = Array.isArray(referrer.agentCodes) ? referrer.agentCodes : [];
       const matchCodes = [hrCode, ...agentCodes].filter(Boolean);
 
       const hrApps = validApplications.filter((a) =>
@@ -416,32 +444,43 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
       );
 
       hrApps.forEach((app) => {
-        const s = String(app.status || '').toLowerCase().trim();
-        const isClosed = CLOSED_STATUSES.includes(s) || ['rejected', 'not interested'].includes(s);
-        if (isClosed) return;
+        const isClosed = isCandidateClosedForIncentive(app);
+        const isRejected = ['rejected', 'not interested'].includes(String(app.status || '').toLowerCase().trim());
+        if (isClosed || isRejected) return;
 
-        const job = jobs.find((j) => String(j.id) === String(app.jobId));
-        let amount = 0;
-        if (job) {
-          const cat = String(job.category || job.categoryId || '').toLowerCase();
-          if (cat.includes('it') || cat.includes('training')) {
-            amount = 10000;
-          } else {
-            amount = Number(job.baseIncentive || job.incentiveAmount || 500);
+        let amt = (referrer.role === 'agent' || referrer.role === 'franchise')
+          ? app.agentIncentiveAmount
+          : app.incentiveAmount;
+
+        if (!Number(amt)) {
+          let job = jobs.find((j) => String(j.id) === String(app.jobId));
+          if (!job) {
+            job = jobs.find(
+              (j) =>
+                (j.title || '').trim().toLowerCase() === (app.jobTitle || '').trim().toLowerCase() &&
+                (j.companyName || '').trim().toLowerCase() === (app.companyName || '').trim().toLowerCase()
+            );
           }
-        } else {
-          amount = 500;
+          if (job) {
+            const isPaid = Number(app.paymentAmount) >= 1499 || job.isFicFlow;
+            if (referrer.role === 'agent' || referrer.role === 'franchise') {
+              amt = isPaid ? (Number(job.partnerIncentivePaid) || 0) : (Number(job.partnerIncentiveFree) || 0);
+            } else {
+              amt = isPaid ? (Number(job.hrIncentivePaid) || 0) : (Number(job.hrIncentiveFree) || 0);
+            }
+          }
         }
 
+        const amount = Number(amt) || 0;
         upcomingCount++;
         upcomingAmount += amount;
         upcomingApps.push(app);
       });
 
-      if (upcomingCount > 0 || upcomingAmount > 0) {
+      if (upcomingCount > 0) {
         results.push({
-          hr,
-          hrName: hr.name || 'HR Partner',
+          hr: referrer,
+          hrName: referrer.name || 'HR Partner',
           upcomingCount,
           upcomingAmount,
           applications: upcomingApps,
@@ -450,25 +489,42 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
     });
 
     return results.sort((a, b) => b.upcomingAmount - a.upcomingAmount);
-  }, [hrs, validApplications, jobs]);
+  }, [hrs, allAgents, validApplications, jobs]);
 
   const upcomingIncentives = useMemo(() => {
     return upcomingIncentivesData.reduce((sum, item) => sum + item.upcomingAmount, 0);
   }, [upcomingIncentivesData]);
 
-  // Dynamic Date Filtered Applications for Leaderboards
-  const filteredLeaderboardApps = useMemo(() => {
+  // Dynamic Date & Process Filtered Applications for Leaderboards
+  const dateFilteredLeaderboardApps = useMemo(() => {
     return filterApplicationsByDate(validApplications, leaderboardDateFilter, leaderboardCustomMonth);
   }, [validApplications, leaderboardDateFilter, leaderboardCustomMonth]);
 
+  const lbRegularCount = useMemo(() => {
+    return dateFilteredLeaderboardApps.filter((a) => !isTrainingProcessApp(a)).length;
+  }, [dateFilteredLeaderboardApps]);
+
+  const lbTrainingCount = useMemo(() => {
+    return dateFilteredLeaderboardApps.filter((a) => isTrainingProcessApp(a)).length;
+  }, [dateFilteredLeaderboardApps]);
+
+  const filteredLeaderboardApps = useMemo(() => {
+    return filterApplicationsByProcess(dateFilteredLeaderboardApps, leaderboardProcessFilter);
+  }, [dateFilteredLeaderboardApps, leaderboardProcessFilter]);
+
   const filteredClosedApps = useMemo(() => {
-    return filterClosedApplicationsByDate(validApplications, leaderboardDateFilter, leaderboardCustomMonth);
-  }, [validApplications, leaderboardDateFilter, leaderboardCustomMonth]);
+    const byDate = filterClosedApplicationsByDate(validApplications, leaderboardDateFilter, leaderboardCustomMonth);
+    return filterApplicationsByProcess(byDate, leaderboardProcessFilter);
+  }, [validApplications, leaderboardDateFilter, leaderboardCustomMonth, leaderboardProcessFilter]);
 
   // Leaderboard Stats: Top Sourced & Top Closers per HR
   const hrLeaderboardStats = useMemo(() => {
     return hrs
       .filter((hr) => hr.name !== '__FOLLOW_UP_HR_MARKER__' && !String(hr.email || '').startsWith('fu_'))
+      .filter((hr) => {
+        if (leaderboardProcessFilter === 'all') return true;
+        return (hr.processType || 'regular') === leaderboardProcessFilter;
+      })
       .map((hr) => {
         const hrCode = String(hr.referralCode || '').toLowerCase().trim();
 
@@ -496,7 +552,7 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
           totalClosed: closed.length,
         };
       });
-  }, [hrs, filteredLeaderboardApps, filteredClosedApps]);
+  }, [hrs, filteredLeaderboardApps, filteredClosedApps, leaderboardProcessFilter]);
 
   // Branch Leaderboard Stats
   const branchLeaderboardStats = useMemo(() => {
@@ -608,6 +664,7 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
           role: p.memberRole || 'Developer',
           status: p.status || 'In Progress',
           deadline: p.deadline || '',
+          projectLink: p.projectLink || '',
         });
       });
       const groupedMembers = Array.from(memberMap.values());
@@ -967,6 +1024,18 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
       onPress: () => onNavigateTab && onNavigateTab('applications', 'Document Submission'),
     },
     {
+      id: 'enrollment',
+      iconText: '📝',
+      value: validApplications.filter(a => String(a.status || '').toLowerCase().trim() === 'enrollment').length,
+      label: 'Enrollment',
+      bg: '#eef2ff',
+      border: '#a5b4fc',
+      iconBg: '#e0e7ff',
+      valueColor: '#312e81',
+      labelColor: '#312e81',
+      onPress: () => onNavigateTab && onNavigateTab('applications', 'Enrollment'),
+    },
+    {
       id: 'selected',
       iconText: '🎯',
       value: selectedCount,
@@ -1022,7 +1091,7 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
       iconText: '🖱️',
       value: grandTotalClicks.toLocaleString('en-IN'),
       label: 'Total Link Clicks',
-      subText: `HRs: ${totalHrClicks} • Direct: ${effectiveDirectClicks}`,
+      subText: `HRs: ${totalHrClicks + totalAgentClicks} • Direct: ${effectiveDirectClicks}`,
       bg: '#eef2ff',
       border: '#c7d2fe',
       iconBg: '#e0e7ff',
@@ -1044,6 +1113,23 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
       onPress: () => onNavigateTab && onNavigateTab('applications'),
     },
     {
+      id: 'incentive_payouts',
+      iconText: '💸',
+      value: `₹${(walletSummary.totalPayable || 0).toLocaleString('en-IN')}`,
+      label: 'Incentive Payouts',
+      subText: `👥 ${walletSummary.usersCount || 0} HRs • Paid: ₹${(walletSummary.totalPaid || 0).toLocaleString('en-IN')}`,
+      bg: '#fff7ed',
+      border: '#fed7aa',
+      iconBg: '#ffedd5',
+      valueColor: '#7c2d12',
+      labelColor: '#7c2d12',
+      onPress: () => {
+        setExpandedWalletUserId(null);
+        setIncentivePayoutSearch('');
+        setViewIncentivePayouts(true);
+      },
+    },
+    {
       id: 'ads',
       iconText: '📢',
       value: 'Ads & Leads',
@@ -1062,6 +1148,139 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
   const kpiRows = [];
   for (let i = 0; i < kpiCards.length; i += 2) {
     kpiRows.push(kpiCards.slice(i, i + 2));
+  }
+
+  // -------------------------------------------------------------
+  // VIEW: INCENTIVE PAYOUTS BREAKDOWN SCREEN
+  // -------------------------------------------------------------
+  if (viewIncentivePayouts) {
+    const filteredWalletUsers = (walletSummary.users || []).filter((u) => {
+      const q = incentivePayoutSearch.trim().toLowerCase();
+      if (!q) return true;
+      return (
+        (u.name || '').toLowerCase().includes(q) ||
+        (u.referralCode || '').toLowerCase().includes(q) ||
+        (u.credits || []).some((c) => (c.candidateName || '').toLowerCase().includes(q))
+      );
+    });
+
+    return (
+      <View style={styles.container}>
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+        >
+          <View style={styles.headerBanner}>
+            <View style={styles.headerTitleWrap}>
+              <Text style={styles.bannerTitle}>Incentive Payouts ({walletSummary.usersCount || 0})</Text>
+              <Text style={styles.bannerSub}>
+                To Pay: ₹{(walletSummary.totalPayable || 0).toLocaleString('en-IN')} • Earned: ₹{(walletSummary.totalEarned || 0).toLocaleString('en-IN')} • Paid: ₹{(walletSummary.totalPaid || 0).toLocaleString('en-IN')}
+              </Text>
+            </View>
+            <TouchableOpacity
+              style={styles.upcomingBackBtn}
+              onPress={() => setViewIncentivePayouts(false)}
+              activeOpacity={0.7}
+            >
+              <Text style={styles.upcomingBackBtnText}>← Back to Dashboard</Text>
+            </TouchableOpacity>
+          </View>
+
+          <View style={{ backgroundColor: '#ffffff', borderRadius: 12, padding: 10, marginBottom: 12, borderWidth: 1, borderColor: '#e2e8f0' }}>
+            <TextInput
+              value={incentivePayoutSearch}
+              onChangeText={setIncentivePayoutSearch}
+              placeholder="Search HR / Partner name, code, or candidate..."
+              placeholderTextColor="#94a3b8"
+              style={{ fontSize: 13, color: '#0f172a', paddingVertical: 4, paddingHorizontal: 6 }}
+            />
+          </View>
+
+          <View style={styles.upcomingCardContainer}>
+            <View style={styles.upcomingTableHeader}>
+              <Text style={[styles.upcomingThText, { flex: 1.4 }]}>HR / Partner</Text>
+              <Text style={[styles.upcomingThText, { flex: 1, textAlign: 'right' }]}>Wallet (To Pay)</Text>
+            </View>
+            {filteredWalletUsers.length === 0 ? (
+              <View style={styles.upcomingEmptyBox}>
+                <Text style={styles.upcomingEmptyText}>No incentive payout records found.</Text>
+              </View>
+            ) : (
+              filteredWalletUsers.map((u) => {
+                const isExpanded = expandedWalletUserId === u.userId;
+                return (
+                  <View key={u.userId} style={{ borderBottomWidth: 1, borderBottomColor: '#f1f5f9' }}>
+                    <TouchableOpacity
+                      style={styles.upcomingHrRow}
+                      onPress={() => setExpandedWalletUserId(isExpanded ? null : u.userId)}
+                      activeOpacity={0.7}
+                    >
+                      <View style={{ flex: 1.4, paddingRight: 8 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                          <Text style={styles.upcomingHrName}>{u.name}</Text>
+                          <View style={styles.upcomingRoleBadge}>
+                            <Text style={styles.upcomingRoleText}>{String(u.role || 'HR').toUpperCase()}</Text>
+                          </View>
+                        </View>
+                        <Text style={styles.upcomingHrCode}>{u.referralCode || 'N/A'}</Text>
+                        <Text style={{ fontSize: 11, color: '#2563eb', fontWeight: '600', marginTop: 2 }}>
+                          {u.creditCount || 0} Selected {u.creditCount === 1 ? 'Candidate' : 'Candidates'} {isExpanded ? '▲' : '▼'}
+                        </Text>
+                      </View>
+                      <View style={{ flex: 1, alignItems: 'flex-end', justifyContent: 'center' }}>
+                        <Text style={[styles.upcomingAmountText, { color: '#c2410c' }]}>₹{(u.walletBalance || 0).toLocaleString('en-IN')}</Text>
+                        <Text style={styles.upcomingCountText}>Paid: ₹{(u.totalWithdrawn || 0).toLocaleString('en-IN')}</Text>
+                      </View>
+                    </TouchableOpacity>
+                    {isExpanded && (
+                      <View style={{ backgroundColor: '#fffbeb', padding: 10, paddingHorizontal: 14 }}>
+                        {(u.credits || []).map((c) => {
+                          const closedLabel = c.closedDate
+                            ? new Date(c.closedDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+                            : '';
+                          return (
+                            <View
+                              key={c.id}
+                              style={{
+                                flexDirection: 'row',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                paddingVertical: 7,
+                                borderBottomWidth: 1,
+                                borderBottomColor: '#fde68a',
+                              }}
+                            >
+                              <View style={{ flex: 1, paddingRight: 8 }}>
+                                <Text style={{ fontSize: 12.5, fontWeight: '700', color: '#0f172a' }}>
+                                  {c.candidateName || 'Candidate'}
+                                </Text>
+                                <Text style={{ fontSize: 11, color: '#1d4ed8', fontWeight: '600', marginTop: 2 }}>
+                                  {c.bankName ? `🏦 ${c.bankName}` : '🏦 Bank N/A'}{c.jobTitle ? `  •  💼 ${c.jobTitle}` : ''}
+                                </Text>
+                                {closedLabel ? (
+                                  <Text style={{ fontSize: 10.5, color: '#64748b', marginTop: 1 }}>
+                                    📅 Closed: {closedLabel}
+                                  </Text>
+                                ) : null}
+                              </View>
+                              <Text style={{ fontSize: 12.5, fontWeight: '700', color: '#059669' }}>
+                                +₹{(c.amount || 0).toLocaleString('en-IN')}
+                              </Text>
+                            </View>
+                          );
+                        })}
+                      </View>
+                    )}
+                  </View>
+                );
+              })
+            )}
+          </View>
+        </ScrollView>
+      </View>
+    );
   }
 
   // -------------------------------------------------------------
@@ -1156,7 +1375,7 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
                 <View key={app.id || app._id} style={styles.appCard}>
                   <View style={styles.cardTopRow}>
                     <Text style={styles.appNumberText}>{app.applicationNumber || `#APP-${String(app.id || app._id).slice(-6)}`}</Text>
-                    <StatusBadge status={app.status || 'Applied'} size="small" />
+                    <StatusBadge status={app.status || 'Applied'} size="small" app={app} />
                   </View>
                   <Text style={styles.candidateName}>{app.candidateName || app.candidateDetails?.name || 'Candidate'}</Text>
                   <Text style={styles.jobTitle}>{app.jobTitle || 'Role'}</Text>
@@ -1538,7 +1757,7 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
                   <View key={app.id || app._id} style={styles.appCard}>
                     <View style={styles.cardTopRow}>
                       <Text style={styles.appNumberText}>{appNumber}</Text>
-                      <StatusBadge status={app.status || 'Applied'} size="small" />
+                      <StatusBadge status={app.status || 'Applied'} size="small" app={app} />
                     </View>
 
                     <Text style={styles.candidateName}>
@@ -1693,6 +1912,11 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
             <Text style={styles.refreshIcon}>🔄</Text>
             <Text style={styles.refreshBtnText}>Refresh Stats</Text>
           </TouchableOpacity>
+        </View>
+
+        {/* 4-Slide Hero Carousel (Last Month Close, Upcoming Closures, This Month, Today) */}
+        <View style={{ paddingHorizontal: 16, paddingTop: 14 }}>
+          <HrProfileSpotlightCarousel hrs={hrs} allApplications={allApplications} currentUser={currentUser} showAllBranches={true} autoPlay={false} />
         </View>
 
         {/* 11 KPI Cards in 2-Column Mobile-Adaptive Grid */}
@@ -1850,6 +2074,41 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
           </TouchableOpacity>
         </View>
 
+        {/* 📌 Process Filter Toggle Bar (All | Regular Process | Training Process) */}
+        <View style={[styles.leaderboardFilterWrap, { marginBottom: 8 }]}>
+          <View style={styles.leaderboardFilterHeader}>
+            <Text style={styles.leaderboardFilterTitle}>📌 Process Type</Text>
+          </View>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.leaderboardChipsContainer}
+          >
+            {[
+              { id: 'all', label: `All (${dateFilteredLeaderboardApps.length})`, activeBg: '#1e293b' },
+              { id: 'regular', label: `💼 Regular Process (${lbRegularCount})`, activeBg: '#2563eb' },
+              { id: 'training', label: `🎓 Training Process (${lbTrainingCount})`, activeBg: '#831843' },
+            ].map((tab) => {
+              const active = leaderboardProcessFilter === tab.id;
+              return (
+                <TouchableOpacity
+                  key={tab.id}
+                  style={[
+                    styles.leaderboardChip,
+                    active && { backgroundColor: tab.activeBg, borderColor: tab.activeBg },
+                  ]}
+                  onPress={() => setLeaderboardProcessFilter(tab.id)}
+                  activeOpacity={0.7}
+                >
+                  <Text style={[styles.leaderboardChipText, active && { color: '#ffffff' }]}>
+                    {tab.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+        </View>
+
         {/* 📅 Period Filter Chips Bar for Leaderboards */}
         <View style={styles.leaderboardFilterWrap}>
           <View style={styles.leaderboardFilterHeader}>
@@ -1902,6 +2161,82 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
             </ScrollView>
           )}
         </View>
+
+        {/* 📋 TL Daily Team Reports Banner */}
+        <TouchableOpacity
+          style={{
+            backgroundColor: '#1e3a8a',
+            borderRadius: 14,
+            padding: 16,
+            marginBottom: 14,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            shadowColor: '#1e3a8a',
+            shadowOpacity: 0.2,
+            shadowRadius: 6,
+            elevation: 3,
+          }}
+          onPress={() => setTlReportsModalVisible(true)}
+          activeOpacity={0.85}
+        >
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: '#fff', fontSize: 16, fontWeight: '800' }}>
+              📋 TL Daily Team Reports
+            </Text>
+            <Text style={{ color: '#bfdbfe', fontSize: 12, marginTop: 3 }}>
+              View Krishnagiri & Bengaluru daily applied, absents & closers
+            </Text>
+          </View>
+          <View
+            style={{
+              backgroundColor: 'rgba(255,255,255,0.2)',
+              paddingHorizontal: 12,
+              paddingVertical: 7,
+              borderRadius: 8,
+            }}
+          >
+            <Text style={{ color: '#fff', fontSize: 12, fontWeight: '700' }}>View →</Text>
+          </View>
+        </TouchableOpacity>
+
+        {/* 🏠 Work From Home (WFH) HRs Banner */}
+        <TouchableOpacity
+          style={{
+            backgroundColor: '#0f766e',
+            borderRadius: 14,
+            padding: 16,
+            marginBottom: 14,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            shadowColor: '#0f766e',
+            shadowOpacity: 0.2,
+            shadowRadius: 6,
+            elevation: 3,
+          }}
+          onPress={() => setWfhModalVisible(true)}
+          activeOpacity={0.85}
+        >
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: '#fff', fontSize: 16, fontWeight: '800' }}>
+              🏠 WFH (Work From HR)
+            </Text>
+            <Text style={{ color: '#ccfbf1', fontSize: 12, marginTop: 3 }}>
+              View & manage Work From Home HRs across all branches
+            </Text>
+          </View>
+          <View
+            style={{
+              backgroundColor: 'rgba(255,255,255,0.2)',
+              paddingHorizontal: 12,
+              paddingVertical: 7,
+              borderRadius: 8,
+            }}
+          >
+            <Text style={{ color: '#fff', fontSize: 12, fontWeight: '700' }}>View →</Text>
+          </View>
+        </TouchableOpacity>
 
         {/* SECTION 1: 🏢 Branch Top Applications Received */}
         <View style={styles.leaderboardCard}>
@@ -2006,6 +2341,23 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
           </View>
         </View>
 
+        {/* SECTION 1.5: 👑 Team Leaders (Mon - Sat + TL History) */}
+        <TeamLeadersCard
+          hrStatsList={hrLeaderboardStats}
+          teamLeaders={teamLeaders}
+          activeRangeSubtext={activeRangeSubtext}
+          processFilter={leaderboardProcessFilter}
+        />
+
+        {/* SECTION 1.6: 🌟 Last Week Top Performers (Admin chooses 1 per branch) */}
+        <LastWeekTopPerformersCard
+          hrs={hrs}
+          branchManagers={branchManagers}
+          isAdmin={true}
+          processFilter={leaderboardProcessFilter}
+          onSelectHr={(hr) => onNavigateTab && onNavigateTab('employees', 'all', hr)}
+        />
+
         {/* SECTION 2: 🚀 Top Applications Received (HRs) */}
         <View style={styles.leaderboardCard}>
           <View style={styles.leaderboardHeader}>
@@ -2018,6 +2370,7 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
             </Text>
           </View>
 
+          <ScrollView style={{ maxHeight: 335 }} nestedScrollEnabled={true} showsVerticalScrollIndicator={true}>
           <View style={styles.leaderboardList}>
             {topApplicationsReceived.map((hr, idx) => {
               const hasCount = Number(hr.totalSourced || 0) > 0;
@@ -2090,6 +2443,7 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
               );
             })}
           </View>
+          </ScrollView>
         </View>
 
         {/* SECTION 2: 🏆 Top Closers (Hired/Selected/Joined) */}
@@ -2104,6 +2458,7 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
             </Text>
           </View>
 
+          <ScrollView style={{ maxHeight: 335 }} nestedScrollEnabled={true} showsVerticalScrollIndicator={true}>
           <View style={styles.leaderboardList}>
             {topClosers.map((hr, idx) => {
               const hasCount = Number(hr.totalClosed || 0) > 0;
@@ -2176,6 +2531,7 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
               );
             })}
           </View>
+          </ScrollView>
         </View>
 
         {/* SECTION 3: 🏦 Select a Bank to View Candidates (10 Corporate Banks) */}
@@ -2314,6 +2670,24 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
           fetchDashboardData();
         }}
       />
+
+      {/* 📋 TL Daily Team Reports Modal */}
+      <Modal
+        visible={tlReportsModalVisible}
+        animationType="slide"
+        onRequestClose={() => setTlReportsModalVisible(false)}
+      >
+        <AdminTlReportsScreen onClose={() => setTlReportsModalVisible(false)} />
+      </Modal>
+
+      {/* 🏠 WFH HRs Modal */}
+      <Modal
+        visible={wfhModalVisible}
+        animationType="slide"
+        onRequestClose={() => setWfhModalVisible(false)}
+      >
+        <AdminWfhScreen onClose={() => setWfhModalVisible(false)} currentUser={currentUser} />
+      </Modal>
 
       {/* 💻 Branch IT Projects & Team Members Drilldown Modal */}
       <Modal
@@ -2560,6 +2934,20 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab }) {
                                 <View style={{ flex: 1, paddingRight: 6 }}>
                                   <Text style={styles.itEmpProjItemTitle}>{ep.name}</Text>
                                   <Text style={styles.itEmpProjItemRole}>Role: {ep.role || emp.role}</Text>
+                                  {!!ep.projectLink && (
+                                    <TouchableOpacity
+                                      onPress={() => {
+                                        const url = /^https?:\/\//i.test(ep.projectLink) ? ep.projectLink : `https://${ep.projectLink}`;
+                                        Linking.openURL(url).catch(() => {});
+                                      }}
+                                      style={{ marginTop: 6, alignSelf: 'flex-start', backgroundColor: '#eff6ff', borderWidth: 1, borderColor: '#bfdbfe', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4 }}
+                                      activeOpacity={0.7}
+                                    >
+                                      <Text style={{ fontSize: 11, fontWeight: '700', color: '#1d4ed8' }} numberOfLines={1}>
+                                        🔗 {ep.projectLink}
+                                      </Text>
+                                    </TouchableOpacity>
+                                  )}
                                 </View>
                                 <View
                                   style={[

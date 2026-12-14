@@ -1,8 +1,12 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { theme } from '../../styles/theme';
+import FicClosedSeal, { isCandidateSelected } from './FicClosedSeal';
 
-export default function StatusBadge({ status, size = 'normal' }) {
+export default function StatusBadge({ status, size = 'normal', app }) {
+  if (app && isCandidateSelected(status || app.status)) {
+    return <FicClosedSeal app={app} />;
+  }
   const s = (status || '').toLowerCase();
   
   let bgColor = theme.colors.border;

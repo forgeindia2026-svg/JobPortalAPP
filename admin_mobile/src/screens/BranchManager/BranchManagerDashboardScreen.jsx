@@ -15,10 +15,16 @@ import {
 } from 'react-native';
 import apiClient from '../../services/api';
 import AdminHeader from '../../components/common/AdminHeader';
+import FicClosedSeal, { isCandidateSelected } from '../../components/common/FicClosedSeal';
 import OffersTargetsScreen from '../OffersTargets/OffersTargetsScreen';
 import BranchItProjectsScreen from './BranchItProjectsScreen';
 import BranchManagerAdsScreen from './BranchManagerAdsScreen';
 import AdminBankProofsScreen from '../Admin/AdminBankProofsScreen';
+import AssetsScreen from '../Common/AssetsScreen';
+import HrAttendanceSalaryScreen from '../Common/HrAttendanceSalaryScreen';
+import OfficeExpensesScreen from '../Common/OfficeExpensesScreen';
+import ItTeamAdminScreen from '../Common/ItTeamAdminScreen';
+import QuickAttendanceBar from '../../components/common/QuickAttendanceBar';
 import {
   computeHrLeaderboardStats,
   LEADERBOARD_DATE_FILTERS,
@@ -132,7 +138,7 @@ export default function BranchManagerDashboardScreen({ currentUser, onLogout }) 
 
   // Add HR Modal
   const [hrModalVisible, setHrModalVisible] = useState(false);
-  const [hrForm, setHrForm] = useState({ name: '', email: '', password: '', mobile: '', teamLeaderId: '' });
+  const [hrForm, setHrForm] = useState({ name: '', email: '', password: '', mobile: '', teamLeaderId: '', role: 'hr' });
   const [hrSaving, setHrSaving] = useState(false);
 
   // Status update modal
@@ -244,12 +250,13 @@ export default function BranchManagerDashboardScreen({ currentUser, onLogout }) 
         teamLeaderId: hrForm.teamLeaderId || undefined,
         branchManagerId: currentUser?.id,
         branch: currentUser?.branch || 'Main Branch',
+        role: hrForm.role || 'hr',
       });
       Alert.alert(
         'Success',
         `HR "${res.data?.name || hrForm.name}" created successfully!\nReferral Code: ${res.data?.referralCode || ''}`
       );
-      setHrForm({ name: '', email: '', password: '', mobile: '', teamLeaderId: '' });
+      setHrForm({ name: '', email: '', password: '', mobile: '', teamLeaderId: '', role: 'hr' });
       setHrModalVisible(false);
       loadData();
     } catch (err) {
@@ -551,6 +558,11 @@ export default function BranchManagerDashboardScreen({ currentUser, onLogout }) 
             { key: 'it_projects', label: '💻 IT Team' },
             { key: 'bank_proofs', label: '💳 Bank Proofs' },
             { key: 'ads', label: adSuggestions.length > 0 ? `📢 Branch Ads (${adSuggestions.length} New)` : '📢 Branch Ads' },
+            { key: 'assets', label: '📦 Assets' },
+            { key: 'hr_attendance', label: '⏰ Attendance' },
+            { key: 'hr_salary', label: '💰 Salary' },
+            { key: 'office_expenses', label: '🧾 Expenses' },
+            { key: 'it_team_reports', label: '💻 IT Reports' },
             { key: 'incentives', label: '🎁 Incentives' },
             { key: 'offers_targets', label: '🔥 Offers & Targets' },
           ].map((t) => (
@@ -571,6 +583,32 @@ export default function BranchManagerDashboardScreen({ currentUser, onLogout }) 
         </ScrollView>
       </View>
 
+      {activeTab === 'assets' ? (
+        <AssetsScreen
+          currentUser={currentUser}
+          userRole="branch_manager"
+          branch={currentUser?.branch || cleanManagerBranch}
+        />
+      ) : activeTab === 'hr_attendance' || activeTab === 'hr_salary' ? (
+        <HrAttendanceSalaryScreen
+          currentUser={currentUser}
+          userRole="branch_manager"
+          branch={currentUser?.branch || cleanManagerBranch}
+          defaultSection={activeTab === 'hr_salary' ? 'salary' : 'attendance'}
+        />
+      ) : activeTab === 'office_expenses' ? (
+        <OfficeExpensesScreen
+          currentUser={currentUser}
+          userRole="branch_manager"
+          branch={currentUser?.branch || cleanManagerBranch}
+        />
+      ) : activeTab === 'it_team_reports' ? (
+        <ItTeamAdminScreen
+          currentUser={currentUser}
+          userRole="branch_manager"
+          branch={currentUser?.branch || cleanManagerBranch}
+        />
+      ) : (
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
@@ -750,6 +788,10 @@ export default function BranchManagerDashboardScreen({ currentUser, onLogout }) 
             {/* ===================== TAB 1: OVERVIEW ===================== */}
             {activeTab === 'overview' && (
               <View style={styles.tabContent}>
+                <QuickAttendanceBar
+                  currentUser={currentUser}
+                  onOpenFullAttendance={() => setActiveTab('hr_attendance')}
+                />
                 {/* Admin Recommendation Banner for Branch Ads */}
                 {adSuggestions.length > 0 && (
                   <View style={{
@@ -1436,11 +1478,15 @@ export default function BranchManagerDashboardScreen({ currentUser, onLogout }) 
                             </View>
                           </View>
 
-                          <View style={[styles.cardStatusBadge, { backgroundColor: badge.bg }]}>
-                            <Text style={[styles.cardStatusBadgeText, { color: badge.text }]}>
-                              ● {badge.label}
-                            </Text>
-                          </View>
+                          {isCandidateSelected(app.status) ? (
+                            <FicClosedSeal app={app} />
+                          ) : (
+                            <View style={[styles.cardStatusBadge, { backgroundColor: badge.bg }]}>
+                              <Text style={[styles.cardStatusBadgeText, { color: badge.text }]}>
+                                ● {badge.label}
+                              </Text>
+                            </View>
+                          )}
                         </View>
 
                         {/* Meta line: App ID on left, Applied Date on right */}
@@ -1713,6 +1759,7 @@ export default function BranchManagerDashboardScreen({ currentUser, onLogout }) 
             )}          </>
         )}
       </ScrollView>
+      )}
 
       {/* ===================== ADD TL MODAL ===================== */}
       <Modal visible={tlModalVisible} transparent animationType="slide">
@@ -1849,6 +1896,34 @@ export default function BranchManagerDashboardScreen({ currentUser, onLogout }) 
               </View>
             ) : null}
 
+            <View style={{ marginBottom: 12 }}>
+              <Text style={styles.modalLabel}>HR Work Type</Text>
+              <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
+                {[
+                  { key: 'hr', label: '🏢 Office HR' },
+                  { key: 'wfh_hr', label: '🏠 Work From HR' },
+                ].map((opt) => (
+                  <TouchableOpacity
+                    key={opt.key}
+                    style={[
+                      styles.statusSelectBtn,
+                      (hrForm.role || 'hr') === opt.key && styles.statusSelectBtnActive,
+                    ]}
+                    onPress={() => setHrForm({ ...hrForm, role: opt.key })}
+                  >
+                    <Text
+                      style={[
+                        styles.statusSelectText,
+                        (hrForm.role || 'hr') === opt.key && styles.statusSelectTextActive,
+                      ]}
+                    >
+                      {opt.label}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </View>
+
             <View style={styles.modalActions}>
               <TouchableOpacity
                 style={[styles.modalBtn, styles.cancelBtn]}
@@ -1894,6 +1969,7 @@ export default function BranchManagerDashboardScreen({ currentUser, onLogout }) 
                 'HR Screening',
                 'Interview Scheduled',
                 'Document Submission',
+                'Enrollment',
                 'Selected',
                 'Closed',
                 'Joined Manipal',

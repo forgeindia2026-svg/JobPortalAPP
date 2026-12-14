@@ -13,6 +13,9 @@ const BANK_LOGOS = {
   yes: require('../assets/images/logos/Yes_Bank_Logo.jpg'),
   hdfc: require('../assets/images/logos/Hdfc.jpg'),
   tata: require('../assets/images/logos/tata_aig.png'),
+  suryoday: require('../assets/images/logos/suryoday.webp'),
+  hero: require('../assets/images/logos/hero_housing_finance.webp'),
+  'hero housing finance': require('../assets/images/logos/hero_housing_finance.webp'),
 };
 
 const getBankLogo = (name) => {

@@ -405,6 +405,9 @@ export default function AdminIncentivesScreen() {
               placeholderTextColor="#94a3b8"
               value={searchQuery}
               onChangeText={setSearchQuery}
+              autoCapitalize="none"
+              returnKeyType="search"
+              blurOnSubmit={false}
               clearButtonMode="while-editing"
             />
             {searchQuery.length > 0 && (

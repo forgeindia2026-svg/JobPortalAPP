@@ -666,9 +666,22 @@ export default function AdminPaymentsScreen({ onNavigateTab }) {
             <View style={styles.hrRefContainer}>
               {app.referredBy ? (
                 <>
-                  <Text style={styles.hrRefName}>
-                    {matchedHr ? matchedHr.name : (app.partnerName || app.referringHrName || 'Unknown HR')}
-                  </Text>
+                  {app.partnerName ? (
+                    <>
+                      <Text style={[styles.hrRefName, { color: '#2563eb' }]}>
+                        Partner: {app.partnerName}
+                      </Text>
+                      {app.referringHrName && app.referringHrName !== app.referredBy && (
+                        <Text style={{ fontSize: 11, color: '#4f46e5', fontWeight: '700' }}>
+                          HR: {app.referringHrName}
+                        </Text>
+                      )}
+                    </>
+                  ) : (
+                    <Text style={styles.hrRefName}>
+                      {matchedHr ? matchedHr.name : (app.referringHrName || 'Unknown HR')}
+                    </Text>
+                  )}
                   <Text style={styles.hrRefCode}>{app.referredBy}</Text>
                 </>
               ) : (

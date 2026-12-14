@@ -13,13 +13,14 @@ const bankProofService = {
     const res = await apiClient.get('/api/bank-proofs/admin/all', { params });
     return res.data;
   },
-  verifyProof: async (id, status, adminNote = '', verifiedBy = 'Admin', verifiedByName = '', verifiedByRole = 'admin') => {
+  verifyProof: async (id, status, adminNote = '', verifiedBy = 'Admin', verifiedByName = '', verifiedByRole = 'admin', verifiedBranch = '') => {
     const res = await apiClient.put(`/api/bank-proofs/verify/${id}`, {
       status,
       adminNote,
       verifiedBy,
       verifiedByName: verifiedByName || verifiedBy,
-      verifiedByRole
+      verifiedByRole,
+      verifiedBranch
     });
     return res.data;
   },

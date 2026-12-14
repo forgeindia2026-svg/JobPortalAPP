@@ -59,6 +59,8 @@ export default function BranchManagerAdsScreen({ currentUser }) {
   const [formAccountName, setFormAccountName] = useState(`${currentUser?.name || 'Manager'} (Meta Ads)`);
   const [formPlatform, setFormPlatform] = useState('Meta (FB/Insta)');
   const [formSpend, setFormSpend] = useState('');
+  const [formTotalAmount, setFormTotalAmount] = useState('');
+  const [formBalanceAmount, setFormBalanceAmount] = useState('');
   const [formLeads, setFormLeads] = useState('');
   const [formApps, setFormApps] = useState('');
   const [formConversions, setFormConversions] = useState('');
@@ -134,6 +136,8 @@ export default function BranchManagerAdsScreen({ currentUser }) {
         accountName: formAccountName,
         platform: formPlatform,
         adSpend: Number(formSpend || 0),
+        totalAmount: Number(formTotalAmount || 0),
+        balanceAmount: Number(formBalanceAmount || 0),
         leadsCount: Number(formLeads || 0),
         applicationsCount: Number(formApps || 0),
         conversionsCount: Number(formConversions || 0),
@@ -342,7 +346,12 @@ export default function BranchManagerAdsScreen({ currentUser }) {
                     placeholder="1500"
                     keyboardType="numeric"
                     value={formSpend}
-                    onChangeText={setFormSpend}
+                    onChangeText={(v) => {
+                      setFormSpend(v);
+                      if (formTotalAmount !== '' && !isNaN(Number(formTotalAmount))) {
+                        setFormBalanceAmount(String(Math.max(0, Number(formTotalAmount) - Number(v || 0))));
+                      }
+                    }}
                   />
                 </View>
                 <View style={{ flex: 1 }}>
@@ -353,6 +362,34 @@ export default function BranchManagerAdsScreen({ currentUser }) {
                     keyboardType="numeric"
                     value={formLeads}
                     onChangeText={setFormLeads}
+                  />
+                </View>
+              </View>
+
+              <View style={{ flexDirection: 'row', gap: 10 }}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.inputLabel}>Total Amount (₹)</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="5000"
+                    keyboardType="numeric"
+                    value={formTotalAmount}
+                    onChangeText={(v) => {
+                      setFormTotalAmount(v);
+                      if (v !== '' && !isNaN(Number(v))) {
+                        setFormBalanceAmount(String(Math.max(0, Number(v) - Number(formSpend || 0))));
+                      }
+                    }}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.inputLabel}>Balance Amount (₹)</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="3500"
+                    keyboardType="numeric"
+                    value={formBalanceAmount}
+                    onChangeText={setFormBalanceAmount}
                   />
                 </View>
               </View>

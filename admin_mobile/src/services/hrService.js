@@ -31,6 +31,12 @@ export const hrService = {
     return response.data;
   },
 
+  async updateHr(id, hrData) {
+    cachedHrs = null;
+    const response = await apiClient.put(`/api/users/hr/${id}`, hrData);
+    return response.data;
+  },
+
   async toggleFollowUpHr(id, isFollowUpHr) {
     cachedHrs = null;
     const response = await apiClient.post(`/api/follow-ups/toggle-hr/${id}`, { isFollowUpHr });

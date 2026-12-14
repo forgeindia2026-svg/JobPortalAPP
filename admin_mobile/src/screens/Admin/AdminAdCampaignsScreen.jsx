@@ -76,6 +76,8 @@ export default function AdminAdCampaignsScreen({ currentUser }) {
   const [formAccountName, setFormAccountName] = useState('Admin Meta Ads');
   const [formPlatform, setFormPlatform] = useState('Meta (FB/Insta)');
   const [formSpend, setFormSpend] = useState('');
+  const [formTotalAmount, setFormTotalAmount] = useState('');
+  const [formBalanceAmount, setFormBalanceAmount] = useState('');
   const [formLeads, setFormLeads] = useState('');
   const [formApps, setFormApps] = useState('');
   const [formConversions, setFormConversions] = useState('');
@@ -128,8 +130,40 @@ export default function AdminAdCampaignsScreen({ currentUser }) {
         apiClient.get('/api/ads/suggestions')
       ]);
 
-      setCampaigns(Array.isArray(adsRes.data) ? adsRes.data : []);
-      setSummary(sumRes.data || null);
+      const rawAds = Array.isArray(adsRes.data) ? adsRes.data : [];
+      let filteredAds = rawAds;
+      if (customRangeApplied && rangeStartDate) {
+        const start = rangeStartDate;
+        const end = rangeEndDate || rangeStartDate;
+        filteredAds = rawAds.filter(c => c.date >= start && c.date <= end);
+      }
+      setCampaigns(filteredAds);
+
+      let sum = sumRes.data;
+      if (customRangeApplied || (!sum || sum.totalCampaigns === 0 && filteredAds.length > 0)) {
+        let tSpend = 0;
+        let tLeads = 0;
+        let tApps = 0;
+        let tConv = 0;
+        filteredAds.forEach(c => {
+          tSpend += Number(c.adSpend || 0);
+          tLeads += Number(c.leadsCount || 0);
+          tApps += Number(c.applicationsCount || 0);
+          tConv += Number(c.conversionsCount || 0);
+        });
+        const cpl = tLeads > 0 ? Number((tSpend / tLeads).toFixed(2)) : 0;
+        const cpa = tApps > 0 ? Number((tSpend / tApps).toFixed(2)) : 0;
+        sum = {
+          totalCampaigns: filteredAds.length,
+          totalSpend: tSpend,
+          totalLeads: tLeads,
+          totalApplications: tApps,
+          totalConversions: tConv,
+          avgCpl: cpl,
+          avgCpa: cpa
+        };
+      }
+      setSummary(sum || null);
       setSuggestions(Array.isArray(sugRes.data) ? sugRes.data : []);
     } catch (err) {
       console.warn('Error fetching ads mobile data:', err.message);
@@ -292,6 +326,8 @@ export default function AdminAdCampaignsScreen({ currentUser }) {
     setCalendarModalVisible(false);
   };
 
+  const isHrUser = ['hr', 'wfh_hr', 'agent'].includes(String(currentUser?.role || '').toLowerCase());
+
   // Submit Log Ad
   const handleSaveAd = async () => {
     if (!formBankName || !formJobTitle || !formAccountName) {
@@ -307,13 +343,15 @@ export default function AdminAdCampaignsScreen({ currentUser }) {
         jobTitle: formJobTitle,
         accountName: formAccountName,
         platform: formPlatform,
-        adSpend: Number(formSpend || 0),
+        adSpend: isHrUser ? 0 : Number(formSpend || 0),
+        totalAmount: isHrUser ? 0 : Number(formTotalAmount || 0),
+        balanceAmount: isHrUser ? 0 : Number(formBalanceAmount || 0),
         leadsCount: Number(formLeads || 0),
         applicationsCount: Number(formApps || 0),
         conversionsCount: Number(formConversions || 0),
         status: 'Active',
         createdByName: currentUser?.name || 'Admin',
-        createdByRole: 'admin'
+        createdByRole: currentUser?.role || 'admin'
       });
 
       setLogModalVisible(false);
@@ -323,6 +361,23 @@ export default function AdminAdCampaignsScreen({ currentUser }) {
       Alert.alert('Error', err.message || 'Failed to log ad campaign');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleStatusUpdate = async (camp, newStatus) => {
+    if (!camp?.id || camp.status === newStatus) return;
+    try {
+      await apiClient.put(`/api/ads/${camp.id}`, {
+        status: newStatus,
+        updatedByRole: currentUser?.role || 'admin',
+        updatedByName: currentUser?.name || 'User',
+      });
+      setCampaigns(prev =>
+        prev.map(c => (c.id === camp.id ? { ...c, status: newStatus } : c))
+      );
+      Alert.alert('Status Updated', `${camp.bankName || 'Ad'} status changed to ${newStatus}`);
+    } catch (err) {
+      Alert.alert('Error', err?.message || 'Failed to update status');
     }
   };
 
@@ -455,46 +510,50 @@ export default function AdminAdCampaignsScreen({ currentUser }) {
 
       {/* KPI Cards Carousel / Grid */}
       <View style={styles.kpiContainer}>
-        <View style={[styles.kpiCard, { borderLeftColor: '#059669' }]}>
-          <Text style={styles.kpiLabel}>Total Spend</Text>
-          <Text style={[styles.kpiVal, { color: '#059669' }]}>
-            ₹{summary ? Number(summary.totalSpend || 0).toLocaleString('en-IN') : 0}
-          </Text>
+        <View style={styles.kpiRow}>
+          <View style={[styles.kpiCard, { borderLeftColor: '#059669' }]}>
+            <Text style={styles.kpiLabel}>Total Spend</Text>
+            <Text style={[styles.kpiVal, { color: '#059669' }]}>
+              ₹{summary ? Number(summary.totalSpend || 0).toLocaleString('en-IN') : 0}
+            </Text>
+          </View>
+
+          <View style={[styles.kpiCard, { borderLeftColor: '#2563eb' }]}>
+            <Text style={styles.kpiLabel}>Leads Gen.</Text>
+            <Text style={[styles.kpiVal, { color: '#2563eb' }]}>
+              {summary ? summary.totalLeads : 0}
+            </Text>
+          </View>
+
+          <View style={[styles.kpiCard, { borderLeftColor: '#7c3aed' }]}>
+            <Text style={styles.kpiLabel}>Applications</Text>
+            <Text style={[styles.kpiVal, { color: '#7c3aed' }]}>
+              {summary ? summary.totalApplications : 0}
+            </Text>
+          </View>
         </View>
 
-        <View style={[styles.kpiCard, { borderLeftColor: '#2563eb' }]}>
-          <Text style={styles.kpiLabel}>Leads Gen.</Text>
-          <Text style={[styles.kpiVal, { color: '#2563eb' }]}>
-            {summary ? summary.totalLeads : 0}
-          </Text>
-        </View>
+        <View style={styles.kpiRow}>
+          <View style={[styles.kpiCard, { borderLeftColor: '#d97706' }]}>
+            <Text style={styles.kpiLabel}>Conversions</Text>
+            <Text style={[styles.kpiVal, { color: '#d97706' }]}>
+              {summary ? summary.totalConversions : 0}
+            </Text>
+          </View>
 
-        <View style={[styles.kpiCard, { borderLeftColor: '#7c3aed' }]}>
-          <Text style={styles.kpiLabel}>Applications</Text>
-          <Text style={[styles.kpiVal, { color: '#7c3aed' }]}>
-            {summary ? summary.totalApplications : 0}
-          </Text>
-        </View>
+          <View style={[styles.kpiCard, { borderLeftColor: '#db2777' }]}>
+            <Text style={styles.kpiLabel}>Avg. CPL</Text>
+            <Text style={[styles.kpiVal, { color: '#db2777' }]}>
+              ₹{summary ? summary.avgCpl : 0}
+            </Text>
+          </View>
 
-        <View style={[styles.kpiCard, { borderLeftColor: '#d97706' }]}>
-          <Text style={styles.kpiLabel}>Conversions</Text>
-          <Text style={[styles.kpiVal, { color: '#d97706' }]}>
-            {summary ? summary.totalConversions : 0}
-          </Text>
-        </View>
-
-        <View style={[styles.kpiCard, { borderLeftColor: '#db2777' }]}>
-          <Text style={styles.kpiLabel}>Avg. CPL</Text>
-          <Text style={[styles.kpiVal, { color: '#db2777' }]}>
-            ₹{summary ? summary.avgCpl : 0}
-          </Text>
-        </View>
-
-        <View style={[styles.kpiCard, { borderLeftColor: '#ea580c' }]}>
-          <Text style={styles.kpiLabel}>Cost / App</Text>
-          <Text style={[styles.kpiVal, { color: '#ea580c' }]}>
-            ₹{summary ? summary.avgCpa : 0}
-          </Text>
+          <View style={[styles.kpiCard, { borderLeftColor: '#ea580c' }]}>
+            <Text style={styles.kpiLabel}>Cost / App</Text>
+            <Text style={[styles.kpiVal, { color: '#ea580c' }]}>
+              ₹{summary ? summary.avgCpa : 0}
+            </Text>
+          </View>
         </View>
       </View>
 
@@ -588,6 +647,26 @@ export default function AdminAdCampaignsScreen({ currentUser }) {
                     <Text style={[styles.metricVal, { color: '#db2777' }]}>₹{camp.cpl || 0}</Text>
                   </View>
                 </View>
+
+                {/* Status Update Row */}
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#f1f5f9', flexWrap: 'wrap' }}>
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: '#64748b', marginRight: 4 }}>Status:</Text>
+                  {['Active', 'Paused', 'Completed'].map(st => {
+                    const active = (camp.status || 'Active') === st;
+                    const bg = active ? (st === 'Active' ? '#dcfce7' : st === 'Paused' ? '#fef3c7' : '#e0e7ff') : '#f8fafc';
+                    const txt = active ? (st === 'Active' ? '#15803d' : st === 'Paused' ? '#b45309' : '#4338ca') : '#64748b';
+                    const bdr = active ? (st === 'Active' ? '#86efac' : st === 'Paused' ? '#fcd34d' : '#a5b4fc') : '#e2e8f0';
+                    return (
+                      <TouchableOpacity
+                        key={st}
+                        onPress={() => handleStatusUpdate(camp, st)}
+                        style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12, backgroundColor: bg, borderWidth: 1, borderColor: bdr }}
+                      >
+                        <Text style={{ fontSize: 11, fontWeight: active ? '800' : '600', color: txt }}>{st}</Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
               </View>
             );
           })
@@ -657,16 +736,23 @@ export default function AdminAdCampaignsScreen({ currentUser }) {
               </View>
 
               <View style={{ flexDirection: 'row', gap: 10 }}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.inputLabel}>Ad Spend (₹) *</Text>
-                  <TextInput
-                    style={styles.input}
-                    placeholder="1500"
-                    keyboardType="numeric"
-                    value={formSpend}
-                    onChangeText={setFormSpend}
-                  />
-                </View>
+                {!isHrUser && (
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.inputLabel}>Ad Spend (₹) *</Text>
+                    <TextInput
+                      style={styles.input}
+                      placeholder="1500"
+                      keyboardType="numeric"
+                      value={formSpend}
+                      onChangeText={(v) => {
+                        setFormSpend(v);
+                        if (formTotalAmount !== '' && !isNaN(Number(formTotalAmount))) {
+                          setFormBalanceAmount(String(Math.max(0, Number(formTotalAmount) - Number(v || 0))));
+                        }
+                      }}
+                    />
+                  </View>
+                )}
                 <View style={{ flex: 1 }}>
                   <Text style={styles.inputLabel}>Leads Gen. *</Text>
                   <TextInput
@@ -678,6 +764,36 @@ export default function AdminAdCampaignsScreen({ currentUser }) {
                   />
                 </View>
               </View>
+
+              {!isHrUser && (
+                <View style={{ flexDirection: 'row', gap: 10 }}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.inputLabel}>Total Amount (₹)</Text>
+                    <TextInput
+                      style={styles.input}
+                      placeholder="5000"
+                      keyboardType="numeric"
+                      value={formTotalAmount}
+                      onChangeText={(v) => {
+                        setFormTotalAmount(v);
+                        if (v !== '' && !isNaN(Number(v))) {
+                          setFormBalanceAmount(String(Math.max(0, Number(v) - Number(formSpend || 0))));
+                        }
+                      }}
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.inputLabel}>Balance Amount (₹)</Text>
+                    <TextInput
+                      style={styles.input}
+                      placeholder="3500"
+                      keyboardType="numeric"
+                      value={formBalanceAmount}
+                      onChangeText={setFormBalanceAmount}
+                    />
+                  </View>
+                </View>
+              )}
 
               <View style={{ flexDirection: 'row', gap: 10 }}>
                 <View style={{ flex: 1 }}>
@@ -1081,16 +1197,19 @@ const styles = StyleSheet.create({
     fontWeight: '800'
   },
   kpiContainer: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
     marginBottom: 12
   },
+  kpiRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 8
+  },
   kpiCard: {
-    width: (width - 44) / 3,
+    flex: 1,
     backgroundColor: '#ffffff',
     borderRadius: 10,
-    padding: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 6,
     borderLeftWidth: 3.5,
     borderWidth: 1,
     borderColor: '#e2e8f0'

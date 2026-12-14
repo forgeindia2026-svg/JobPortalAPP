@@ -133,6 +133,15 @@ export default function AdminDashboard({ API_URL, currentUser, sidebarOpen, setS
   const [hrCandidateSearch, setHrCandidateSearch] = useState('');
   const [hrCandidateStatusFilter, setHrCandidateStatusFilter] = useState('all');
 
+  const handleOpenHrCandidates = (hr, initialFilter = 'all') => {
+    setActiveTab('employees');
+    setSidebarOpen(false);
+    setSelectedHrForCandidates(hr);
+    setHrCandidateStatusFilter(initialFilter);
+    setHrCandidateSearch('');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   useEffect(() => {
     fetchAllData();
   }, []);
@@ -638,14 +647,15 @@ export default function AdminDashboard({ API_URL, currentUser, sidebarOpen, setS
     if (!selectedHrForCandidates) return [];
     return hrAllCandidates.filter(app => {
       if (hrCandidateStatusFilter !== 'all') {
-        if (hrCandidateStatusFilter.toLowerCase() === 'processing') {
-          const procStatuses = ['applied', 'shortlisted', 'interview scheduled', 'follow up'];
+        const filterLower = hrCandidateStatusFilter.toLowerCase();
+        if (filterLower === 'processing') {
+          const procStatuses = ['applied', 'shortlisted', 'interview scheduled', 'follow up', 'under review', 'hr screening', 'processing', 'pending'];
           if (!procStatuses.includes(String(app.status || '').toLowerCase())) return false;
-        } else if (hrCandidateStatusFilter.toLowerCase() === 'selected') {
-          const selStatuses = ['selected', 'converted'];
+        } else if (filterLower === 'selected' || filterLower === 'closed') {
+          const selStatuses = ['selected', 'joined', 'converted', 'closed', 'hired'];
           if (!selStatuses.includes(String(app.status || '').toLowerCase())) return false;
         } else {
-          if (String(app.status || '').toLowerCase() !== hrCandidateStatusFilter.toLowerCase()) return false;
+          if (String(app.status || '').toLowerCase() !== filterLower) return false;
         }
       }
 
@@ -716,19 +726,25 @@ export default function AdminDashboard({ API_URL, currentUser, sidebarOpen, setS
 
   const handleQuickUpdateCompanyOrder = async (companyId, newOrder) => {
     const parsedOrder = parseInt(newOrder, 10);
-    if (isNaN(parsedOrder)) return;
+    if (isNaN(parsedOrder) || parsedOrder < 1) return;
     try {
       setCompanies(prev =>
         [...prev]
           .map(c => (c.id === companyId ? { ...c, displayOrder: parsedOrder } : c))
           .sort((a, b) => (Number(a.displayOrder ?? 99) - Number(b.displayOrder ?? 99)) || (a.name || '').localeCompare(b.name || ''))
       );
-      await fetch(`${API_URL}/api/companies/${companyId}`, {
+      const res = await fetch(`${API_URL}/api/companies/${companyId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ displayOrder: parsedOrder })
       });
-      fetchAllData();
+      if (res.ok) {
+        const compRes = await fetch(`${API_URL}/api/companies`);
+        const compData = await compRes.json();
+        if (Array.isArray(compData)) {
+          setCompanies(compData);
+        }
+      }
     } catch (err) {
       console.error('Failed to update company order:', err);
     }
@@ -1068,14 +1084,45 @@ export default function AdminDashboard({ API_URL, currentUser, sidebarOpen, setS
                 <div style={{ marginTop: '2.5rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1.5rem' }}>
                   {/* Top Sourcers Card */}
                   <div style={{ background: '#fff', borderRadius: '12px', padding: '1.5rem', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)', border: '1px solid #e2e8f0' }}>
-                    <h3 style={{ fontSize: '1.15rem', fontWeight: '700', color: '#0f172a', marginBottom: '1.25rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      🚀 Top Applications Received <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: '500' }}>(Most Apps)</span>
-                    </h3>
+                    <div style={{ marginBottom: '1.25rem' }}>
+                      <h3 style={{ fontSize: '1.15rem', fontWeight: '700', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
+                        🚀 Top Applications Received <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: '500' }}>(Most Apps)</span>
+                      </h3>
+                      <p style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '4px', marginBottom: 0 }}>Click on any HR or count to view their candidates</p>
+                    </div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                       {topSourcers.map((hr, idx) => {
                         const isScored = Number(hr.totalSourced || 0) > 0;
                         return (
-                          <div key={hr.id || idx} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 14px', background: '#f8fafc', borderRadius: '12px', border: '1px solid #f1f5f9' }}>
+                          <div
+                            key={hr.id || idx}
+                            onClick={() => handleOpenHrCandidates(hr, 'all')}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              padding: '12px 14px',
+                              background: '#f8fafc',
+                              borderRadius: '12px',
+                              border: '1px solid #f1f5f9',
+                              cursor: 'pointer',
+                              transition: 'all 0.2s ease',
+                              userSelect: 'none'
+                            }}
+                            onMouseEnter={(e) => {
+                              e.currentTarget.style.background = '#eff6ff';
+                              e.currentTarget.style.borderColor = '#bfdbfe';
+                              e.currentTarget.style.transform = 'translateY(-2px)';
+                              e.currentTarget.style.boxShadow = '0 4px 12px rgba(37, 99, 235, 0.08)';
+                            }}
+                            onMouseLeave={(e) => {
+                              e.currentTarget.style.background = '#f8fafc';
+                              e.currentTarget.style.borderColor = '#f1f5f9';
+                              e.currentTarget.style.transform = 'translateY(0)';
+                              e.currentTarget.style.boxShadow = 'none';
+                            }}
+                            title={`Click to view all ${hr.totalSourced || 0} candidates of ${hr.name}`}
+                          >
                             <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
                               <div style={{ position: 'relative', flexShrink: 0 }}>
                                 <div style={{
@@ -1127,8 +1174,10 @@ export default function AdminDashboard({ API_URL, currentUser, sidebarOpen, setS
                                 <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: '500' }}>{hr.referralCode}</div>
                               </div>
                             </div>
-                            <div style={{ fontWeight: '800', color: isScored ? '#2563eb' : '#94a3b8', fontSize: '1.25rem' }}>
-                              {hr.totalSourced || 0}
+                            <div style={{ display: 'flex', alignItems: 'center' }}>
+                              <div style={{ fontWeight: '800', color: isScored ? '#2563eb' : '#94a3b8', fontSize: '1.25rem' }}>
+                                {hr.totalSourced || 0}
+                              </div>
                             </div>
                           </div>
                         );
@@ -1138,14 +1187,45 @@ export default function AdminDashboard({ API_URL, currentUser, sidebarOpen, setS
 
                   {/* Top Closers Card */}
                   <div style={{ background: '#fff', borderRadius: '12px', padding: '1.5rem', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)', border: '1px solid #e2e8f0' }}>
-                    <h3 style={{ fontSize: '1.15rem', fontWeight: '700', color: '#0f172a', marginBottom: '1.25rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      🏆 Top Closers <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: '500' }}>(Selected/Closed)</span>
-                    </h3>
+                    <div style={{ marginBottom: '1.25rem' }}>
+                      <h3 style={{ fontSize: '1.15rem', fontWeight: '700', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
+                        🏆 Top Closers <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: '500' }}>(Selected/Closed)</span>
+                      </h3>
+                      <p style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '4px', marginBottom: 0 }}>Click on any HR or count to view their candidates</p>
+                    </div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                       {topClosers.map((hr, idx) => {
                         const isScored = Number(hr.totalClosed || 0) > 0;
                         return (
-                          <div key={hr.id || idx} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 14px', background: '#f8fafc', borderRadius: '12px', border: '1px solid #f1f5f9' }}>
+                          <div
+                            key={hr.id || idx}
+                            onClick={() => handleOpenHrCandidates(hr, 'Selected')}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              padding: '12px 14px',
+                              background: '#f8fafc',
+                              borderRadius: '12px',
+                              border: '1px solid #f1f5f9',
+                              cursor: 'pointer',
+                              transition: 'all 0.2s ease',
+                              userSelect: 'none'
+                            }}
+                            onMouseEnter={(e) => {
+                              e.currentTarget.style.background = '#ecfdf5';
+                              e.currentTarget.style.borderColor = '#a7f3d0';
+                              e.currentTarget.style.transform = 'translateY(-2px)';
+                              e.currentTarget.style.boxShadow = '0 4px 12px rgba(16, 185, 129, 0.08)';
+                            }}
+                            onMouseLeave={(e) => {
+                              e.currentTarget.style.background = '#f8fafc';
+                              e.currentTarget.style.borderColor = '#f1f5f9';
+                              e.currentTarget.style.transform = 'translateY(0)';
+                              e.currentTarget.style.boxShadow = 'none';
+                            }}
+                            title={`Click to view all closed/selected candidates of ${hr.name}`}
+                          >
                             <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
                               <div style={{ position: 'relative', flexShrink: 0 }}>
                                 <div style={{
@@ -1197,8 +1277,10 @@ export default function AdminDashboard({ API_URL, currentUser, sidebarOpen, setS
                                 <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: '500' }}>{hr.referralCode}</div>
                               </div>
                             </div>
-                            <div style={{ fontWeight: '800', color: isScored ? '#059669' : '#94a3b8', fontSize: '1.25rem' }}>
-                              {hr.totalClosed || 0}
+                            <div style={{ display: 'flex', alignItems: 'center' }}>
+                              <div style={{ fontWeight: '800', color: isScored ? '#059669' : '#94a3b8', fontSize: '1.25rem' }}>
+                                {hr.totalClosed || 0}
+                              </div>
                             </div>
                           </div>
                         );
@@ -2588,8 +2670,31 @@ export default function AdminDashboard({ API_URL, currentUser, sidebarOpen, setS
           <div>
             {selectedHrForCandidates ? (
               <div>
-                {/* Back to HR List Navigation Button */}
-                <div style={{ marginBottom: '1.25rem' }}>
+                {/* Back Navigation Buttons */}
+                <div style={{ marginBottom: '1.25rem', display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                  <button
+                    onClick={() => handleTabChange('dashboard')}
+                    className="btn-secondary"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                      padding: '8px 16px',
+                      fontSize: '0.875rem',
+                      fontWeight: 700,
+                      background: '#ffffff',
+                      color: '#2563eb',
+                      border: '1.5px solid #bfdbfe',
+                      borderRadius: '8px',
+                      cursor: 'pointer',
+                      boxShadow: '0 1px 3px rgba(37, 99, 235, 0.08)',
+                      transition: 'all 0.15s ease'
+                    }}
+                    onMouseEnter={e => { e.currentTarget.style.background = '#eff6ff'; e.currentTarget.style.borderColor = '#93c5fd'; }}
+                    onMouseLeave={e => { e.currentTarget.style.background = '#ffffff'; e.currentTarget.style.borderColor = '#bfdbfe'; }}
+                  >
+                    <ArrowLeft size={16} /> Back to Dashboard
+                  </button>
                   <button
                     onClick={() => setSelectedHrForCandidates(null)}
                     className="btn-secondary"
@@ -2601,7 +2706,7 @@ export default function AdminDashboard({ API_URL, currentUser, sidebarOpen, setS
                       fontSize: '0.875rem',
                       fontWeight: 700,
                       background: '#ffffff',
-                      color: '#1e293b',
+                      color: '#475569',
                       border: '1.5px solid #cbd5e1',
                       borderRadius: '8px',
                       cursor: 'pointer',
@@ -2611,7 +2716,7 @@ export default function AdminDashboard({ API_URL, currentUser, sidebarOpen, setS
                     onMouseEnter={e => { e.currentTarget.style.background = '#f1f5f9'; e.currentTarget.style.borderColor = '#94a3b8'; }}
                     onMouseLeave={e => { e.currentTarget.style.background = '#ffffff'; e.currentTarget.style.borderColor = '#cbd5e1'; }}
                   >
-                    <ArrowLeft size={16} /> Back to HR List
+                    All HRs List
                   </button>
                 </div>
 
@@ -2692,28 +2797,76 @@ export default function AdminDashboard({ API_URL, currentUser, sidebarOpen, setS
                   gap: '12px',
                   marginBottom: '1.5rem'
                 }}>
-                  <div style={{ background: '#ffffff', padding: '14px 16px', borderRadius: '12px', border: '1px solid #e2e8f0', boxShadow: '0 1px 3px rgba(0,0,0,0.03)' }}>
+                  <div
+                    onClick={() => setHrCandidateStatusFilter('all')}
+                    style={{
+                      background: '#ffffff',
+                      padding: '14px 16px',
+                      borderRadius: '12px',
+                      border: hrCandidateStatusFilter === 'all' ? '2px solid #2563eb' : '1px solid #e2e8f0',
+                      boxShadow: hrCandidateStatusFilter === 'all' ? '0 4px 12px rgba(37, 99, 235, 0.15)' : '0 1px 3px rgba(0,0,0,0.03)',
+                      cursor: 'pointer',
+                      transition: 'all 0.15s ease'
+                    }}
+                    title="Click to view all candidates"
+                  >
                     <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>Total Candidates</div>
                     <div style={{ fontSize: '1.6rem', fontWeight: 800, color: '#0f172a', marginTop: '4px' }}>
                       {hrCandidateStats.total}
                     </div>
                   </div>
 
-                  <div style={{ background: '#ffffff', padding: '14px 16px', borderRadius: '12px', border: '1px solid #a7f3d0', boxShadow: '0 1px 3px rgba(0,0,0,0.03)' }}>
+                  <div
+                    onClick={() => setHrCandidateStatusFilter('Selected')}
+                    style={{
+                      background: '#ffffff',
+                      padding: '14px 16px',
+                      borderRadius: '12px',
+                      border: (hrCandidateStatusFilter.toLowerCase() === 'selected' || hrCandidateStatusFilter.toLowerCase() === 'closed') ? '2px solid #059669' : '1px solid #a7f3d0',
+                      boxShadow: (hrCandidateStatusFilter.toLowerCase() === 'selected' || hrCandidateStatusFilter.toLowerCase() === 'closed') ? '0 4px 12px rgba(5, 150, 105, 0.15)' : '0 1px 3px rgba(0,0,0,0.03)',
+                      cursor: 'pointer',
+                      transition: 'all 0.15s ease'
+                    }}
+                    title="Click to filter Selected / Closed candidates"
+                  >
                     <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#059669', textTransform: 'uppercase' }}>Selected / Closed</div>
                     <div style={{ fontSize: '1.6rem', fontWeight: 800, color: '#047857', marginTop: '4px' }}>
                       {hrCandidateStats.closed}
                     </div>
                   </div>
 
-                  <div style={{ background: '#ffffff', padding: '14px 16px', borderRadius: '12px', border: '1px solid #fed7aa', boxShadow: '0 1px 3px rgba(0,0,0,0.03)' }}>
+                  <div
+                    onClick={() => setHrCandidateStatusFilter('Processing')}
+                    style={{
+                      background: '#ffffff',
+                      padding: '14px 16px',
+                      borderRadius: '12px',
+                      border: hrCandidateStatusFilter.toLowerCase() === 'processing' ? '2px solid #ea580c' : '1px solid #fed7aa',
+                      boxShadow: hrCandidateStatusFilter.toLowerCase() === 'processing' ? '0 4px 12px rgba(234, 88, 12, 0.15)' : '0 1px 3px rgba(0,0,0,0.03)',
+                      cursor: 'pointer',
+                      transition: 'all 0.15s ease'
+                    }}
+                    title="Click to filter In Progress / Review candidates"
+                  >
                     <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#ea580c', textTransform: 'uppercase' }}>In Progress / Review</div>
                     <div style={{ fontSize: '1.6rem', fontWeight: 800, color: '#c2410c', marginTop: '4px' }}>
                       {hrCandidateStats.processing}
                     </div>
                   </div>
 
-                  <div style={{ background: '#ffffff', padding: '14px 16px', borderRadius: '12px', border: '1px solid #fecaca', boxShadow: '0 1px 3px rgba(0,0,0,0.03)' }}>
+                  <div
+                    onClick={() => setHrCandidateStatusFilter('Rejected')}
+                    style={{
+                      background: '#ffffff',
+                      padding: '14px 16px',
+                      borderRadius: '12px',
+                      border: hrCandidateStatusFilter.toLowerCase() === 'rejected' ? '2px solid #dc2626' : '1px solid #fecaca',
+                      boxShadow: hrCandidateStatusFilter.toLowerCase() === 'rejected' ? '0 4px 12px rgba(220, 38, 38, 0.15)' : '0 1px 3px rgba(0,0,0,0.03)',
+                      cursor: 'pointer',
+                      transition: 'all 0.15s ease'
+                    }}
+                    title="Click to filter Rejected candidates"
+                  >
                     <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#dc2626', textTransform: 'uppercase' }}>Rejected</div>
                     <div style={{ fontSize: '1.6rem', fontWeight: 800, color: '#b91c1c', marginTop: '4px' }}>
                       {hrCandidateStats.rejected}
@@ -2789,7 +2942,7 @@ export default function AdminDashboard({ API_URL, currentUser, sidebarOpen, setS
                       <option value="Shortlisted">Shortlisted</option>
                       <option value="HR Screening">HR Screening</option>
                       <option value="Interview Scheduled">Interview Scheduled</option>
-                      <option value="Selected">Selected ({hrCandidateStats.closed})</option>
+                      <option value="Selected">Selected / Closed ({hrCandidateStats.closed})</option>
                       <option value="Rejected">Rejected ({hrCandidateStats.rejected})</option>
                     </select>
 
@@ -3162,7 +3315,7 @@ export default function AdminDashboard({ API_URL, currentUser, sidebarOpen, setS
                 <thead>
                   <tr>
                     <th>Name</th>
-                    <th>Email</th>
+                    <th>Email / Mobile</th>
                     <th>Referral Code</th>
                     <th>Link Clicks</th>
                     <th>Candidates Applied</th>
@@ -3187,11 +3340,24 @@ export default function AdminDashboard({ API_URL, currentUser, sidebarOpen, setS
                           </div>
                           <div>
                             <div style={{ fontWeight: 700, color: '#1e293b' }}>{hr.name}</div>
-                            {hr.mobile && <div style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: 500 }}>{hr.mobile}</div>}
                           </div>
                         </div>
                       </td>
-                      <td>{hr.email}</td>
+                      <td>
+                        <div style={{ fontWeight: 600, color: '#1e293b' }}>{hr.email}</div>
+                        {(hr.mobile || hr.phone) ? (
+                          <div style={{ fontSize: '0.78rem', color: '#047857', marginTop: '3px', display: 'flex', alignItems: 'center', gap: '4px', fontWeight: 600 }}>
+                            <span style={{ fontSize: '0.85rem' }}>📱</span>
+                            <a href={`tel:${hr.mobile || hr.phone}`} style={{ color: '#047857', textDecoration: 'none' }}>
+                              {hr.mobile || hr.phone}
+                            </a>
+                          </div>
+                        ) : (
+                          <div style={{ fontSize: '0.75rem', color: '#94a3b8', marginTop: '3px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                            <span>📱</span> <span>—</span>
+                          </div>
+                        )}
+                      </td>
                       <td>
                         <span style={{ background: '#fef3c7', color: '#b45309', padding: '4px 8px', borderRadius: '4px', fontWeight: 'bold' }}>
                           {hr.referralCode}
@@ -4551,7 +4717,7 @@ export default function AdminDashboard({ API_URL, currentUser, sidebarOpen, setS
                                   type="number"
                                   className="form-input"
                                   style={{ width: '90px', fontWeight: 700, padding: '8px 10px' }}
-                                  value={incentiveInput[app.id] ?? 0}
+                                  value={incentiveInput[app.id] !== undefined && Number(incentiveInput[app.id]) !== 0 ? incentiveInput[app.id] : ''}
                                   onChange={e => setIncentiveInput(prev => ({ ...prev, [app.id]: e.target.value }))}
                                   min="0"
                                   placeholder="0"

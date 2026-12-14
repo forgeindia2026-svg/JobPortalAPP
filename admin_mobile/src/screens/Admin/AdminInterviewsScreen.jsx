@@ -21,6 +21,7 @@ export default function AdminInterviewsScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('active'); // 'active' | 'all' | 'document' | 'selected' | 'rejected'
   const [viewMode, setViewMode] = useState('table'); // 'table' or 'card'
   const [selectedInterview, setSelectedInterview] = useState(null);
 
@@ -50,8 +51,15 @@ export default function AdminInterviewsScreen() {
         const hrName = hr?.name || inv.hrName || (refCode ? 'HR Partner' : null);
         const hrReferralCode = refCode || (hr ? hr.referralCode : '');
 
+        let status = inv.status || 'Scheduled';
+        if (app && app.status && !['interview scheduled', 'applied', 'pending'].includes(String(app.status).toLowerCase())) {
+          status = app.status;
+        }
+
         return {
           ...inv,
+          status,
+          appStatus: app?.status || '',
           candidateName: inv.candidateName || app?.candidateName || 'Candidate',
           candidateMobile: inv.candidateMobile || app?.candidateMobile || '',
           candidateEmail: inv.candidateEmail || app?.candidateEmail || '',
@@ -93,11 +101,53 @@ export default function AdminInterviewsScreen() {
     Linking.openURL(cleanUrl).catch(() => {});
   };
 
-  // Filter interviews based on search query
+  // Filter interviews based on statusFilter and searchQuery matching Website
+  const activeInterviews = useMemo(() => {
+    return (interviews || []).filter((inv) => {
+      const s = String(inv.status || '').toLowerCase().trim();
+      const appS = String(inv.appStatus || '').toLowerCase().trim();
+      if (['rejected', 'not interested', 'cancelled'].includes(s) || ['rejected', 'not interested'].includes(appS)) return false;
+      if (['selected', 'hired', 'converted'].includes(s) || ['selected', 'converted', 'hired'].includes(appS)) return false;
+      if (s.includes('document') || appS.includes('document')) return false;
+      return true;
+    });
+  }, [interviews]);
+
+  const documentInterviews = useMemo(() => {
+    return (interviews || []).filter((inv) => {
+      const s = String(inv.status || '').toLowerCase();
+      const appS = String(inv.appStatus || '').toLowerCase();
+      return s.includes('document') || appS.includes('document');
+    });
+  }, [interviews]);
+
+  const selectedInterviews = useMemo(() => {
+    return (interviews || []).filter((inv) => {
+      const s = String(inv.status || '').toLowerCase();
+      const appS = String(inv.appStatus || '').toLowerCase();
+      return ['selected', 'hired', 'converted'].includes(s) || ['selected', 'hired', 'converted'].includes(appS);
+    });
+  }, [interviews]);
+
+  const rejectedInterviews = useMemo(() => {
+    return (interviews || []).filter((inv) => {
+      const s = String(inv.status || '').toLowerCase();
+      const appS = String(inv.appStatus || '').toLowerCase();
+      return ['rejected', 'not interested', 'cancelled'].includes(s) || ['rejected', 'not interested'].includes(appS);
+    });
+  }, [interviews]);
+
   const filteredInterviews = useMemo(() => {
-    if (!searchQuery.trim()) return interviews;
+    let list = interviews || [];
+    if (statusFilter === 'active') list = activeInterviews;
+    else if (statusFilter === 'document') list = documentInterviews;
+    else if (statusFilter === 'selected') list = selectedInterviews;
+    else if (statusFilter === 'rejected') list = rejectedInterviews;
+    else if (statusFilter === 'all') list = interviews || [];
+
+    if (!searchQuery.trim()) return list;
     const q = searchQuery.toLowerCase();
-    return interviews.filter((inv) => {
+    return list.filter((inv) => {
       return (
         (inv.candidateName && inv.candidateName.toLowerCase().includes(q)) ||
         (inv.jobTitle && inv.jobTitle.toLowerCase().includes(q)) ||
@@ -105,10 +155,11 @@ export default function AdminInterviewsScreen() {
         (inv.hrName && inv.hrName.toLowerCase().includes(q)) ||
         (inv.hrReferralCode && inv.hrReferralCode.toLowerCase().includes(q)) ||
         (inv.round && inv.round.toLowerCase().includes(q)) ||
-        (inv.interviewer && inv.interviewer.toLowerCase().includes(q))
+        (inv.interviewer && inv.interviewer.toLowerCase().includes(q)) ||
+        (inv.status && inv.status.toLowerCase().includes(q))
       );
     });
-  }, [interviews, searchQuery]);
+  }, [interviews, activeInterviews, documentInterviews, selectedInterviews, rejectedInterviews, statusFilter, searchQuery]);
 
   return (
     <View style={styles.container}>
@@ -118,6 +169,54 @@ export default function AdminInterviewsScreen() {
         <Text style={styles.headerSubtitle}>
           Upcoming HR, Technical, and Branch interviews.
         </Text>
+
+        {/* Website Matching Filter Pills */}
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.pillsScroll} contentContainerStyle={styles.pillsContainer}>
+          <TouchableOpacity
+            style={[styles.filterPill, statusFilter === 'active' && styles.filterPillActivePurple]}
+            onPress={() => setStatusFilter('active')}
+          >
+            <Text style={[styles.filterPillText, statusFilter === 'active' && styles.filterPillTextPurple]}>
+              Active Scheduled ({activeInterviews.length})
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.filterPill, statusFilter === 'all' && styles.filterPillActiveBlue]}
+            onPress={() => setStatusFilter('all')}
+          >
+            <Text style={[styles.filterPillText, statusFilter === 'all' && styles.filterPillTextBlue]}>
+              All History ({interviews.length})
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.filterPill, statusFilter === 'document' && styles.filterPillActiveCyan]}
+            onPress={() => setStatusFilter('document')}
+          >
+            <Text style={[styles.filterPillText, statusFilter === 'document' && styles.filterPillTextCyan]}>
+              Document Stage
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.filterPill, statusFilter === 'selected' && styles.filterPillActiveGreen]}
+            onPress={() => setStatusFilter('selected')}
+          >
+            <Text style={[styles.filterPillText, statusFilter === 'selected' && styles.filterPillTextGreen]}>
+              Selected
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.filterPill, statusFilter === 'rejected' && styles.filterPillActiveRed]}
+            onPress={() => setStatusFilter('rejected')}
+          >
+            <Text style={[styles.filterPillText, statusFilter === 'rejected' && styles.filterPillTextRed]}>
+              Rejected
+            </Text>
+          </TouchableOpacity>
+        </ScrollView>
       </View>
 
       {/* Search and View Controls */}
@@ -130,6 +229,9 @@ export default function AdminInterviewsScreen() {
             placeholderTextColor="#94a3b8"
             value={searchQuery}
             onChangeText={setSearchQuery}
+            autoCapitalize="none"
+            returnKeyType="search"
+            blurOnSubmit={false}
           />
           {searchQuery.length > 0 && (
             <TouchableOpacity onPress={() => setSearchQuery('')} style={styles.clearBtn}>
@@ -223,6 +325,9 @@ export default function AdminInterviewsScreen() {
                   </View>
                   <View style={[styles.cell, styles.colMode]}>
                     <Text style={styles.headerColText}>Mode & Link / Address</Text>
+                  </View>
+                  <View style={[styles.cell, styles.colStatus]}>
+                    <Text style={styles.headerColText}>Status</Text>
                   </View>
                   <View style={[styles.cell, styles.colInterviewer]}>
                     <Text style={styles.headerColText}>Interviewer</Text>
@@ -322,6 +427,27 @@ export default function AdminInterviewsScreen() {
                         )}
                       </View>
 
+                      {/* Status */}
+                      <View style={[styles.cell, styles.colStatus]}>
+                        <View style={[
+                          styles.statusBadge,
+                          String(inv.status || '').toLowerCase().includes('reject') ? styles.statusBadgeRed :
+                          String(inv.status || '').toLowerCase().includes('select') ? styles.statusBadgeGreen :
+                          String(inv.status || '').toLowerCase().includes('document') ? styles.statusBadgeCyan :
+                          styles.statusBadgeBlue
+                        ]}>
+                          <Text style={[
+                            styles.statusBadgeText,
+                            String(inv.status || '').toLowerCase().includes('reject') ? styles.statusTextRed :
+                            String(inv.status || '').toLowerCase().includes('select') ? styles.statusTextGreen :
+                            String(inv.status || '').toLowerCase().includes('document') ? styles.statusTextCyan :
+                            styles.statusTextBlue
+                          ]}>
+                            {inv.status || 'Scheduled'}
+                          </Text>
+                        </View>
+                      </View>
+
                       {/* Interviewer */}
                       <View style={[styles.cell, styles.colInterviewer]}>
                         <Text style={styles.interviewerText} numberOfLines={2}>
@@ -385,6 +511,27 @@ export default function AdminInterviewsScreen() {
                 ) : (
                   <Text style={styles.cardDirect}>Direct Application</Text>
                 )}
+              </View>
+
+              {/* Status Badge in Card View */}
+              <View style={{ marginBottom: 10, flexDirection: 'row', alignItems: 'center' }}>
+                <View style={[
+                  styles.statusBadge,
+                  String(inv.status || '').toLowerCase().includes('reject') ? styles.statusBadgeRed :
+                  String(inv.status || '').toLowerCase().includes('select') ? styles.statusBadgeGreen :
+                  String(inv.status || '').toLowerCase().includes('document') ? styles.statusBadgeCyan :
+                  styles.statusBadgeBlue
+                ]}>
+                  <Text style={[
+                    styles.statusBadgeText,
+                    String(inv.status || '').toLowerCase().includes('reject') ? styles.statusTextRed :
+                    String(inv.status || '').toLowerCase().includes('select') ? styles.statusTextGreen :
+                    String(inv.status || '').toLowerCase().includes('document') ? styles.statusTextCyan :
+                    styles.statusTextBlue
+                  ]}>
+                    ● {inv.status || 'Scheduled'}
+                  </Text>
+                </View>
               </View>
 
               {/* Schedule Info */}
@@ -550,6 +697,85 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#f8fafc',
   },
+  pillsScroll: {
+    marginTop: 12,
+  },
+  pillsContainer: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingBottom: 4,
+  },
+  filterPill: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 20,
+    backgroundColor: '#ffffff',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+  },
+  filterPillText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#64748b',
+  },
+  filterPillActivePurple: {
+    backgroundColor: '#f3e8ff',
+    borderColor: '#a855f7',
+  },
+  filterPillTextPurple: {
+    color: '#7e22ce',
+    fontWeight: '700',
+  },
+  filterPillActiveBlue: {
+    backgroundColor: '#eff6ff',
+    borderColor: '#3b82f6',
+  },
+  filterPillTextBlue: {
+    color: '#1d4ed8',
+    fontWeight: '700',
+  },
+  filterPillActiveCyan: {
+    backgroundColor: '#ecfeff',
+    borderColor: '#06b6d4',
+  },
+  filterPillTextCyan: {
+    color: '#0e7490',
+    fontWeight: '700',
+  },
+  filterPillActiveGreen: {
+    backgroundColor: '#f0fdf4',
+    borderColor: '#22c55e',
+  },
+  filterPillTextGreen: {
+    color: '#15803d',
+    fontWeight: '700',
+  },
+  filterPillActiveRed: {
+    backgroundColor: '#fef2f2',
+    borderColor: '#ef4444',
+  },
+  filterPillTextRed: {
+    color: '#b91c1c',
+    fontWeight: '700',
+  },
+  colStatus: {
+    width: 130,
+  },
+  statusBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    alignSelf: 'flex-start',
+  },
+  statusBadgeBlue: { backgroundColor: '#e0f2fe' },
+  statusBadgeGreen: { backgroundColor: '#dcfce7' },
+  statusBadgeRed: { backgroundColor: '#fee2e2' },
+  statusBadgeCyan: { backgroundColor: '#ecfeff' },
+  statusBadgeText: { fontSize: 11, fontWeight: '700' },
+  statusTextBlue: { color: '#0284c7' },
+  statusTextGreen: { color: '#16a34a' },
+  statusTextRed: { color: '#dc2626' },
+  statusTextCyan: { color: '#0891b2' },
   topHeader: {
     paddingHorizontal: 16,
     paddingTop: 16,

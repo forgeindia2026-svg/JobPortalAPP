@@ -10,6 +10,7 @@ import {
   Linking,
 } from 'react-native';
 import { theme } from '../../styles/theme';
+import apiClient from '../../services/api';
 import interviewService from '../../services/interviewService';
 import hrService from '../../services/hrService';
 
@@ -20,22 +21,44 @@ export default function HrInterviewsScreen({ currentUser }) {
 
   const loadInterviews = useCallback(async () => {
     try {
-      const [allInterviews, hrDash] = await Promise.all([
-        interviewService.getInterviews().catch(() => []),
-        currentUser?.referralCode
-          ? hrService.getHrDashboard(currentUser.referralCode).catch(() => null)
-          : null,
+      const isAgent = currentUser?.role === 'agent' || currentUser?.role === 'partner';
+      const roleParam = currentUser?.role || 'hr';
+      const refCode = currentUser?.referralCode || '';
+
+      const queryParams = new URLSearchParams({
+        role: roleParam,
+        referralCode: refCode,
+        userId: currentUser?.id || currentUser?._id || ''
+      }).toString();
+
+      const [interviewsRes, hrDash] = await Promise.all([
+        apiClient.get(`/api/interviews?${queryParams}`).catch(() => ({ data: [] })),
+        refCode ? hrService.getHrDashboard(refCode).catch(() => null) : null,
       ]);
 
-      const hrCandidateIds = (hrDash?.applications || []).map((a) => a.candidateId);
-      const matched = allInterviews.filter((i) =>
-        hrCandidateIds.includes(i.candidateId)
-      );
+      const allInterviews = Array.isArray(interviewsRes.data)
+        ? interviewsRes.data
+        : Array.isArray(interviewsRes)
+        ? interviewsRes
+        : [];
 
-      // If no specific matched or candidateIds not set, show matching candidate names or all for HR
-      setInterviews(matched.length > 0 ? matched : allInterviews);
+      // Collect application IDs and candidate IDs belonging to this user
+      const userApps = hrDash?.applications || [];
+      const userCandIds = new Set(userApps.map(a => String(a.candidateId || a.candidateDetails?.userId || '')).filter(Boolean));
+      const userAppIds = new Set(userApps.map(a => String(a.id || a._id || '')).filter(Boolean));
+
+      // Strictly filter to user's candidates
+      const matched = allInterviews.filter(inv => {
+        const invCandId = String(inv.candidateId || '');
+        const invAppId = String(inv.applicationId || '');
+        return (invCandId && userCandIds.has(invCandId)) || (invAppId && userAppIds.has(invAppId));
+      });
+
+      // Show strictly matched interviews, never all interviews
+      setInterviews(matched);
     } catch (err) {
       console.error('Error loading HR interviews:', err);
+      setInterviews([]);
     } finally {
       setLoading(false);
       setRefreshing(false);

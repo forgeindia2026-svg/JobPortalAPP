@@ -11,9 +11,18 @@ import {
   Modal,
   Alert,
   Linking,
+  Share,
 } from 'react-native';
 import apiClient from '../../services/api';
-import { computeHrLeaderboardStats } from '../../constants/leaderboardHelper';
+import TlDailyReportScreen from './TlDailyReportScreen';
+import {
+  computeHrLeaderboardStats,
+  LEADERBOARD_DATE_FILTERS,
+  filterApplicationsByDate,
+  filterClosedApplicationsByDate,
+  getRecentMonthOptions,
+  getActiveDateRangeSubtext,
+} from '../../constants/leaderboardHelper';
 
 const BANK_BRAND_COLORS = {
   'axis': '#97144D',
@@ -81,6 +90,7 @@ export default function TeamLeaderDashboardScreen({ currentUser, onLogout }) {
   const [hrEmail, setHrEmail] = useState('');
   const [hrPassword, setHrPassword] = useState('');
   const [hrMobile, setHrMobile] = useState('');
+  const [hrRole, setHrRole] = useState('hr');
   const [hrSaving, setHrSaving] = useState(false);
 
   const fetchTlOverview = useCallback(async () => {
@@ -119,6 +129,7 @@ export default function TeamLeaderDashboardScreen({ currentUser, onLogout }) {
         teamLeaderId: currentUser?.id,
         branchManagerId: currentUser?.branchManagerId || '',
         branch: currentUser?.branch || '',
+        role: hrRole || 'hr',
       });
       Alert.alert(
         'HR Created!',
@@ -128,6 +139,7 @@ export default function TeamLeaderDashboardScreen({ currentUser, onLogout }) {
       setHrEmail('');
       setHrPassword('');
       setHrMobile('');
+      setHrRole('hr');
       setHrModalOpen(false);
       fetchTlOverview();
     } catch (err) {
@@ -170,18 +182,27 @@ export default function TeamLeaderDashboardScreen({ currentUser, onLogout }) {
 
   const handleSaveStatus = async () => {
     if (!selectedApp) return;
+    const isRejected = String(newStatus || '').toLowerCase().trim() === 'rejected';
+    const cleanReason = String(statusNotes || '').trim();
+    if (isRejected && cleanReason.length < 2) {
+      Alert.alert('Rejection Reason Required', 'Please enter the Rejection Reason in Notes before marking as Rejected.');
+      return;
+    }
     try {
       setUpdatingStatus(true);
       await apiClient.put(`/api/applications/${selectedApp.id}/status`, {
         status: newStatus,
         notes: statusNotes,
+        adminNotes: isRejected ? `Rejected: ${cleanReason}` : statusNotes,
+        rejectionReason: isRejected ? cleanReason : '',
+        updatedByName: currentUser?.name || 'Team Leader',
         interviewDate: newStatus.toLowerCase().includes('interview') ? interviewDate : undefined,
       });
       Alert.alert('Success', `Status updated to "${newStatus}"!`);
       setStatusModalVisible(false);
       fetchTlOverview();
     } catch (err) {
-      Alert.alert('Error', err.response?.data?.error || 'Failed to update status');
+      Alert.alert('Error', err.response?.data?.error || err.message || 'Failed to update status');
     } finally {
       setUpdatingStatus(false);
     }
@@ -251,10 +272,25 @@ export default function TeamLeaderDashboardScreen({ currentUser, onLogout }) {
     });
   }, [applications]);
 
+  // Leaderboard Date Filter State
+  const [leaderboardDateFilter, setLeaderboardDateFilter] = useState('today');
+  const [leaderboardCustomMonth, setLeaderboardCustomMonth] = useState(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  });
+
+  const filteredLeaderboardApps = useMemo(() => {
+    return filterApplicationsByDate(applications, leaderboardDateFilter, leaderboardCustomMonth);
+  }, [applications, leaderboardDateFilter, leaderboardCustomMonth]);
+
+  const filteredClosedApps = useMemo(() => {
+    return filterClosedApplicationsByDate(applications, leaderboardDateFilter, leaderboardCustomMonth);
+  }, [applications, leaderboardDateFilter, leaderboardCustomMonth]);
+
   // Calculate HR rankings for Leaderboards
   const hrRankings = useMemo(() => {
-    return computeHrLeaderboardStats(hrs, applications);
-  }, [hrs, applications]);
+    return computeHrLeaderboardStats(hrs, filteredLeaderboardApps, filteredClosedApps);
+  }, [hrs, filteredLeaderboardApps, filteredClosedApps]);
 
   const topSourcers = useMemo(() => {
     return [...hrRankings].sort((a, b) => b.totalSourced - a.totalSourced);
@@ -263,6 +299,12 @@ export default function TeamLeaderDashboardScreen({ currentUser, onLogout }) {
   const topClosers = useMemo(() => {
     return [...hrRankings].sort((a, b) => b.totalClosed - a.totalClosed);
   }, [hrRankings]);
+
+  const activeRangeSubtext = useMemo(() => {
+    return getActiveDateRangeSubtext(leaderboardDateFilter, leaderboardCustomMonth);
+  }, [leaderboardDateFilter, leaderboardCustomMonth]);
+
+  const monthOptions = useMemo(() => getRecentMonthOptions(12), []);
 
   // KPIs
   const kpis = overviewData?.kpis || {
@@ -310,6 +352,7 @@ export default function TeamLeaderDashboardScreen({ currentUser, onLogout }) {
             { key: 'applications', label: `📄 Applications (${validApplications.length})` },
             { key: 'interviews', label: `📅 Interviews (${interviewsList.length})` },
             { key: 'incentives', label: '🎁 Incentives' },
+            { key: 'daily_report', label: '📋 Daily Report' },
           ].map((t) => (
             <TouchableOpacity
               key={t.key}
@@ -397,12 +440,67 @@ export default function TeamLeaderDashboardScreen({ currentUser, onLogout }) {
               </TouchableOpacity>
             </View>
 
+            {/* 📅 Period Filter Chips Bar for Leaderboards */}
+            <View style={styles.leaderboardFilterWrap}>
+              <View style={styles.leaderboardFilterHeader}>
+                <Text style={styles.leaderboardFilterTitle}>📅 Filter Leaderboards</Text>
+                <Text style={styles.leaderboardFilterSubtext}>({activeRangeSubtext})</Text>
+              </View>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.leaderboardChipsContainer}
+              >
+                {LEADERBOARD_DATE_FILTERS.map((f) => {
+                  const isSelected = leaderboardDateFilter === f.id;
+                  return (
+                    <TouchableOpacity
+                      key={f.id}
+                      style={[styles.leaderboardChip, isSelected && styles.leaderboardChipActive]}
+                      onPress={() => setLeaderboardDateFilter(f.id)}
+                      activeOpacity={0.7}
+                    >
+                      <Text style={[styles.leaderboardChipText, isSelected && styles.leaderboardChipTextActive]}>
+                        {f.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+
+              {leaderboardDateFilter === 'month_wise' && (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.monthChipsContainer}
+                >
+                  {monthOptions.map((m) => {
+                    const isMonthActive = leaderboardCustomMonth === m.value;
+                    return (
+                      <TouchableOpacity
+                        key={m.value}
+                        style={[styles.monthChip, isMonthActive && styles.monthChipActive]}
+                        onPress={() => setLeaderboardCustomMonth(m.value)}
+                        activeOpacity={0.7}
+                      >
+                        <Text style={[styles.monthChipText, isMonthActive && styles.monthChipTextActive]}>
+                          {m.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              )}
+            </View>
+
             {/* LEADERBOARD 1: Top Applications Received */}
             <View style={styles.leaderboardCard}>
               <View style={styles.leaderboardHeader}>
                 <View>
                   <Text style={styles.leaderboardTitle}>🚀 Top Applications Received</Text>
-                  <Text style={styles.leaderboardSub}>Ranked by candidates sourced from your team</Text>
+                  <Text style={styles.leaderboardSub}>
+                    {activeRangeSubtext} • Ranked by candidates sourced from your team
+                  </Text>
                 </View>
                 <View style={styles.countPill}>
                   <Text style={styles.countPillText}>{topSourcers.length} HRs</Text>
@@ -449,7 +547,9 @@ export default function TeamLeaderDashboardScreen({ currentUser, onLogout }) {
               <View style={styles.leaderboardHeader}>
                 <View>
                   <Text style={styles.leaderboardTitle}>🏆 Top Closers</Text>
-                  <Text style={styles.leaderboardSub}>Ranked by placed and hired candidates</Text>
+                  <Text style={styles.leaderboardSub}>
+                    {activeRangeSubtext} • Ranked by placed and hired candidates
+                  </Text>
                 </View>
                 <View style={[styles.countPill, { backgroundColor: '#fef3c7' }]}>
                   <Text style={[styles.countPillText, { color: '#b45309' }]}>Hired</Text>
@@ -901,6 +1001,10 @@ export default function TeamLeaderDashboardScreen({ currentUser, onLogout }) {
             )}
           </View>
         )}
+
+        {activeTab === 'daily_report' && (
+          <TlDailyReportScreen currentUser={currentUser} />
+        )}
       </ScrollView>
 
       {/* ===================== STATUS UPDATE MODAL ===================== */}
@@ -924,6 +1028,7 @@ export default function TeamLeaderDashboardScreen({ currentUser, onLogout }) {
                 'HR Screening',
                 'Interview Scheduled',
                 'Document Submission',
+                'Enrollment',
                 'Selected',
                 'Closed',
                 'Joined Manipal',
@@ -1029,6 +1134,29 @@ export default function TeamLeaderDashboardScreen({ currentUser, onLogout }) {
               value={hrMobile}
               onChangeText={setHrMobile}
             />
+
+            <View style={{ marginBottom: 12 }}>
+              <Text style={{ fontSize: 12, fontWeight: '700', color: '#334155', marginBottom: 6 }}>HR Work Type</Text>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                {[
+                  { key: 'hr', label: '🏢 Office HR' },
+                  { key: 'wfh_hr', label: '🏠 Work From HR' },
+                ].map((opt) => (
+                  <TouchableOpacity
+                    key={opt.key}
+                    style={[
+                      { flex: 1, paddingVertical: 9, borderRadius: 8, borderWidth: 1, borderColor: '#cbd5e1', backgroundColor: '#f8fafc', alignItems: 'center' },
+                      hrRole === opt.key && { backgroundColor: '#2563eb', borderColor: '#2563eb' },
+                    ]}
+                    onPress={() => setHrRole(opt.key)}
+                  >
+                    <Text style={[{ fontSize: 12, fontWeight: '700', color: '#334155' }, hrRole === opt.key && { color: '#fff' }]}>
+                      {opt.label}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </View>
 
             <View style={styles.modalActions}>
               <TouchableOpacity
@@ -1758,5 +1886,86 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     color: '#fff',
+  },
+
+  // Leaderboard Filter Chips Styles
+  leaderboardFilterWrap: {
+    backgroundColor: '#ffffff',
+    borderRadius: 14,
+    padding: 12,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+  },
+  leaderboardFilterHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 10,
+  },
+  leaderboardFilterTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#0f172a',
+    textTransform: 'uppercase',
+  },
+  leaderboardFilterSubtext: {
+    fontSize: 12,
+    color: '#2563eb',
+    fontWeight: '700',
+  },
+  leaderboardChipsContainer: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingVertical: 2,
+  },
+  leaderboardChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: '#f1f5f9',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+  },
+  leaderboardChipActive: {
+    backgroundColor: '#2563eb',
+    borderColor: '#1d4ed8',
+  },
+  leaderboardChipText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  leaderboardChipTextActive: {
+    color: '#ffffff',
+    fontWeight: '800',
+  },
+  monthChipsContainer: {
+    flexDirection: 'row',
+    gap: 6,
+    marginTop: 10,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#f1f5f9',
+  },
+  monthChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 6,
+    backgroundColor: '#eff6ff',
+    borderWidth: 1,
+    borderColor: '#bfdbfe',
+  },
+  monthChipActive: {
+    backgroundColor: '#1d4ed8',
+    borderColor: '#1e40af',
+  },
+  monthChipText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#1d4ed8',
+  },
+  monthChipTextActive: {
+    color: '#ffffff',
   },
 });

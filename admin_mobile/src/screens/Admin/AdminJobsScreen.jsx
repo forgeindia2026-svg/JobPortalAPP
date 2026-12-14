@@ -9,6 +9,7 @@ import {
   ActivityIndicator,
   Alert,
   TextInput,
+  Modal,
 } from 'react-native';
 import { theme } from '../../styles/theme';
 import StatusBadge from '../../components/common/StatusBadge';
@@ -28,6 +29,27 @@ export default function AdminJobsScreen() {
   // Modal
   const [jobModalVisible, setJobModalVisible] = useState(false);
   const [jobToEdit, setJobToEdit] = useState(null);
+  const [statusModalJob, setStatusModalJob] = useState(null);
+  const [updatingStatusId, setUpdatingStatusId] = useState(null);
+
+  const handleUpdateJobStatus = async (job, newStatus) => {
+    if (!job) return;
+    try {
+      setUpdatingStatusId(job.id);
+      // Optimistic update on mobile UI
+      setJobs(prev => prev.map(j => j.id === job.id ? { ...j, status: newStatus } : j));
+      setStatusModalJob(null);
+
+      await jobService.updateJob(job.id, { ...job, status: newStatus });
+      loadData();
+    } catch (err) {
+      console.error('Error updating job status:', err);
+      Alert.alert('Error', err.message || 'Failed to update job status');
+      loadData();
+    } finally {
+      setUpdatingStatusId(null);
+    }
+  };
 
   const loadData = useCallback(async () => {
     try {
@@ -93,10 +115,37 @@ export default function AdminJobsScreen() {
   };
 
   const renderItem = ({ item: job }) => {
+    const currentStatus = job.status || 'Active';
+    const statusLower = currentStatus.toLowerCase();
+
+    let badgeBg = '#ecfdf5';
+    let badgeBorder = '#10b981';
+    let badgeColor = '#047857';
+    let badgeIcon = '✓';
+
+    if (statusLower === 'hold on' || statusLower === 'hold') {
+      badgeBg = '#fef3c7';
+      badgeBorder = '#f59e0b';
+      badgeColor = '#92400e';
+      badgeIcon = '⏸️';
+    } else if (statusLower === 'draft') {
+      badgeBg = '#f1f5f9';
+      badgeBorder = '#94a3b8';
+      badgeColor = '#475569';
+      badgeIcon = '📝';
+    } else if (statusLower === 'closed') {
+      badgeBg = '#fef2f2';
+      badgeBorder = '#ef4444';
+      badgeColor = '#b91c1c';
+      badgeIcon = '🔒';
+    }
+
+    const isUpdating = updatingStatusId === job.id;
+
     return (
       <View style={styles.card}>
         <View style={styles.cardTop}>
-          <View style={{ flex: 1 }}>
+          <View style={{ flex: 1, marginRight: 8 }}>
             <Text style={styles.jobTitle}>{job.title}</Text>
             <Text style={styles.companyName}>
               {job.companyName || 'Corporate Partner'} • {job.categoryName || 'Job Opening'}
@@ -105,7 +154,22 @@ export default function AdminJobsScreen() {
               <Text style={styles.programName}>⭐ {job.programName}</Text>
             ) : null}
           </View>
-          <StatusBadge status={job.status} size="small" />
+          <TouchableOpacity
+            style={[
+              styles.statusSelectorBtn,
+              { backgroundColor: badgeBg, borderColor: badgeBorder }
+            ]}
+            onPress={() => setStatusModalJob(job)}
+            activeOpacity={0.7}
+            disabled={isUpdating}
+          >
+            {isUpdating ? (
+              <ActivityIndicator size="small" color={badgeColor} style={{ marginRight: 4 }} />
+            ) : null}
+            <Text style={[styles.statusSelectorText, { color: badgeColor }]}>
+              {badgeIcon} {currentStatus} ▾
+            </Text>
+          </TouchableOpacity>
         </View>
 
         <View style={styles.infoGrid}>
@@ -168,6 +232,9 @@ export default function AdminJobsScreen() {
             placeholderTextColor="#94a3b8"
             value={searchTerm}
             onChangeText={setSearchTerm}
+            autoCapitalize="none"
+            returnKeyType="search"
+            blurOnSubmit={false}
           />
         </View>
         <TouchableOpacity
@@ -214,6 +281,110 @@ export default function AdminJobsScreen() {
           loadData();
         }}
       />
+
+      {/* Job Status Selection Modal */}
+      <Modal
+        visible={!!statusModalJob}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => setStatusModalJob(null)}
+      >
+        <TouchableOpacity
+          style={styles.statusModalBackdrop}
+          activeOpacity={1}
+          onPress={() => setStatusModalJob(null)}
+        >
+          <View style={styles.statusModalCard} onStartShouldSetResponder={() => true}>
+            <View style={styles.statusModalHeader}>
+              <View style={{ flex: 1, marginRight: 8 }}>
+                <Text style={styles.statusModalTitle} numberOfLines={1}>
+                  Update Job Status
+                </Text>
+                <Text style={styles.statusModalSub} numberOfLines={1}>
+                  {statusModalJob?.title} • {statusModalJob?.companyName}
+                </Text>
+              </View>
+              <TouchableOpacity onPress={() => setStatusModalJob(null)} style={{ padding: 4 }}>
+                <Text style={{ fontSize: 18, color: '#64748b', fontWeight: '800' }}>✕</Text>
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.statusOptionsList}>
+              {[
+                {
+                  id: 'Active',
+                  icon: '✓',
+                  title: 'Active',
+                  desc: 'Visible & open for applications on customer website and mobile app.',
+                  bg: '#ecfdf5',
+                  border: '#10b981',
+                  color: '#047857',
+                },
+                {
+                  id: 'Hold On',
+                  icon: '⏸️',
+                  title: 'Hold On',
+                  desc: 'Applications temporarily paused. Shows "Hold On" badge on website & app.',
+                  bg: '#fef3c7',
+                  border: '#f59e0b',
+                  color: '#92400e',
+                },
+                {
+                  id: 'Draft',
+                  icon: '📝',
+                  title: 'Draft',
+                  desc: 'Saved as draft. Completely hidden from customer website and mobile app.',
+                  bg: '#f1f5f9',
+                  border: '#94a3b8',
+                  color: '#475569',
+                },
+                {
+                  id: 'Closed',
+                  icon: '🔒',
+                  title: 'Closed',
+                  desc: 'Job drive closed. Hidden from candidate search & applications.',
+                  bg: '#fef2f2',
+                  border: '#ef4444',
+                  color: '#b91c1c',
+                },
+              ].map((opt) => {
+                const isSelected = (statusModalJob?.status || 'Active').toLowerCase() === opt.id.toLowerCase();
+                return (
+                  <TouchableOpacity
+                    key={opt.id}
+                    style={[
+                      styles.statusOptionItem,
+                      {
+                        borderColor: isSelected ? opt.border : '#e2e8f0',
+                        backgroundColor: isSelected ? opt.bg : '#ffffff',
+                      },
+                    ]}
+                    onPress={() => handleUpdateJobStatus(statusModalJob, opt.id)}
+                    activeOpacity={0.7}
+                  >
+                    <View style={[styles.statusOptionIconBox, { backgroundColor: opt.bg, borderColor: opt.border }]}>
+                      <Text style={{ fontSize: 16 }}>{opt.icon}</Text>
+                    </View>
+                    <View style={{ flex: 1, marginLeft: 10 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                        <Text style={[styles.statusOptionTitle, { color: opt.color }]}>
+                          {opt.title}
+                        </Text>
+                        {isSelected ? (
+                          <View style={[styles.currentStatusPill, { backgroundColor: opt.border }]}>
+                            <Text style={styles.currentStatusPillText}>Current</Text>
+                          </View>
+                        ) : null}
+                      </View>
+                      <Text style={styles.statusOptionDesc}>{opt.desc}</Text>
+                    </View>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
+        </TouchableOpacity>
+      </Modal>
     </View>
   );
 }
@@ -376,6 +547,100 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     color: '#dc2626',
+  },
+  statusSelectorBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 20,
+    borderWidth: 1.5,
+    alignSelf: 'flex-start',
+  },
+  statusSelectorText: {
+    fontSize: 12,
+    fontWeight: '800',
+    textTransform: 'capitalize',
+  },
+  statusModalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.6)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 16,
+  },
+  statusModalCard: {
+    width: '100%',
+    maxWidth: 380,
+    backgroundColor: '#ffffff',
+    borderRadius: 16,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    shadowColor: '#000',
+    shadowOpacity: 0.15,
+    shadowOffset: { width: 0, height: 4 },
+    shadowRadius: 10,
+    elevation: 8,
+  },
+  statusModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    backgroundColor: '#f8fafc',
+    borderBottomWidth: 1,
+    borderBottomColor: '#e2e8f0',
+  },
+  statusModalTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#0f172a',
+  },
+  statusModalSub: {
+    fontSize: 12,
+    color: '#64748b',
+    marginTop: 2,
+  },
+  statusOptionsList: {
+    padding: 12,
+    gap: 10,
+  },
+  statusOptionItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1.5,
+  },
+  statusOptionIconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  statusOptionTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  statusOptionDesc: {
+    fontSize: 11,
+    color: '#64748b',
+    marginTop: 2,
+    lineHeight: 15,
+  },
+  currentStatusPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 10,
+  },
+  currentStatusPillText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#ffffff',
   },
   emptyContainer: {
     padding: 30,

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -20,6 +20,7 @@ export default function HrPartnersScreen({ currentUser }) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
+  const searchInputRef = useRef(null);
   const [modalVisible, setModalVisible] = useState(false);
   const [creating, setCreating] = useState(false);
   const [copiedId, setCopiedId] = useState(null);
@@ -183,22 +184,7 @@ export default function HrPartnersScreen({ currentUser }) {
         </View>
       </View>
 
-      {/* Search Input */}
-      <View style={styles.searchBox}>
-        <Text style={styles.searchIcon}>🔍</Text>
-        <TextInput
-          style={styles.searchInput}
-          placeholder="Search partner by name, code or mobile..."
-          placeholderTextColor="#94a3b8"
-          value={searchTerm}
-          onChangeText={setSearchTerm}
-        />
-        {searchTerm.length > 0 && (
-          <TouchableOpacity onPress={() => setSearchTerm('')}>
-            <Text style={styles.clearSearch}>✕</Text>
-          </TouchableOpacity>
-        )}
-      </View>
+      {/* Search Input moved outside FlatList to prevent keyboard dismissal */}
     </View>
   );
 
@@ -280,23 +266,44 @@ export default function HrPartnersScreen({ currentUser }) {
           <Text style={styles.loadingText}>Loading Partners...</Text>
         </View>
       ) : (
-        <FlatList
-          data={filteredPartners}
-          keyExtractor={(item, index) => String(item.id || item._id || index)}
-          ListHeaderComponent={renderHeader}
-          renderItem={renderPartnerCard}
-          contentContainerStyle={styles.listContent}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-          ListEmptyComponent={
-            <View style={styles.emptyContainer}>
-              <Text style={styles.emptyIcon}>🤝</Text>
-              <Text style={styles.emptyTitle}>No partners added yet</Text>
-              <Text style={styles.emptySub}>
-                Tap "+ Add Partner" above to create sub-partners under your account!
-              </Text>
-            </View>
-          }
-        />
+        <>
+          <View style={[styles.searchBox, { marginHorizontal: 16, marginTop: 12, marginBottom: 4 }]}>
+            <Text style={styles.searchIcon}>🔍</Text>
+            <TextInput
+              ref={searchInputRef}
+              style={styles.searchInput}
+              placeholder="Search partner by name, code or mobile..."
+              placeholderTextColor="#94a3b8"
+              value={searchTerm}
+              onChangeText={setSearchTerm}
+              returnKeyType="search"
+              blurOnSubmit={false}
+            />
+            {searchTerm.length > 0 && (
+              <TouchableOpacity onPress={() => { setSearchTerm(''); searchInputRef.current?.focus(); }}>
+                <Text style={styles.clearSearch}>✕</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+
+          <FlatList
+            data={filteredPartners}
+            keyExtractor={(item, index) => String(item.id || item._id || index)}
+            ListHeaderComponent={renderHeader}
+            renderItem={renderPartnerCard}
+            contentContainerStyle={styles.listContent}
+            refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+            ListEmptyComponent={
+              <View style={styles.emptyContainer}>
+                <Text style={styles.emptyIcon}>🤝</Text>
+                <Text style={styles.emptyTitle}>No partners added yet</Text>
+                <Text style={styles.emptySub}>
+                  Tap "+ Add Partner" above to create sub-partners under your account!
+                </Text>
+              </View>
+            }
+          />
+        </>
       )}
 
       {/* Add Partner Modal */}

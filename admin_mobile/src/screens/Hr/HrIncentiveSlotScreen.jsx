@@ -86,15 +86,29 @@ export default function HrIncentiveSlotScreen({ currentUser }) {
   const [savingPartner, setSavingPartner] = useState(false);
   const [successToast, setSuccessToast] = useState('');
 
-  const hrId = currentUser?.id || currentUser?._id;
+  const isPartner = currentUser?.role === 'agent' || currentUser?.role === 'partner';
 
   const loadData = useCallback(async () => {
     try {
+      let resolvedHrId = currentUser?.id || currentUser?._id;
+      if (isPartner) {
+        resolvedHrId = currentUser?.parentHrId || currentUser?.assignedHrId;
+        if (!resolvedHrId) {
+          try {
+            const hrRes = await apiClient.get('/api/users/hr');
+            const hrList = Array.isArray(hrRes.data) ? hrRes.data : (Array.isArray(hrRes) ? hrRes : []);
+            const myCode = String(currentUser?.referralCode || '').toLowerCase().trim();
+            const parent = hrList.find(h => Array.isArray(h.agentCodes) && h.agentCodes.map(c => String(c).toLowerCase().trim()).includes(myCode));
+            if (parent) resolvedHrId = parent.id;
+          } catch (lookupErr) {}
+        }
+      }
+
       const [jobsData, itData, globalIncRes, partnerIncRes] = await Promise.all([
         jobService.getJobs().catch(() => []),
         itTrainingService.getItProcesses().catch(() => []),
         apiClient.get('/api/settings/it-training-incentives').then((r) => r.data).catch(() => ({})),
-        apiClient.get(`/api/partner-incentives?hrId=${hrId}`).then((r) => r.data).catch(() => []),
+        resolvedHrId ? apiClient.get(`/api/partner-incentives?hrId=${resolvedHrId}`).then((r) => r.data).catch(() => []) : Promise.resolve([]),
       ]);
 
       const jobs = Array.isArray(jobsData) ? jobsData : [];
@@ -158,7 +172,7 @@ export default function HrIncentiveSlotScreen({ currentUser }) {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [hrId]);
+  }, [isPartner, currentUser]);
 
   useEffect(() => {
     loadData();
@@ -288,48 +302,55 @@ export default function HrIncentiveSlotScreen({ currentUser }) {
                   {/* Mid Section: Your Incentive per Candidate */}
                   <View style={styles.incentiveSection}>
                     <Text style={styles.incentiveSectionLabel}>
-                      Your Incentive per Candidate:
+                      {isPartner ? 'Your Partner Incentive per Candidate:' : 'Your Incentive per Candidate:'}
                     </Text>
 
                     {item.isCombinedItTraining ? (
                       <View style={styles.processesList}>
-                        {item.processes.map((proc, pIdx) => (
-                          <View key={proc.id || pIdx} style={styles.translucentPill}>
-                            <Text style={styles.pillLeftText}>
-                              {proc.processName}
-                            </Text>
-                            <Text style={styles.pillRightText}>
-                              Rs. {proc.hrIncentiveAmount || 0}
-                            </Text>
-                          </View>
-                        ))}
+                        {item.processes.map((proc, pIdx) => {
+                          const procName = proc.processName;
+                          const procNameUpper = (procName || '').toUpperCase().trim();
+                          const partnerAmt = item.partnerProcessIncentives?.[procName] ?? item.partnerProcessIncentives?.[procNameUpper] ?? 0;
+                          return (
+                            <View key={proc.id || pIdx} style={styles.translucentPill}>
+                              <Text style={styles.pillLeftText}>
+                                {proc.processName}
+                              </Text>
+                              <Text style={styles.pillRightText}>
+                                Rs. {isPartner ? partnerAmt : (proc.hrIncentiveAmount || 0)}
+                              </Text>
+                            </View>
+                          );
+                        })}
                       </View>
                     ) : (
                       <View style={styles.regularPillsRow}>
                         <View style={styles.translucentBadge}>
                           <Text style={styles.badgeText}>
-                            Free Job: <Text style={styles.badgeBold}>Rs. {item.hrIncentiveFree || 0}</Text>
+                            Free Job: <Text style={styles.badgeBold}>Rs. {isPartner ? (item.partnerIncentiveFree || 0) : (item.hrIncentiveFree || 0)}</Text>
                           </Text>
                         </View>
                         <View style={styles.translucentBadge}>
                           <Text style={styles.badgeText}>
-                            Paid Job: <Text style={styles.badgeBold}>Rs. {item.hrIncentivePaid || 0}</Text>
+                            Paid Job: <Text style={styles.badgeBold}>Rs. {isPartner ? (item.partnerIncentivePaid || 0) : (item.hrIncentivePaid || 0)}</Text>
                           </Text>
                         </View>
                       </View>
                     )}
                   </View>
 
-                  {/* Bottom Button matching Website */}
-                  <TouchableOpacity
-                    style={styles.setPartnerBtn}
-                    onPress={() => handleOpenPartnerModal(item)}
-                    activeOpacity={0.8}
-                  >
-                    <Text style={[styles.setPartnerBtnText, { color: themeColor }]}>
-                      Set Partner Incentive
-                    </Text>
-                  </TouchableOpacity>
+                  {/* Bottom Button matching Website (Hidden for Partners) */}
+                  {!isPartner && (
+                    <TouchableOpacity
+                      style={styles.setPartnerBtn}
+                      onPress={() => handleOpenPartnerModal(item)}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={[styles.setPartnerBtnText, { color: themeColor }]}>
+                        Set Partner Incentive
+                      </Text>
+                    </TouchableOpacity>
+                  )}
                 </View>
               );
             })}

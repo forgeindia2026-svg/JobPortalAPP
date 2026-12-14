@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -8,9 +8,11 @@ import {
   ScrollView,
   ActivityIndicator,
   Image,
+  DeviceEventEmitter,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { theme } from '../styles/theme';
+import api from '../services/api';
 import authService from '../services/authService';
 import applicationService from '../services/applicationService';
 import interviewService from '../services/interviewService';
@@ -18,6 +20,11 @@ import hrService from '../services/hrService';
 import jobService from '../services/jobService';
 import itTrainingService from '../services/itTrainingService';
 import companyService from '../services/companyService';
+import {
+  initAdminPushNotifications,
+  requestStartupNotificationPermission,
+  displayLocalAdminNotification,
+} from '../services/pushNotificationService';
 import AdminHeader from '../components/common/AdminHeader';
 
 // Auth Screen
@@ -46,11 +53,21 @@ import HrJobOpeningsScreen from '../screens/Hr/HrJobOpeningsScreen';
 import TeamLeaderDashboardScreen from '../screens/TeamLeader/TeamLeaderDashboardScreen';
 import AdminClientDashboardScreen from '../screens/Admin/AdminClientDashboardScreen';
 import ClientDashboardScreen from '../screens/Client/ClientDashboardScreen';
+import AdminBankProofsScreen from '../screens/Admin/AdminBankProofsScreen';
+import HrBankProofScreen from '../screens/Hr/HrBankProofScreen';
 import clientService from '../services/clientService';
 
 // HR Screens
 import HrOverviewScreen from '../screens/Hr/HrOverviewScreen';
 import HrAppliedScreen from '../screens/Hr/HrAppliedScreen';
+import HrQrEnquiryScreen from '../screens/Hr/HrQrEnquiryScreen';
+import EnquiryListScreen from '../screens/Common/EnquiryListScreen';
+import AssetsScreen from '../screens/Common/AssetsScreen';
+import HrAttendanceSalaryScreen from '../screens/Common/HrAttendanceSalaryScreen';
+import OfficeExpensesScreen from '../screens/Common/OfficeExpensesScreen';
+import ItTeamAdminScreen from '../screens/Common/ItTeamAdminScreen';
+import MonthlyTargetsScreen from '../screens/Common/MonthlyTargetsScreen';
+import ItTeamDashboardScreen from '../screens/ItTeam/ItTeamDashboardScreen';
 import HrInterviewsScreen from '../screens/Hr/HrInterviewsScreen';
 import HrIncentiveSlotScreen from '../screens/Hr/HrIncentiveSlotScreen';
 import HrIncentivesScreen from '../screens/Hr/HrIncentivesScreen';
@@ -399,6 +416,53 @@ export default function AppNavigator() {
   const [adminHrFilter, setAdminHrFilter] = useState('all');
   const [adminAppFilter, setAdminAppFilter] = useState('All');
   const [menuOpen, setMenuOpen] = useState(false);
+  const [adminNotifications, setAdminNotifications] = useState([]);
+  const [adminUnreadCount, setAdminUnreadCount] = useState(0);
+  const [adminNotifOpen, setAdminNotifOpen] = useState(false);
+  const [adminLiveBanner, setAdminLiveBanner] = useState(null);
+  const lastAdminNotifIdRef = useRef(null);
+  const bannerTimerRef = useRef(null);
+
+  const showAdminLiveBanner = useCallback((notif) => {
+    if (!notif) return;
+    setAdminLiveBanner(notif);
+    if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
+    bannerTimerRef.current = setTimeout(() => {
+      setAdminLiveBanner(null);
+    }, 6500);
+  }, []);
+
+  const loadAdminNotifications = useCallback(async (isInitial = false) => {
+    try {
+      const res = await api.get('/api/users/admin-notifications');
+      const data = res?.data || {};
+      const list = Array.isArray(data.notifications) ? data.notifications : [];
+      setAdminNotifications(list);
+      setAdminUnreadCount(Number(data.unreadCount || 0));
+
+      const top = list[0];
+      if (top) {
+        if (!isInitial && lastAdminNotifIdRef.current && top.id !== lastAdminNotifIdRef.current && !top.read) {
+          showAdminLiveBanner(top);
+          displayLocalAdminNotification({
+            title: top.title,
+            body: top.body,
+            data: top.data || { type: top.type || 'general' },
+          });
+        }
+        lastAdminNotifIdRef.current = top.id;
+      }
+    } catch {}
+  }, [showAdminLiveBanner]);
+
+  const markAdminNotificationsRead = async (id = null) => {
+    try {
+      const res = await api.post('/api/users/admin-notifications/read', id ? { id } : {});
+      const data = res?.data || {};
+      setAdminNotifications(Array.isArray(data.notifications) ? data.notifications : []);
+      setAdminUnreadCount(Number(data.unreadCount || 0));
+    } catch {}
+  };
 
   const handleNavigateAdminTab = (tab, filter = 'All', hr = null) => {
     if (tab === 'employees') {
@@ -476,13 +540,37 @@ export default function AppNavigator() {
 
   useEffect(() => {
     checkSession();
+    requestStartupNotificationPermission();
   }, []);
 
   useEffect(() => {
-    if (currentUser?.role === 'admin' || currentUser?.role === 'hr') {
-      loadCounts();
+    if (currentUser?.role === 'admin' || currentUser?.role === 'hr' || currentUser?.role === 'wfh_hr') {
+      const timer = setTimeout(() => {
+        loadCounts();
+      }, 2000);
+      return () => clearTimeout(timer);
     }
   }, [currentUser, loadCounts]);
+
+  useEffect(() => {
+    if (currentUser?.role === 'admin') {
+      loadAdminNotifications(true);
+      const pollTimer = setInterval(() => loadAdminNotifications(false), 8000);
+      const sub = DeviceEventEmitter.addListener('admin_notification_received', (payload) => {
+        if (payload?.title) showAdminLiveBanner(payload);
+        loadAdminNotifications(true);
+      });
+      const unsubPush = initAdminPushNotifications(currentUser, (targetTab) => {
+        setAdminTab(targetTab || 'applications');
+      });
+      return () => {
+        clearInterval(pollTimer);
+        if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
+        sub.remove();
+        if (typeof unsubPush === 'function') unsubPush();
+      };
+    }
+  }, [currentUser, loadAdminNotifications, showAdminLiveBanner]);
 
   const handleOpenMenu = () => {
     loadCounts();
@@ -618,6 +706,46 @@ export default function AppNavigator() {
             title: 'Digital Ads & Campaigns',
             content: <AdminAdCampaignsScreen currentUser={currentUser} />,
           };
+        case 'bank_proofs':
+          return {
+            title: 'FIC Bank Payment Proofs',
+            content: <AdminBankProofsScreen currentUser={currentUser} />,
+          };
+        case 'assets':
+          return {
+            title: 'Company Assets 📦',
+            content: <AssetsScreen currentUser={currentUser} userRole="admin" />,
+          };
+        case 'hr_attendance':
+          return {
+            title: 'HR Attendance ⏰',
+            content: <HrAttendanceSalaryScreen currentUser={currentUser} userRole="admin" defaultSection="attendance" />,
+          };
+        case 'hr_salary':
+          return {
+            title: 'HR Salary 💰',
+            content: <HrAttendanceSalaryScreen currentUser={currentUser} userRole="admin" defaultSection="salary" />,
+          };
+        case 'office_expenses':
+          return {
+            title: 'Office Expenses 🧾',
+            content: <OfficeExpensesScreen currentUser={currentUser} userRole="admin" />,
+          };
+        case 'it_team_reports':
+          return {
+            title: 'IT Team & Reports 👨‍💻',
+            content: <ItTeamAdminScreen currentUser={currentUser} userRole="admin" />,
+          };
+        case 'this_month_target':
+          return {
+            title: 'This Month Target 🎯',
+            content: <MonthlyTargetsScreen currentUser={currentUser} userRole="admin" />,
+          };
+        case 'enquiries':
+          return {
+            title: 'Candidate Enquiries',
+            content: <EnquiryListScreen currentUser={currentUser} isAdmin={true} />,
+          };
         default:
           return {
             title: 'Recruitment Dashboard Overview',
@@ -632,6 +760,7 @@ export default function AppNavigator() {
     const navItems = [
       { key: 'dashboard', label: 'Dashboard', icon: '⊞' },
       { key: 'applications', label: `Applied (${counts.applications})`, icon: '📄' },
+      { key: 'enquiries', label: 'Enquiry', icon: '📩' },
       { key: 'client_dashboard', label: `Client Dashboard (${counts.clients || 1})`, icon: '🏢' },
       {
         key: 'payments',
@@ -646,6 +775,13 @@ export default function AppNavigator() {
       { key: 'follow_ups', label: 'Follow-up Central 🎧', icon: '🎧' },
       { key: 'offer_letters', label: 'Offer Letters 📄', icon: '📄' },
       { key: 'ads', label: 'Ads & Campaigns 📢', icon: '📢' },
+      { key: 'this_month_target', label: 'This Month Target 🎯', icon: '🎯' },
+      { key: 'assets', label: 'Assets 📦', icon: '📦' },
+      { key: 'hr_attendance', label: 'HR Attendance ⏰', icon: '⏰' },
+      { key: 'hr_salary', label: 'HR Salary 💰', icon: '💰' },
+      { key: 'office_expenses', label: 'Office Expenses 🧾', icon: '🧾' },
+      { key: 'it_team_reports', label: 'IT Team Reports 👨‍💻', icon: '💻' },
+      { key: 'bank_proofs', label: 'FIC Bank Proofs 💳', icon: '💳' },
       { key: 'offer_targets', label: 'Offers & Targets 🔥', icon: '🎯' },
       { key: 'incentives', label: 'Incentives & Payouts', icon: '🎁' },
       { key: 'jobs', label: `Job Openings (${counts.jobs})`, icon: '💼' },
@@ -660,7 +796,70 @@ export default function AppNavigator() {
           currentUser={currentUser}
           onLogout={handleLogout}
           onOpenMenu={handleOpenMenu}
+          unreadCount={adminUnreadCount}
+          onOpenNotifications={() => {
+            loadAdminNotifications(true);
+            setAdminNotifOpen(true);
+          }}
         />
+
+        {/* Live Floating Admin Alert Banner (Break ON/OFF, Lunch ON/OFF, Login/Logout, Reports) */}
+        {adminLiveBanner && (
+          <TouchableOpacity
+            activeOpacity={0.9}
+            onPress={() => {
+              const nType = adminLiveBanner.type || adminLiveBanner.data?.type;
+              if (adminLiveBanner.id && !adminLiveBanner.read) markAdminNotificationsRead(adminLiveBanner.id);
+              setAdminLiveBanner(null);
+              if (nType === 'attendance_login' || nType === 'attendance_logout' || nType === 'attendance_break') {
+                setAdminTab('hr_attendance');
+              } else if (nType === 'office_expense') {
+                setAdminTab('office_expenses');
+              } else if (nType === 'it_daily_report') {
+                setAdminTab('it_team_reports');
+              } else if (nType === 'ad_status_update') {
+                setAdminTab('ads');
+              } else if (nType === 'new_application' || nType === 'application_status_update') {
+                setAdminTab('applications');
+              }
+            }}
+            style={{
+              position: 'absolute',
+              top: Math.max(insets.top, 12) + 64,
+              left: 12,
+              right: 12,
+              zIndex: 9999,
+              backgroundColor: '#0f172a',
+              borderRadius: 14,
+              paddingHorizontal: 14,
+              paddingVertical: 12,
+              borderLeftWidth: 4,
+              borderLeftColor: '#f59e0b',
+              shadowColor: '#000',
+              shadowOpacity: 0.28,
+              shadowRadius: 10,
+              elevation: 8,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+            }}
+          >
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: '#fbbf24', fontWeight: '900', fontSize: 13 }} numberOfLines={1}>
+                {adminLiveBanner.title || '🔔 Admin Alert'}
+              </Text>
+              {adminLiveBanner.body ? (
+                <Text style={{ color: '#e2e8f0', fontSize: 11.5, marginTop: 2 }} numberOfLines={2}>
+                  {adminLiveBanner.body}
+                </Text>
+              ) : null}
+            </View>
+            <TouchableOpacity onPress={() => setAdminLiveBanner(null)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+              <Text style={{ color: '#94a3b8', fontWeight: '800', fontSize: 15 }}>✕</Text>
+            </TouchableOpacity>
+          </TouchableOpacity>
+        )}
 
         {/* Active Screen */}
         <View style={styles.screenWrapper}>{currentScreen.content}</View>
@@ -843,6 +1042,103 @@ export default function AppNavigator() {
             />
           </View>
         </Modal>
+
+        {/* Admin Notifications Modal */}
+        <Modal
+          visible={adminNotifOpen}
+          transparent
+          animationType="slide"
+          onRequestClose={() => setAdminNotifOpen(false)}
+        >
+          <View style={{ flex: 1, backgroundColor: 'rgba(15,23,42,0.55)', justifyContent: 'flex-end' }}>
+            <View style={{ backgroundColor: '#ffffff', borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: '80%', paddingBottom: Math.max(insets.bottom, 14) }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16, backgroundColor: '#0f172a', borderTopLeftRadius: 20, borderTopRightRadius: 20 }}>
+                <View>
+                  <Text style={{ color: '#fff', fontSize: 16, fontWeight: '800' }}>Admin Alerts & Notifications</Text>
+                  <Text style={{ color: '#94a3b8', fontSize: 11, marginTop: 2 }}>Attendance Login/Logout, Reports & Updates</Text>
+                </View>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                  {adminUnreadCount > 0 && (
+                    <TouchableOpacity
+                      onPress={() => markAdminNotificationsRead(null)}
+                      style={{ backgroundColor: 'rgba(251,191,36,0.18)', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8 }}
+                    >
+                      <Text style={{ color: '#fbbf24', fontSize: 11, fontWeight: '700' }}>Mark all read</Text>
+                    </TouchableOpacity>
+                  )}
+                  <TouchableOpacity onPress={() => setAdminNotifOpen(false)} style={{ padding: 4 }}>
+                    <Text style={{ color: '#cbd5e1', fontSize: 18, fontWeight: '700' }}>✕</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+
+              <ScrollView style={{ padding: 12 }}>
+                {adminNotifications.length === 0 ? (
+                  <View style={{ paddingVertical: 36, alignItems: 'center' }}>
+                    <Text style={{ color: '#64748b', fontSize: 13, textAlign: 'center' }}>
+                      No alerts yet. HR/IT Attendance logins, logouts & daily reports will appear here.
+                    </Text>
+                  </View>
+                ) : (
+                  adminNotifications.map((n) => {
+                    const nType = n.type || n.data?.type;
+                    const mapTab = () => {
+                      if (nType === 'attendance_login' || nType === 'attendance_logout' || nType === 'attendance_break') return 'hr_attendance';
+                      if (nType === 'office_expense') return 'office_expenses';
+                      if (nType === 'it_daily_report') return 'it_team_reports';
+                      if (nType === 'ad_status_update') return 'ads';
+                      if (nType === 'new_application' || nType === 'application_status_update') return 'applications';
+                      return 'dashboard';
+                    };
+                    return (
+                      <TouchableOpacity
+                        key={n.id}
+                        activeOpacity={0.75}
+                        onPress={() => {
+                          if (!n.read) markAdminNotificationsRead(n.id);
+                          setAdminNotifOpen(false);
+                          setAdminTab(mapTab());
+                        }}
+                        style={{
+                          padding: 12,
+                          borderRadius: 12,
+                          marginBottom: 8,
+                          backgroundColor: n.read ? '#f8fafc' : '#fefce8',
+                          borderWidth: 1,
+                          borderColor: n.read ? '#e2e8f0' : '#fde047',
+                          flexDirection: 'row',
+                          alignItems: 'flex-start',
+                          gap: 10,
+                        }}
+                      >
+                        <View
+                          style={{
+                            width: 8,
+                            height: 8,
+                            borderRadius: 4,
+                            backgroundColor: n.read ? '#cbd5e1' : '#ef4444',
+                            marginTop: 5,
+                          }}
+                        />
+                        <View style={{ flex: 1 }}>
+                          <Text style={{ fontSize: 13.5, fontWeight: n.read ? '600' : '800', color: '#0f172a' }}>
+                            {n.title}
+                          </Text>
+                          <Text style={{ fontSize: 12, color: '#475569', marginTop: 3 }}>
+                            {n.body}
+                          </Text>
+                          <Text style={{ fontSize: 10.5, color: '#94a3b8', marginTop: 4 }}>
+                            {n.createdAt ? new Date(n.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true }) : ''}
+                          </Text>
+                        </View>
+                      </TouchableOpacity>
+                    );
+                  })
+                )}
+              </ScrollView>
+            </View>
+          </View>
+        </Modal>
       </View>
     );
   }
@@ -862,6 +1158,13 @@ export default function AppNavigator() {
   // ------------------------------------
   if (currentUser.role === 'hr_manager') {
     return <HrManagerDashboardScreen currentUser={currentUser} onLogout={handleLogout} />;
+  }
+
+  // ------------------------------------
+  // IT TEAM PORTAL
+  // ------------------------------------
+  if (currentUser.role === 'it_team') {
+    return <ItTeamDashboardScreen currentUser={currentUser} onLogout={handleLogout} />;
   }
 
   // ------------------------------------
@@ -913,12 +1216,43 @@ export default function AppNavigator() {
       case 'applied':
         return {
           title: 'Candidate Applications',
-          content: <HrAppliedScreen currentUser={currentUser} initialFilter={hrAppliedFilter} onNavigateToOfferLetters={() => setHrTab('offer_letters')} />,
+          content: <HrAppliedScreen currentUser={currentUser} initialFilter={hrAppliedFilter} regularOnly={true} onNavigateToOfferLetters={() => setHrTab('offer_letters')} />,
+        };
+      case 'paid_applied':
+        return {
+          title: 'Paid Applied (₹1,499)',
+          content: <HrAppliedScreen currentUser={currentUser} initialFilter="All" paidOnly={true} onNavigateToOfferLetters={() => setHrTab('offer_letters')} />,
+        };
+      case 'enquiries':
+        return {
+          title: 'Enquiries',
+          content: <EnquiryListScreen currentUser={currentUser} isAdmin={false} />,
+        };
+      case 'qr_code':
+        return {
+          title: 'Enquiry QR Codes',
+          content: <HrQrEnquiryScreen currentUser={currentUser} mode="qr" />,
+        };
+      case 'enquiry_link':
+        return {
+          title: 'Enquiry Links',
+          content: <HrQrEnquiryScreen currentUser={currentUser} mode="link" />,
         };
       case 'offer_letters':
         return {
           title: 'Candidate Offer Letters',
           content: <OfferLettersScreen currentUser={currentUser} />,
+        };
+      case 'this_month_target':
+        return {
+          title: 'This Month Target 🎯',
+          content: (
+            <MonthlyTargetsScreen
+              currentUser={currentUser}
+              userRole={currentUser?.role || 'hr'}
+              onBack={() => setHrTab('home')}
+            />
+          ),
         };
       case 'offers_targets':
       case 'offer_targets':
@@ -957,6 +1291,49 @@ export default function AppNavigator() {
         return {
           title: 'Follow-up Central',
           content: <FollowUpScreen currentUser={currentUser} />,
+        };
+      case 'bank_proof':
+        return {
+          title: 'Bank Payment Proofs',
+          content: <HrBankProofScreen currentUser={currentUser} />,
+        };
+      case 'ads':
+        return {
+          title: 'Ads & Campaigns 📢',
+          content: <AdminAdCampaignsScreen currentUser={currentUser} />,
+        };
+      case 'attendance':
+        return {
+          title: 'Login / Attendance ⏰',
+          content: (
+            <HrAttendanceSalaryScreen
+              currentUser={currentUser}
+              userRole={currentUser?.role || 'hr'}
+              defaultSection="attendance"
+            />
+          ),
+        };
+      case 'salary':
+        return {
+          title: 'Salary Calculation 💰',
+          content: (
+            <HrAttendanceSalaryScreen
+              currentUser={currentUser}
+              userRole={currentUser?.role || 'hr'}
+              defaultSection="salary"
+            />
+          ),
+        };
+      case 'expenses':
+        return {
+          title: 'Office Expenses 🧾',
+          content: (
+            <OfficeExpensesScreen
+              currentUser={currentUser}
+              userRole={currentUser?.role || 'hr'}
+              branch={currentUser?.branch || ''}
+            />
+          ),
         };
       case 'settings':
         return {
@@ -1078,10 +1455,14 @@ export default function AppNavigator() {
             {/* Section Header Matching Website in Image 1 */}
             <View style={styles.sectionHeaderBox}>
               <Text style={{ color: '#ffffff', fontSize: 16, fontWeight: '800' }}>
-                {currentUser?.role === 'agent' ? 'Partner Workspace' : 'HR Workspace'}
+                {currentUser?.role === 'agent' ? 'Partner Workspace' : currentUser?.role === 'wfh_hr' ? '🏠 Work From HR' : 'HR Workspace'}
               </Text>
               <Text style={{ color: '#94a3b8', fontSize: 11, marginTop: 2 }}>
-                {currentUser?.role === 'agent' ? 'Manage your candidates & earnings' : 'Manage your referrals'}
+                {currentUser?.role === 'agent'
+                  ? 'Manage your candidates & earnings'
+                  : currentUser?.role === 'wfh_hr' && currentUser?.branch
+                    ? `Branch: ${currentUser.branch}`
+                    : 'Manage your referrals'}
               </Text>
             </View>
 
@@ -1092,6 +1473,10 @@ export default function AppNavigator() {
                 { key: 'bank_jobs', label: `Bank Jobs (${counts.jobs || 17})`, icon: '💼' },
                 { key: 'it_jobs', label: `IT Jobs (${counts.itPrograms || 35})`, icon: '🎓' },
                 { key: 'applied', label: 'Applied', icon: '👥' },
+                { key: 'paid_applied', label: 'Paid Applied (₹1499)', icon: '💳' },
+                { key: 'enquiries', label: 'Enquiry', icon: '📩' },
+                ...(currentUser?.canAccessQrCode ? [{ key: 'qr_code', label: 'QR Code', icon: '📱' }] : []),
+                ...(currentUser?.canAccessEnquiryLink ? [{ key: 'enquiry_link', label: 'Enquiry Link', icon: '🔗' }] : []),
                 { key: 'offer_letters', label: 'Offer Letters 📄', icon: '📄' },
                 { key: 'interviews', label: 'Interviews', icon: '📅' },
                 ...(currentUser?.role !== 'agent' ? [
@@ -1101,9 +1486,15 @@ export default function AppNavigator() {
                 { key: 'incentives', label: 'Incentives', icon: '🎁' },
                 { key: 'wallet', label: 'My Wallet 💼', icon: '💰' },
                 ...(currentUser?.role !== 'agent' ? [
+                  { key: 'attendance', label: 'Login / Attendance ⏰', icon: '⏰' },
+                  { key: 'salary', label: 'Salary Calculation 💰', icon: '💵' },
+                  { key: 'expenses', label: 'Office Expenses 🧾', icon: '🧾' },
                   { key: 'follow_ups', label: 'Follow-up Central 🎧', icon: '🎧' },
+                  { key: 'this_month_target', label: 'This Month Target 🎯', icon: '🎯' },
                   { key: 'offers_targets', label: 'Offers & Targets 🔥', icon: '🎯' },
+                  { key: 'ads', label: 'Ads & Campaigns 📢', icon: '📢' },
                 ] : []),
+                { key: 'bank_proof', label: 'Bank Proof 💳', icon: '💳' },
                 { key: 'settings', label: 'Settings', icon: '⚙️' },
               ].map((item) => {
                 const isSelected =

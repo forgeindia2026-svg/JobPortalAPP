@@ -14,7 +14,29 @@ import {
   Linking,
 } from 'react-native';
 import bankProofService from '../../services/bankProofService';
+import hrService from '../../services/hrService';
 import { ACTIVE_API_URL } from '../../constants/config';
+
+export const isKgBmApproved = (p) => {
+  if (p.status !== 'approved') return false;
+  const isBm = p.verifiedByRole === 'branch_manager' || /branch manager/i.test(p.verifiedByName || '');
+  if (!isBm) return false;
+  const vb = `${p.verifiedBranch || ''} ${p.verifiedByName || ''} ${p.branch || ''}`.toLowerCase();
+  return !vb.includes('bengaluru') && !vb.includes('bangalore');
+};
+
+export const isBlrBmApproved = (p) => {
+  if (p.status !== 'approved') return false;
+  const isBm = p.verifiedByRole === 'branch_manager' || /branch manager/i.test(p.verifiedByName || '');
+  if (!isBm) return false;
+  const vb = `${p.verifiedBranch || ''} ${p.verifiedByName || ''} ${p.branch || ''}`.toLowerCase();
+  return vb.includes('bengaluru') || vb.includes('bangalore');
+};
+
+export const isAdminApproved = (p) => {
+  if (p.status !== 'approved') return false;
+  return !isKgBmApproved(p) && !isBlrBmApproved(p);
+};
 
 export default function AdminBankProofsScreen({ currentUser, branch }) {
   const [loading, setLoading] = useState(true);
@@ -24,46 +46,118 @@ export default function AdminBankProofsScreen({ currentUser, branch }) {
   const [todayBranchStats, setTodayBranchStats] = useState(null);
   const [selectedBranch, setSelectedBranch] = useState('all'); // 'all' | 'Krishnagiri' | 'Bengaluru'
   const [statusFilter, setStatusFilter] = useState('all');
+  const [approvalFilter, setApprovalFilter] = useState('all'); // 'all' | 'kg_bm' | 'blr_bm' | 'admin'
   const [searchQuery, setSearchQuery] = useState('');
   const [actionLoadingId, setActionLoadingId] = useState(null);
   const [selectedImage, setSelectedImage] = useState(null);
+  const [selectedImages, setSelectedImages] = useState([]);
+  const [selectedImageIdx, setSelectedImageIdx] = useState(0);
+
+  const getProofScreenshots = (p) => {
+    if (Array.isArray(p?.screenshotUrls) && p.screenshotUrls.length > 0) {
+      return p.screenshotUrls.filter(Boolean);
+    }
+    return p?.screenshotUrl ? [p.screenshotUrl] : [];
+  };
+
+  const openReceiptViewer = (p) => {
+    const imgs = getProofScreenshots(p);
+    if (imgs.length > 0) {
+      setSelectedImages(imgs);
+      setSelectedImageIdx(0);
+      setSelectedImage(imgs[0]);
+    }
+  };
 
   const effectiveBranch = branch || (selectedBranch !== 'all' ? selectedBranch : undefined);
   const isBranchManager = currentUser?.role === 'branch_manager' || !!branch;
 
-  // Strict Branch Filtering guarantee on mobile
+  // Strict Branch & Approval Filtering on mobile
   const filteredProofs = useMemo(() => {
-    if (!effectiveBranch || effectiveBranch === 'all') return proofs;
-    const isBlr = /(bengaluru|bangalore)/i.test(effectiveBranch);
-    return proofs.filter(p => {
-      const pb = (p.branch || '').toLowerCase();
-      if (isBlr) {
-        return pb.includes('bengaluru') || pb.includes('bangalore');
-      }
-      return !pb.includes('bengaluru') && !pb.includes('bangalore');
-    });
-  }, [proofs, effectiveBranch]);
+    let list = proofs;
+    if (effectiveBranch && effectiveBranch !== 'all') {
+      const isBlr = /(bengaluru|bangalore)/i.test(effectiveBranch);
+      list = list.filter(p => {
+        const pb = (p.branch || '').toLowerCase();
+        if (isBlr) {
+          return pb.includes('bengaluru') || pb.includes('bangalore');
+        }
+        return !pb.includes('bengaluru') && !pb.includes('bangalore');
+      });
+    }
+
+    if (approvalFilter === 'kg_bm') {
+      list = list.filter(isKgBmApproved);
+    } else if (approvalFilter === 'blr_bm') {
+      list = list.filter(isBlrBmApproved);
+    } else if (approvalFilter === 'admin') {
+      list = list.filter(isAdminApproved);
+    }
+
+    return list;
+  }, [proofs, effectiveBranch, approvalFilter]);
 
   const displayStats = useMemo(() => {
-    if (!effectiveBranch || effectiveBranch === 'all') return stats;
+    let baseList = proofs;
+    if (effectiveBranch && effectiveBranch !== 'all') {
+      const isBlr = /(bengaluru|bangalore)/i.test(effectiveBranch);
+      baseList = baseList.filter(p => {
+        const pb = (p.branch || '').toLowerCase();
+        if (isBlr) {
+          return pb.includes('bengaluru') || pb.includes('bangalore');
+        }
+        return !pb.includes('bengaluru') && !pb.includes('bangalore');
+      });
+    }
+
+    const approvedList = baseList.filter(p => p.status === 'approved');
+    const kgBmApprovedList = approvedList.filter(isKgBmApproved);
+    const blrBmApprovedList = approvedList.filter(isBlrBmApproved);
+    const adminApprovedList = approvedList.filter(isAdminApproved);
+
     return {
-      total: filteredProofs.length,
-      pending: filteredProofs.filter(p => p.status === 'pending').length,
-      approved: filteredProofs.filter(p => p.status === 'approved').length,
-      rejected: filteredProofs.filter(p => p.status === 'rejected').length,
-      approvedAmount: filteredProofs.filter(p => p.status === 'approved').reduce((sum, p) => sum + (Number(p.amount) || 0), 0),
-      pendingAmount: filteredProofs.filter(p => p.status === 'pending').reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
+      total: baseList.length,
+      pending: baseList.filter(p => p.status === 'pending').length,
+      approved: approvedList.length,
+      rejected: baseList.filter(p => p.status === 'rejected').length,
+      approvedAmount: approvedList.reduce((sum, p) => sum + (Number(p.amount) || 0), 0),
+      pendingAmount: baseList.filter(p => p.status === 'pending').reduce((sum, p) => sum + (Number(p.amount) || 0), 0),
+      krishnagiriBmApproved: kgBmApprovedList.length,
+      krishnagiriBmApprovedAmount: kgBmApprovedList.reduce((sum, p) => sum + (Number(p.amount) || 0), 0),
+      bengaluruBmApproved: blrBmApprovedList.length,
+      bengaluruBmApprovedAmount: blrBmApprovedList.reduce((sum, p) => sum + (Number(p.amount) || 0), 0),
+      adminApproved: adminApprovedList.length,
+      adminApprovedAmount: adminApprovedList.reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
     };
-  }, [stats, filteredProofs, effectiveBranch]);
+  }, [proofs, effectiveBranch]);
 
   const loadProofs = useCallback(async () => {
     try {
-      const data = await bankProofService.getAdminProofs({
-        status: statusFilter,
-        q: searchQuery.trim(),
-        branch: effectiveBranch,
+      const [data, hrRes] = await Promise.all([
+        bankProofService.getAdminProofs({
+          status: statusFilter,
+          q: searchQuery.trim(),
+          branch: effectiveBranch,
+        }),
+        hrService.getHrs ? hrService.getHrs().catch(() => []) : Promise.resolve([])
+      ]);
+      const hrList = Array.isArray(hrRes) ? hrRes : (hrRes?.data || []);
+      const hrBranchById = {};
+      const hrBranchByCode = {};
+      hrList.forEach(h => {
+        const b = h.teamLeaderBranch || h.branch || '';
+        if (b) {
+          const norm = /(bengaluru|bangalore)/i.test(b) ? 'Bengaluru' : 'Krishnagiri';
+          if (h.id) hrBranchById[h.id] = norm;
+          if (h.referralCode) hrBranchByCode[String(h.referralCode).toLowerCase()] = norm;
+        }
       });
-      setProofs(data.proofs || []);
+      const enrichedProofs = (data.proofs || []).map(p => {
+        if (p.branch) return p;
+        const resolved = (p.hrId && hrBranchById[p.hrId]) || (p.hrCode && hrBranchByCode[String(p.hrCode).toLowerCase()]) || '';
+        return resolved ? { ...p, branch: resolved } : p;
+      });
+      setProofs(enrichedProofs);
       setStats(data.stats || { total: 0, pending: 0, approved: 0, rejected: 0, approvedAmount: 0, pendingAmount: 0 });
       setTodayBranchStats(data.todayBranchStats || null);
     } catch (err) {
@@ -89,6 +183,7 @@ export default function AdminBankProofsScreen({ currentUser, branch }) {
     const roleTitle = isBranchManager ? `${resolvedBranch} Branch Manager` : 'Super Admin';
     const verifiedByName = currentUser?.name ? `${currentUser.name} (${roleTitle})` : roleTitle;
     const verifiedByRole = isBranchManager ? 'branch_manager' : 'admin';
+    const verifiedBranch = isBranchManager ? (resolvedBranch || 'Krishnagiri') : '';
 
     Alert.alert(
       `${actionWord} Payment Proof`,
@@ -107,7 +202,8 @@ export default function AdminBankProofsScreen({ currentUser, branch }) {
                 '',
                 currentUser?.id || currentUser?._id || (isBranchManager ? 'branch_manager' : 'Admin'),
                 verifiedByName,
-                verifiedByRole
+                verifiedByRole,
+                verifiedBranch
               );
               loadProofs();
             } catch (err) {
@@ -289,6 +385,100 @@ export default function AdminBankProofsScreen({ currentUser, branch }) {
         </View>
       </View>
 
+      {/* Approval Authorities Breakdown KPI Cards */}
+      <View style={styles.approvalSection}>
+        <View style={styles.approvalHeaderRow}>
+          <Text style={styles.approvalSectionTitle}>🏢 Approval Authority Breakdown</Text>
+          {approvalFilter !== 'all' && (
+            <TouchableOpacity onPress={() => setApprovalFilter('all')} style={styles.clearFilterBtn} activeOpacity={0.7}>
+              <Text style={styles.clearFilterBtnText}>Clear Filter ✕</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+
+        <View style={styles.approvalGrid}>
+          {/* Krishnagiri BM Approval Card */}
+          <TouchableOpacity
+            style={[
+              styles.approvalCard,
+              { backgroundColor: '#f0fdfa', borderColor: '#5eead4' },
+              approvalFilter === 'kg_bm' && { borderColor: '#0d9488', borderWidth: 2.5 }
+            ]}
+            onPress={() => setApprovalFilter(approvalFilter === 'kg_bm' ? 'all' : 'kg_bm')}
+            activeOpacity={0.8}
+          >
+            <View style={styles.approvalCardTop}>
+              <Text style={[styles.approvalCardLabel, { color: '#0f766e' }]}>📍 Krishnagiri BM</Text>
+              {approvalFilter === 'kg_bm' && (
+                <View style={[styles.activeFilterBadge, { backgroundColor: '#0d9488' }]}>
+                  <Text style={styles.activeFilterBadgeText}>ACTIVE</Text>
+                </View>
+              )}
+            </View>
+            <Text style={[styles.approvalCardVal, { color: '#0f766e' }]}>
+              {displayStats.krishnagiriBmApproved}
+            </Text>
+            <Text style={[styles.approvalCardSub, { color: '#047857' }]}>
+              ₹{(displayStats.krishnagiriBmApprovedAmount || 0).toLocaleString('en-IN')}
+            </Text>
+          </TouchableOpacity>
+
+          {/* Bengaluru BM Approval Card */}
+          <TouchableOpacity
+            style={[
+              styles.approvalCard,
+              { backgroundColor: '#fdf4ff', borderColor: '#f0abfc' },
+              approvalFilter === 'blr_bm' && { borderColor: '#c026d3', borderWidth: 2.5 }
+            ]}
+            onPress={() => setApprovalFilter(approvalFilter === 'blr_bm' ? 'all' : 'blr_bm')}
+            activeOpacity={0.8}
+          >
+            <View style={styles.approvalCardTop}>
+              <Text style={[styles.approvalCardLabel, { color: '#86198f' }]}>📍 Bengaluru BM</Text>
+              {approvalFilter === 'blr_bm' && (
+                <View style={[styles.activeFilterBadge, { backgroundColor: '#c026d3' }]}>
+                  <Text style={styles.activeFilterBadgeText}>ACTIVE</Text>
+                </View>
+              )}
+            </View>
+            <Text style={[styles.approvalCardVal, { color: '#86198f' }]}>
+              {displayStats.bengaluruBmApproved}
+            </Text>
+            <Text style={[styles.approvalCardSub, { color: '#047857' }]}>
+              ₹{(displayStats.bengaluruBmApprovedAmount || 0).toLocaleString('en-IN')}
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Admin Approval Card */}
+        <TouchableOpacity
+          style={[
+            styles.approvalCardFull,
+            { backgroundColor: '#eff6ff', borderColor: '#93c5fd' },
+            approvalFilter === 'admin' && { borderColor: '#2563eb', borderWidth: 2.5 }
+          ]}
+          onPress={() => setApprovalFilter(approvalFilter === 'admin' ? 'all' : 'admin')}
+          activeOpacity={0.8}
+        >
+          <View style={styles.approvalCardTop}>
+            <Text style={[styles.approvalCardLabel, { color: '#1e40af' }]}>👑 Admin Approval</Text>
+            {approvalFilter === 'admin' && (
+              <View style={[styles.activeFilterBadge, { backgroundColor: '#2563eb' }]}>
+                <Text style={styles.activeFilterBadgeText}>ACTIVE</Text>
+              </View>
+            )}
+          </View>
+          <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8 }}>
+            <Text style={[styles.approvalCardVal, { color: '#1d4ed8' }]}>
+              {displayStats.adminApproved}
+            </Text>
+            <Text style={[styles.approvalCardSub, { color: '#047857' }]}>
+              • ₹{(displayStats.adminApprovedAmount || 0).toLocaleString('en-IN')} approved
+            </Text>
+          </View>
+        </TouchableOpacity>
+      </View>
+
       {/* Filter and Search */}
       <View style={styles.filterSection}>
         <TextInput
@@ -436,13 +626,17 @@ export default function AdminBankProofsScreen({ currentUser, branch }) {
                     <Text style={styles.utrLabel}>UTR / Ref No:</Text>
                     <Text style={styles.utrVal} numberOfLines={1}>{p.utrNumber}</Text>
                   </View>
-                  {p.screenshotUrl ? (
+                  {getProofScreenshots(p).length > 0 ? (
                     <TouchableOpacity
                       style={styles.btnViewReceipt}
-                      onPress={() => setSelectedImage(p.screenshotUrl)}
+                      onPress={() => openReceiptViewer(p)}
                       activeOpacity={0.7}
                     >
-                      <Text style={styles.btnViewReceiptText}>👁️ View Receipt</Text>
+                      <Text style={styles.btnViewReceiptText}>
+                        {getProofScreenshots(p).length > 1
+                          ? `👁️ View Receipts (${getProofScreenshots(p).length})`
+                          : '👁️ View Receipt'}
+                      </Text>
                     </TouchableOpacity>
                   ) : (
                     <View style={styles.noReceiptBadge}>
@@ -460,6 +654,23 @@ export default function AdminBankProofsScreen({ currentUser, branch }) {
                 {/* Verified By Details */}
                 {isApproved && (
                   <View style={styles.verifiedRow}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4, flexWrap: 'wrap' }}>
+                      {isKgBmApproved(p) && (
+                        <View style={{ backgroundColor: '#0f766e', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 }}>
+                          <Text style={{ fontSize: 9, fontWeight: '800', color: '#ffffff' }}>📍 Krishnagiri BM Approved</Text>
+                        </View>
+                      )}
+                      {isBlrBmApproved(p) && (
+                        <View style={{ backgroundColor: '#86198f', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 }}>
+                          <Text style={{ fontSize: 9, fontWeight: '800', color: '#ffffff' }}>📍 Bengaluru BM Approved</Text>
+                        </View>
+                      )}
+                      {isAdminApproved(p) && (
+                        <View style={{ backgroundColor: '#1d4ed8', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 }}>
+                          <Text style={{ fontSize: 9, fontWeight: '800', color: '#ffffff' }}>👑 Admin Approved</Text>
+                        </View>
+                      )}
+                    </View>
                     <Text style={styles.verifiedRowText}>
                       ✓ Approved by {p.verifiedByName || 'Super Admin'}
                       {p.verifiedAt ? ` on ${p.verifiedAt.split('T')[0]}` : ''}
@@ -527,23 +738,25 @@ export default function AdminBankProofsScreen({ currentUser, branch }) {
         visible={!!selectedImage}
         transparent={true}
         animationType="fade"
-        onRequestClose={() => setSelectedImage(null)}
+        onRequestClose={() => { setSelectedImage(null); setSelectedImages([]); }}
       >
         <View style={styles.modalOverlay}>
           <View style={styles.modalContainer}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalHeaderTitle}>📄 Payment Proof Receipt</Text>
+              <Text style={styles.modalHeaderTitle}>
+                📄 Payment Proof {selectedImages.length > 1 ? `(${selectedImageIdx + 1}/${selectedImages.length})` : 'Receipt'}
+              </Text>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                 <TouchableOpacity
                   style={styles.modalDownloadBtn}
-                  onPress={() => handleDownloadReceipt(selectedImage)}
+                  onPress={() => handleDownloadReceipt(selectedImages[selectedImageIdx] || selectedImage)}
                   activeOpacity={0.7}
                 >
                   <Text style={styles.modalDownloadText}>⬇️ Download</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={styles.modalCloseBtn}
-                  onPress={() => setSelectedImage(null)}
+                  onPress={() => { setSelectedImage(null); setSelectedImages([]); }}
                   activeOpacity={0.7}
                 >
                   <Text style={styles.modalCloseText}>✕ Close</Text>
@@ -555,12 +768,30 @@ export default function AdminBankProofsScreen({ currentUser, branch }) {
               {selectedImage ? (
                 <Image
                   source={{
-                    uri: getFullReceiptUrl(selectedImage),
+                    uri: getFullReceiptUrl(selectedImages[selectedImageIdx] || selectedImage),
                   }}
                   style={styles.receiptImage}
                   resizeMode="contain"
                 />
               ) : null}
+              {selectedImages.length > 1 && (
+                <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 10, marginTop: 10 }}>
+                  <TouchableOpacity
+                    onPress={() => setSelectedImageIdx((i) => Math.max(0, i - 1))}
+                    disabled={selectedImageIdx === 0}
+                    style={{ paddingHorizontal: 14, paddingVertical: 6, backgroundColor: selectedImageIdx === 0 ? '#cbd5e1' : '#0284c7', borderRadius: 8 }}
+                  >
+                    <Text style={{ color: '#fff', fontWeight: '800', fontSize: 12 }}>◀ Prev</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => setSelectedImageIdx((i) => Math.min(selectedImages.length - 1, i + 1))}
+                    disabled={selectedImageIdx === selectedImages.length - 1}
+                    style={{ paddingHorizontal: 14, paddingVertical: 6, backgroundColor: selectedImageIdx === selectedImages.length - 1 ? '#cbd5e1' : '#0284c7', borderRadius: 8 }}
+                  >
+                    <Text style={{ color: '#fff', fontWeight: '800', fontSize: 12 }}>Next ▶</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
             </View>
           </View>
         </View>
@@ -941,5 +1172,79 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '700',
     color: '#15803d',
+  },
+  approvalSection: {
+    paddingHorizontal: 14,
+    marginBottom: 12,
+  },
+  approvalHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  approvalSectionTitle: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: '#475569',
+  },
+  clearFilterBtn: {
+    backgroundColor: '#e2e8f0',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  clearFilterBtnText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#334155',
+  },
+  approvalGrid: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  approvalCard: {
+    width: '48.5%',
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderWidth: 1.5,
+  },
+  approvalCardFull: {
+    width: '100%',
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderWidth: 1.5,
+  },
+  approvalCardTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
+  approvalCardLabel: {
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  approvalCardVal: {
+    fontSize: 20,
+    fontWeight: '900',
+  },
+  approvalCardSub: {
+    fontSize: 11,
+    fontWeight: '800',
+    marginTop: 2,
+  },
+  activeFilterBadge: {
+    paddingHorizontal: 5,
+    paddingVertical: 1.5,
+    borderRadius: 4,
+  },
+  activeFilterBadgeText: {
+    fontSize: 8,
+    fontWeight: '900',
+    color: '#ffffff',
   },
 });

@@ -22,11 +22,16 @@ export const applicationService = {
   },
 
   async getAllApplications(params = {}, force = false) {
-    const isDefaultQuery = !params || Object.keys(params).length === 0 || (Object.keys(params).length === 1 && (params.limit === 500 || params.limit === 100));
+    // Never truncate full application fetches to 500/100; strip legacy limit params so mobile always matches Web totals
+    const cleanParams = { ...(params || {}) };
+    if (cleanParams.limit === 500 || cleanParams.limit === 100 || cleanParams.limit === '500' || cleanParams.limit === '100') {
+      delete cleanParams.limit;
+    }
+    const isDefaultQuery = Object.keys(cleanParams).length === 0;
     if (!force && isDefaultQuery && memoryCache && (Date.now() - cacheTime < CACHE_TTL_MS)) {
       return [...memoryCache];
     }
-    const response = await apiClient.get('/api/applications', { params });
+    const response = await apiClient.get('/api/applications', isDefaultQuery ? undefined : { params: cleanParams });
     const data = Array.isArray(response.data) ? response.data : (response.data?.applications || []);
     const sorted = data.sort((a, b) => new Date(b.appliedAt || 0) - new Date(a.appliedAt || 0));
     if (isDefaultQuery) {

@@ -4,14 +4,18 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 const USER_STORAGE_KEY = '@admin_user';
 
 export const authService = {
-  async login(email, password) {
-    const response = await apiClient.post('/api/auth/login', { email, password });
+  async login(emailOrMobile, password) {
+    const response = await apiClient.post('/api/auth/login', {
+      email: emailOrMobile.trim(),
+      password,
+    });
     const { user } = response.data;
-    
-    if (!user || (user.role !== 'admin' && user.role !== 'hr')) {
-      throw new Error('Access denied. Only Admins and HRs can access this portal.');
+
+    const allowedRoles = ['admin', 'hr', 'wfh_hr', 'agent', 'branch_manager', 'team_leader', 'hr_manager', 'client', 'it_team'];
+    if (!user || !allowedRoles.includes(user.role)) {
+      throw new Error('Access denied. Only authorized staff can access this portal.');
     }
-    
+
     await AsyncStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
     return user;
   },

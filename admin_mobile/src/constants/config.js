@@ -16,12 +16,16 @@ export const APP_CONFIG = {
 };
 
 export const APPLICATION_STATUSES = [
-  'Payment Pending',
   'Applied',
   'Under Review',
   'Shortlisted',
+  'HR Screening',
   'Interview Scheduled',
+  'Document Submission',
+  'Enrollment',
   'Selected',
+  'Closed',
+  'Joined Manipal',
   'Rejected',
 ];
 

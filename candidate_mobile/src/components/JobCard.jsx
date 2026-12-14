@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, Image, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, Image, StyleSheet, Alert } from 'react-native';
 import { globalStyles } from '../styles/globalStyles';
 
 const BANK_LOGOS = {
@@ -13,6 +13,9 @@ const BANK_LOGOS = {
   yes: require('../assets/images/logos/Yes_Bank_Logo.jpg'),
   hdfc: require('../assets/images/logos/Hdfc.jpg'),
   tata: require('../assets/images/logos/tata_aig.png'),
+  suryoday: require('../assets/images/logos/suryoday.webp'),
+  hero: require('../assets/images/logos/hero_housing_finance.webp'),
+  'hero housing finance': require('../assets/images/logos/hero_housing_finance.webp'),
 };
 
 const getBankLogo = (name) => {
@@ -47,6 +50,7 @@ export const JobCard = ({ job, companyColor, onViewDetails, onApplyNow }) => {
   const trainingSummaryTag = job.trainingTag || formatTrainingSummaryTag(job.trainingPeriod);
   const expText = job.experience || job.experienceTag || 'Fresher & Experience';
   const salaryText = job.salary || job.ctcDisplay;
+  const isHoldOn = job?.status && String(job.status).toLowerCase() === 'hold on';
 
   return (
     <View style={[styles.card, { backgroundColor: cardBgColor }, globalStyles.shadowMd]}>
@@ -79,6 +83,11 @@ export const JobCard = ({ job, companyColor, onViewDetails, onApplyNow }) => {
 
         {/* Chips Row */}
         <View style={styles.chipsRow}>
+          {isHoldOn ? (
+            <View style={[styles.chipPill, styles.holdOnChipPill]}>
+              <Text style={styles.holdOnChipText}>⏸️ Hold On</Text>
+            </View>
+          ) : null}
           <View style={styles.chipPill}>
             <Text style={styles.chipText}>💼 {expText}</Text>
           </View>
@@ -115,13 +124,23 @@ export const JobCard = ({ job, companyColor, onViewDetails, onApplyNow }) => {
           <Text style={styles.viewDetailsBtnText}>View Details</Text>
         </TouchableOpacity>
 
-        <TouchableOpacity
-          style={styles.applyNowBtn}
-          onPress={onApplyNow}
-          activeOpacity={0.8}
-        >
-          <Text style={[styles.applyNowBtnText, { color: cardBgColor }]}>Apply Now</Text>
-        </TouchableOpacity>
+        {isHoldOn ? (
+          <TouchableOpacity
+            style={[styles.applyNowBtn, styles.holdOnBtn]}
+            onPress={() => Alert.alert('Job On Hold', 'This job is currently hold on. Applications are temporarily paused.')}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.holdOnBtnText}>⏸️ Hold On</Text>
+          </TouchableOpacity>
+        ) : (
+          <TouchableOpacity
+            style={styles.applyNowBtn}
+            onPress={onApplyNow}
+            activeOpacity={0.8}
+          >
+            <Text style={[styles.applyNowBtnText, { color: cardBgColor }]}>Apply Now</Text>
+          </TouchableOpacity>
+        )}
       </View>
     </View>
   );
@@ -252,6 +271,26 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.1,
     shadowRadius: 4,
     elevation: 2,
+  },
+  holdOnChipPill: {
+    backgroundColor: '#FEF3C7',
+    borderColor: '#F59E0B',
+    borderWidth: 1,
+  },
+  holdOnChipText: {
+    color: '#92400E',
+    fontWeight: '800',
+    fontSize: 12,
+  },
+  holdOnBtn: {
+    backgroundColor: '#F3F4F6',
+    borderWidth: 1,
+    borderColor: '#D1D5DB',
+  },
+  holdOnBtnText: {
+    color: '#9CA3AF',
+    fontWeight: '800',
+    fontSize: 14,
   },
   applyNowBtnText: {
     fontSize: 14,

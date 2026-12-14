@@ -52,7 +52,43 @@ function HamburgerVectorIcon({ color = '#ffffff', size = 18 }) {
   );
 }
 
-export default function AdminHeader({ currentUser, onLogout, onOpenMenu }) {
+function BellVectorIcon({ color = '#fbbf24', size = 17 }) {
+  return (
+    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+      <View
+        style={{
+          width: size * 0.62,
+          height: size * 0.64,
+          borderTopLeftRadius: size * 0.31,
+          borderTopRightRadius: size * 0.31,
+          borderWidth: 1.8,
+          borderColor: color,
+          borderBottomWidth: 0,
+        }}
+      />
+      <View
+        style={{
+          width: size * 0.84,
+          height: 2,
+          backgroundColor: color,
+          borderRadius: 1,
+        }}
+      />
+      <View
+        style={{
+          width: size * 0.28,
+          height: 2.5,
+          borderBottomLeftRadius: 3,
+          borderBottomRightRadius: 3,
+          backgroundColor: color,
+          marginTop: 1,
+        }}
+      />
+    </View>
+  );
+}
+
+export default function AdminHeader({ currentUser, onLogout, onOpenMenu, unreadCount = 0, onOpenNotifications }) {
   const insets = useSafeAreaInsets();
 
   const handleLogoutPress = () => {
@@ -82,8 +118,44 @@ export default function AdminHeader({ currentUser, onLogout, onOpenMenu }) {
           </View>
         </View>
 
-        {/* Right Action Pill with Logout [-> and Hamburger ☰ (Matching website in screenshot) */}
+        {/* Right Action Pill with Bell, Logout and Hamburger */}
         <View style={styles.rightPill}>
+          {onOpenNotifications && (
+            <>
+              <TouchableOpacity
+                style={[styles.pillBtn, { position: 'relative' }]}
+                onPress={onOpenNotifications}
+                activeOpacity={0.7}
+                hitSlop={{ top: 8, bottom: 8, left: 6, right: 4 }}
+              >
+                <BellVectorIcon color={unreadCount > 0 ? '#fbbf24' : '#cbd5e1'} size={17} />
+                {unreadCount > 0 && (
+                  <View
+                    style={{
+                      position: 'absolute',
+                      top: -5,
+                      right: -6,
+                      backgroundColor: '#ef4444',
+                      borderRadius: 9,
+                      minWidth: 16,
+                      height: 16,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      paddingHorizontal: 3,
+                      borderWidth: 1.5,
+                      borderColor: '#0f172a',
+                    }}
+                  >
+                    <Text style={{ color: '#fff', fontSize: 9, fontWeight: '800' }}>
+                      {unreadCount > 99 ? '99+' : unreadCount}
+                    </Text>
+                  </View>
+                )}
+              </TouchableOpacity>
+              <View style={styles.pillDivider} />
+            </>
+          )}
+
           <TouchableOpacity
             style={styles.pillBtn}
             onPress={handleLogoutPress}

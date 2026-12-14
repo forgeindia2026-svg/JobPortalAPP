@@ -506,7 +506,7 @@ export const ItTrainingScreen = ({ route, navigation }) => {
       categoryId: 'cat_it',
       itCategory: proc.itCategory || category,
       processName: proc.processName || 'PROCESS 1',
-      programName: `${proc.processName || 'PROCESS 1'}: ${
+      programName: (proc.itCategory === 'Course' || proc.itCategory === 'Internship') ? (proc.programTitle || 'FIC IT Program') : `${proc.processName || 'PROCESS 1'}: ${
         proc.programTitle || 'FIC IT Training Program'
       }`,
       programTitle: proc.programTitle,

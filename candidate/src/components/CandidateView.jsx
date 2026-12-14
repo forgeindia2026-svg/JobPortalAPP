@@ -1,11 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import {
   MapPin, Briefcase, Building2, ChevronRight, Sparkles, ArrowLeft, Search,
-  Code, TrendingUp, Headphones, Award, X, Wallet, User, Clock, Banknote, IndianRupee, ShieldCheck, CheckCircle2, Layers
+  Code, TrendingUp, Headphones, Award, X, Wallet, User, Clock, Banknote, IndianRupee, ShieldCheck, CheckCircle2, Layers, Zap
 } from 'lucide-react';
 import JobDetailModal from './JobDetailModal';
 import ApplicationModal from './ApplicationModal';
 import CandidateDashboard from './CandidateDashboard';
+import fallbackJobsData from '../fallback_jobs.json';
+import fallbackItProcessesData from '../fallback_it_processes.json';
 
 const getCompanyColor = (name) => {
   const lowerName = (name || '').toLowerCase();
@@ -19,7 +21,9 @@ const getCompanyColor = (name) => {
   if (lowerName.includes('icici')) return '#ea580c';
   if (lowerName.includes('yes bank')) return '#0284c7';
   if (lowerName.includes('tata aig')) return '#1e3a8a';
-  return '#475569';
+  if (lowerName.includes('suryoday')) return '#ea580c';
+  if (lowerName.includes('fic') || lowerName.includes('it training') || lowerName.includes('software')) return '#4f46e5';
+  return '#ea580c';
 };
 
 const FALLBACK_CATEGORIES = [
@@ -110,6 +114,14 @@ const FALLBACK_COMPANIES = [
     website: 'https://www.mahindrafinance.com'
   },
   {
+    id: 'comp_suryoday',
+    categoryId: 'cat_banking',
+    name: 'Suryoday Small Finance Bank',
+    logo: '/logos/suryoday.webp',
+    description: 'Scheduled commercial bank providing inclusive retail and microfinance banking products across India.',
+    website: 'https://www.suryodaybank.com'
+  },
+  {
     id: 'comp_techm',
     categoryId: 'cat_it',
     name: 'Tech Mahindra',
@@ -119,7 +131,7 @@ const FALLBACK_COMPANIES = [
   }
 ];
 
-const FALLBACK_JOBS = [
+const FALLBACK_JOBS = Array.isArray(fallbackJobsData) && fallbackJobsData.length > 0 ? fallbackJobsData : [
   {
     id: 'job_axis_am',
     title: 'Assistance Manager',
@@ -158,7 +170,7 @@ const FALLBACK_JOBS = [
   }
 ];
 
-export default function CandidateView({ API_URL, currentUser }) {
+export default function CandidateView({ API_URL, currentUser, targetJobId, onClearTargetJob }) {
   const [activeTab, setActiveTab] = useState('browse'); // 'browse' or 'my_apps'
   const [categories, setCategories] = useState(FALLBACK_CATEGORIES);
   const [companies, setCompanies] = useState(FALLBACK_COMPANIES);
@@ -166,6 +178,7 @@ export default function CandidateView({ API_URL, currentUser }) {
   const [selectedCategory, setSelectedCategory] = useState(FALLBACK_CATEGORIES[0]);
   const [selectedCompany, setSelectedCompany] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [isInitialLoading, setIsInitialLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
 
   // Modals state
@@ -200,7 +213,7 @@ export default function CandidateView({ API_URL, currentUser }) {
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
   const [selectedFicBank, setSelectedFicBank] = useState(null);
-  const [itProcesses, setItProcesses] = useState([]);
+  const [itProcesses, setItProcesses] = useState(Array.isArray(fallbackItProcessesData) && fallbackItProcessesData.length > 0 ? fallbackItProcessesData : []);
   const [selectedItProcessId, setSelectedItProcessId] = useState(null);
   const [selectedItCategory, setSelectedItCategory] = useState('Placement'); // 'Placement', 'Course', 'Internship'
 
@@ -275,58 +288,86 @@ export default function CandidateView({ API_URL, currentUser }) {
 
   const fetchInitialData = async () => {
     try {
-      const [catRes, compRes, jobsRes, itRes] = await Promise.all([
-        fetch(`${API_URL}/api/categories`),
-        fetch(`${API_URL}/api/companies`),
-        fetch(`${API_URL}/api/jobs`),
-        fetch(`${API_URL}/api/it-training-processes`)
-      ]);
-
-      if (catRes.ok && compRes.ok && jobsRes.ok) {
-        const cats = await catRes.json();
-        const comps = await compRes.json();
-        const jbs = await jobsRes.json();
-
-        const catList = Array.isArray(cats) && cats.length > 0 ? cats : FALLBACK_CATEGORIES;
-        const compList = Array.isArray(comps) && comps.length > 0 ? comps : FALLBACK_COMPANIES;
-        const jobList = Array.isArray(jbs) && jbs.length > 0 ? jbs : FALLBACK_JOBS;
-
-        setCategories(catList);
-        setCompanies(compList);
-        setJobs(jobList);
-
-        const bankingCat = catList.find(c =>
-          c.id === 'cat_banking' ||
-          (c.name || '').toLowerCase().includes('banking')
-        ) || catList[0];
-        if (bankingCat) {
-          setSelectedCategory(bankingCat);
-        }
-      }
-
-      if (itRes && itRes.ok) {
-        const itData = await itRes.json();
-        if (Array.isArray(itData)) {
-          setItProcesses(itData);
-          if (itData.length > 0) {
-            setSelectedItProcessId(itData[0].id);
+      const fetchCategories = fetch(`${API_URL}/api/categories`)
+        .then(res => res.ok ? res.json() : null)
+        .then(cats => {
+          if (Array.isArray(cats) && cats.length > 0) {
+            setCategories(cats);
+            const bankingCat = cats.find(c =>
+              c.id === 'cat_banking' ||
+              (c.name || '').toLowerCase().includes('banking')
+            ) || cats[0];
+            if (bankingCat) {
+              setSelectedCategory(bankingCat);
+            }
           }
-        }
+        })
+        .catch(err => console.error('Categories fetch error:', err));
+
+      const fetchCompanies = fetch(`${API_URL}/api/companies`)
+        .then(res => res.ok ? res.json() : null)
+        .then(comps => {
+          if (Array.isArray(comps) && comps.length > 0) {
+            setCompanies(comps);
+          }
+        })
+        .catch(err => console.error('Companies fetch error:', err));
+
+      const fetchJobs = fetch(`${API_URL}/api/jobs`)
+        .then(res => res.ok ? res.json() : null)
+        .then(jbs => {
+          if (Array.isArray(jbs) && jbs.length > 0) {
+            setJobs(jbs);
+          }
+        })
+        .catch(err => console.error('Jobs fetch error:', err));
+
+      const fetchIt = fetch(`${API_URL}/api/it-training-processes`)
+        .then(res => res.ok ? res.json() : null)
+        .then(itData => {
+          if (Array.isArray(itData)) {
+            setItProcesses(itData);
+            if (itData.length > 0) {
+              setSelectedItProcessId(itData[0].id);
+            }
+          }
+        })
+        .catch(err => console.error('IT processes fetch error:', err));
+
+      let fetchTarget = Promise.resolve();
+      if (targetJobId) {
+        fetchTarget = fetch(`${API_URL}/api/jobs/${targetJobId}`)
+          .then(res => res.ok ? res.json() : null)
+          .then(single => {
+            if (single && single.id) {
+              setJobs(prevJobs => {
+                const exists = prevJobs.some(j => String(j.id).toLowerCase() === String(single.id).toLowerCase());
+                return exists ? prevJobs.map(j => String(j.id).toLowerCase() === String(single.id).toLowerCase() ? single : j) : [single, ...prevJobs];
+              });
+            }
+          })
+          .catch(() => {});
       }
+
+      await Promise.allSettled([fetchCategories, fetchCompanies, fetchJobs, fetchIt, fetchTarget]);
     } catch (err) {
       console.error('Error loading candidate data:', err);
+    } finally {
+      setIsInitialLoading(false);
     }
   };
 
   const convertItProcToJob = (proc, processList = null) => ({
     id: proc.id,
-    title: proc.role || 'Software Engineer Trainee',
-    companyName: proc.itCategory === 'Course' ? 'FIC IT Courses' : proc.itCategory === 'Internship' ? 'FIC Free IT Internship' : 'FIC IT Training & Placement',
+    title: proc.processName ? `${proc.role || 'Software Engineer Trainee'} (${proc.processName.toUpperCase()})` : (proc.role || 'Software Engineer Trainee'),
+    rawRole: proc.role || 'Software Engineer Trainee',
+    processName: proc.processName ? proc.processName.toUpperCase() : '',
+    companyName: proc.itCategory === 'Course' ? 'FIC IT Courses' : proc.itCategory === 'Internship' ? 'FIC Free IT Internship' : proc.itCategory === 'Fast Track' ? 'FIC Fast Track IT Training' : 'FIC IT Training & Placement',
     companyLogo: '/logo.png',
     categoryName: 'IT & Software Development',
     categoryId: 'cat_it',
     itCategory: proc.itCategory || 'Placement',
-    programName: `${proc.processName}: ${proc.programTitle || 'FIC IT Training & 100% Placement Programme'}`,
+    programName: `${proc.processName}: ${proc.programTitle || (proc.itCategory === 'Fast Track' ? 'FIC Fast Track IT Training & 100% Placement' : 'FIC IT Training & 100% Placement Programme')}`,
     salary: proc.salary || '4.0 LPA + Incentives',
     experience: 'Fresher & Experience',
     location: proc.location || 'PAN INDIA',
@@ -345,6 +386,8 @@ export default function CandidateView({ API_URL, currentUser }) {
       ? `ROLE: ${proc.role || 'Software Engineer Trainee'} | Program: ${proc.programTitle || 'FIC IT Training Courses'} | Training Duration: ${proc.trainingPeriod || '3 Months'}.`
       : proc.itCategory === 'Internship'
       ? `ROLE: ${proc.role || 'Software Engineer Trainee'} | Program: ${proc.programTitle || 'FIC Free IT Internship'} | Training Duration: ${proc.trainingPeriod || '3 Months'} | Stipend: ₹${proc.stipend || '0'}.`
+      : proc.itCategory === 'Fast Track'
+      ? `ROLE: ${proc.role || 'Software Engineer Trainee'} | Program: ${proc.programTitle || 'FIC Fast Track IT Training'} | Training Duration: ${proc.trainingPeriod || '3 Months'} | Stipend: ₹${proc.stipend || '12,000'} | Bond: ${proc.bondPeriod || '1 Year Bond'} | Originals: ${proc.originalsRequired || 'Originals Need to Submit'}.`
       : `ROLE: ${proc.role || 'Software Engineer Trainee'} | Program: ${proc.programTitle || 'FIC IT Training'} | Training Duration: ${proc.trainingPeriod || '6 Months'} | Stipend: ₹${proc.stipend || '12,000'} | Bond: ${proc.bondPeriod || '1 Year Bond'} | Originals: ${proc.originalsRequired || 'Originals Need to Submit'}.`),
     responsibilities: [
       'Complete comprehensive software development and full stack curriculum.',
@@ -409,6 +452,18 @@ export default function CandidateView({ API_URL, currentUser }) {
       }
       group.processes.push(proc);
     });
+
+    // Ensure all processes in each group are sorted strictly by process number (PROCESS 1, PROCESS 2, PROCESS 3)
+    groups.forEach(g => {
+      g.processes.sort((a, b) => {
+        const numA = (String(a.processName || '').match(/\d+/) || [999])[0];
+        const numB = (String(b.processName || '').match(/\d+/) || [999])[0];
+        return parseInt(numA, 10) - parseInt(numB, 10);
+      });
+      // Always guarantee primaryProcess is explicitly PROCESS 1 (fallback to index 0)
+      g.primaryProcess = g.processes.find(p => (String(p.processName || '').match(/\d+/) || [''])[0] === '1') || g.processes[0];
+    });
+
     return groups;
   };
 
@@ -533,6 +588,8 @@ export default function CandidateView({ API_URL, currentUser }) {
       'Tech Mahindra': '/logos/tech_mahindra.svg',
       'HDFC Life': '/logos/Hdfc.jpg',
       'TATA AIG': '/logos/tata_aig.png',
+      'YES Bank': '/logos/Yes_Bank_Logo.jpg',
+      'Suryoday Small Finance Bank': '/logos/suryoday.webp',
       'FIC IT Training & Placement': '/logo.png',
       'FIC IT Training': '/logo.png',
       'FIC': '/logo.png'
@@ -653,7 +710,8 @@ export default function CandidateView({ API_URL, currentUser }) {
     'Kotak Mahindra Bank': 5,
     'Mahindra Finance': 6,
     'Axis Bank': 7,
-    'TATA AIG': 8
+    'TATA AIG': 8,
+    'Suryoday Small Finance Bank': 9
   };
 
   const rawCompanies = selectedCategory
@@ -672,7 +730,7 @@ export default function CandidateView({ API_URL, currentUser }) {
   });
 
   const filteredJobs = jobs.filter(job => {
-    if (job.status && job.status.toLowerCase() !== 'active') return false;
+    if (job.status && !['active', 'hold on'].includes(job.status.toLowerCase())) return false;
     if (selectedCategory && job.categoryId !== selectedCategory.id) return false;
     if (selectedCompany && job.companyId !== selectedCompany.id) return false;
     if (searchQuery.trim()) {
@@ -686,6 +744,27 @@ export default function CandidateView({ API_URL, currentUser }) {
   }).sort((a, b) => {
     const compA = a.companyName || (selectedCompany ? selectedCompany.name : '');
     const compB = b.companyName || (selectedCompany ? selectedCompany.name : '');
+
+    // Axis Bank specific order: 1. Assistant Manager, 2. Relationship Executive / Senior Relationship Executive gold loan officer, 3. CASA process
+    const isAxisA = compA.toLowerCase().includes('axis');
+    const isAxisB = compB.toLowerCase().includes('axis');
+    if (isAxisA && isAxisB) {
+      const getAxisPriority = (title) => {
+        const t = (title || '').toLowerCase();
+        if (t.includes('assist')) return 1;
+        if (t.includes('gold loan') || t.includes('relationship executive')) return 2;
+        if (t.includes('casa')) return 3;
+        return 99;
+      };
+      const diff = getAxisPriority(a.title) - getAxisPriority(b.title);
+      if (diff !== 0) return diff;
+    }
+
+    // By explicit order field if defined
+    if (a.order !== undefined && b.order !== undefined && a.order !== b.order) {
+      return Number(a.order) - Number(b.order);
+    }
+
     const isAdityaA = compA.toLowerCase().includes('aditya birla');
     const isAdityaB = compB.toLowerCase().includes('aditya birla');
 
@@ -703,12 +782,16 @@ export default function CandidateView({ API_URL, currentUser }) {
   });
 
   const handleApplyClick = (job) => {
+    if (job?.status && job.status.toLowerCase() === 'hold on') {
+      alert('This job is currently hold on. Applications are temporarily paused.');
+      return;
+    }
     setViewingJob(null);
     setApplyingJob({ ...job, isFicFlow: !!ficView || !!selectedCompany?.isFicFlow });
   };
 
   const isAlreadyApplied = (jobId) => {
-    return userApplications.some(a => a.jobId === jobId);
+    return userApplications.some(a => a.jobId === jobId && a.status !== 'Payment Pending');
   };
 
   const goToCategoriesPage = () => {
@@ -738,9 +821,183 @@ export default function CandidateView({ API_URL, currentUser }) {
             onApplyClick={handleApplyClick}
             isAlreadyApplied={isAlreadyApplied(viewingJob.id)}
             isFullPage={true}
-            itProcesses={viewingJob.itProcessList && viewingJob.itProcessList.length > 0 ? viewingJob.itProcessList : itProcesses}
-            onSelectItProcess={(proc) => handleViewJobDetails(convertItProcToJob(proc, viewingJob.itProcessList && viewingJob.itProcessList.length > 0 ? viewingJob.itProcessList : itProcesses))}
+            itProcesses={(viewingJob.categoryId === 'cat_it' || viewingJob.itCategory || (viewingJob.companyName && (viewingJob.companyName.includes('FIC IT') || viewingJob.companyName.includes('IT Training')))) ? (viewingJob.itProcessList || []) : []}
+            onSelectItProcess={(proc) => handleViewJobDetails(convertItProcToJob(proc, viewingJob.itProcessList && viewingJob.itProcessList.length > 0 ? viewingJob.itProcessList : []))}
+            isDirectJobLink={Boolean(targetJobId)}
+            onExploreAll={onClearTargetJob}
           />
+        </div>
+      ) : targetJobId ? (
+        <div className="section-container animate-fade" style={{ paddingBottom: '3rem', maxWidth: '820px', margin: '0 auto' }}>
+          {(() => {
+            const singleJob = jobs.find(j => String(j.id).toLowerCase() === String(targetJobId).toLowerCase()) ||
+              (itProcesses.length > 0 ? (() => {
+                const p = itProcesses.find(it => String(it.id).toLowerCase() === String(targetJobId).toLowerCase());
+                return p ? convertItProcToJob(p, itProcesses) : null;
+              })() : null);
+
+            if (!singleJob) {
+              if (isInitialLoading) {
+                return (
+                  <div style={{ background: '#ffffff', borderRadius: '16px', padding: '3.5rem 1.5rem', textAlign: 'center', border: '1.5px solid #e2e8f0', boxShadow: '0 4px 20px rgba(0,0,0,0.04)' }}>
+                    <div style={{ width: '40px', height: '40px', border: '3.5px solid #f1f5f9', borderTopColor: '#0284c7', borderRadius: '50%', animation: 'spin 0.8s linear infinite', margin: '0 auto 1.25rem' }} />
+                    <h3 style={{ fontSize: '1.25rem', color: '#0f172a', fontWeight: 800, marginBottom: '0.5rem' }}>
+                      Loading Job Opening...
+                    </h3>
+                    <p style={{ color: '#64748b', fontSize: '0.9rem', margin: 0 }}>
+                      Fetching verified job details, please wait a moment.
+                    </p>
+                  </div>
+                );
+              }
+
+              return (
+                <div style={{ background: '#ffffff', borderRadius: '16px', padding: '2.5rem 1.5rem', textAlign: 'center', border: '1.5px solid #e2e8f0', boxShadow: '0 4px 20px rgba(0,0,0,0.04)' }}>
+                  <Briefcase size={48} color="#94a3b8" style={{ margin: '0 auto 1rem' }} />
+                  <h3 style={{ fontSize: '1.25rem', color: '#0f172a', fontWeight: 800, marginBottom: '0.5rem' }}>
+                    Job Opening Not Found
+                  </h3>
+                  <p style={{ color: '#64748b', fontSize: '0.9rem', maxWidth: '450px', margin: '0 auto 1.5rem' }}>
+                    This specific job link may have expired or is currently not active. You can explore all our current openings.
+                  </p>
+                  <button
+                    className="btn-primary"
+                    onClick={onClearTargetJob}
+                    style={{ padding: '10px 20px', borderRadius: '10px', fontSize: '0.9rem' }}
+                  >
+                    Explore All Openings
+                  </button>
+                </div>
+              );
+            }
+
+            const compColor = getCompanyColor(singleJob.companyName);
+            const applied = isAlreadyApplied(singleJob.id);
+
+            return (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+                {/* HIGHLIGHTED JOB CARD */}
+                <div
+                  className="job-card-vibrant animate-fade"
+                  style={{
+                    background: `linear-gradient(135deg, ${compColor} 0%, ${compColor}dd 100%)`,
+                    border: '1.5px solid rgba(255,255,255,0.2)',
+                    borderRadius: '16px',
+                    padding: '1.75rem',
+                    color: '#ffffff',
+                    boxShadow: `0 12px 36px ${compColor}66`,
+                    cursor: 'pointer'
+                  }}
+                  onClick={() => handleViewJobDetails(singleJob)}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem', marginBottom: '1.25rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                      {getLogoUrl(singleJob.companyName, singleJob.companyLogo) ? (
+                        <img
+                          src={getLogoUrl(singleJob.companyName, singleJob.companyLogo)}
+                          alt={singleJob.companyName}
+                          style={{ width: '56px', height: '56px', objectFit: 'contain', background: '#fff', borderRadius: '12px', padding: '6px', border: '2px solid rgba(255,255,255,0.6)' }}
+                        />
+                      ) : (
+                        <div style={{ width: '56px', height: '56px', borderRadius: '12px', background: 'rgba(255,255,255,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                          <Building2 size={28} />
+                        </div>
+                      )}
+                      <div>
+                        <h2 style={{ margin: 0, fontSize: '1.4rem', fontWeight: 800, color: '#ffffff' }}>
+                          {singleJob.title}
+                        </h2>
+                        <div style={{ fontSize: '0.95rem', color: 'rgba(255,255,255,0.9)', fontWeight: 600, marginTop: '2px' }}>
+                          {singleJob.companyName} • <span style={{ color: '#fed7aa', fontWeight: 700 }}>{singleJob.categoryName}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <span style={{ background: 'rgba(255,255,255,0.22)', border: '1px solid rgba(255,255,255,0.3)', padding: '6px 14px', borderRadius: '24px', fontSize: '0.85rem', fontWeight: 700 }}>
+                      {singleJob.jobType || 'Full Time'}
+                    </span>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px', marginBottom: '1.5rem', background: 'rgba(0,0,0,0.15)', padding: '1rem', borderRadius: '12px' }}>
+                    <div>
+                      <div style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.7)', textTransform: 'uppercase', fontWeight: 700 }}>Salary Package</div>
+                      <div style={{ fontSize: '1.05rem', fontWeight: 800, color: '#fef08a', marginTop: '2px' }}>{singleJob.salary}</div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.7)', textTransform: 'uppercase', fontWeight: 700 }}>Location</div>
+                      <div style={{ fontSize: '0.95rem', fontWeight: 600, color: '#ffffff', marginTop: '2px' }}>{singleJob.location}</div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.7)', textTransform: 'uppercase', fontWeight: 700 }}>Experience</div>
+                      <div style={{ fontSize: '0.95rem', fontWeight: 600, color: '#ffffff', marginTop: '2px' }}>{singleJob.experience || 'Fresher & Experienced'}</div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.7)', textTransform: 'uppercase', fontWeight: 700 }}>Qualification</div>
+                      <div style={{ fontSize: '0.95rem', fontWeight: 600, color: '#ffffff', marginTop: '2px' }}>{singleJob.qualification || 'Any Degree'}</div>
+                    </div>
+                  </div>
+
+                  {singleJob.trainingPeriod && (
+                    <div style={{ background: 'rgba(255,255,255,0.18)', border: '1px solid rgba(255,255,255,0.25)', padding: '10px 14px', borderRadius: '10px', fontSize: '0.85rem', marginBottom: '1.5rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <Award size={18} color="#fef08a" />
+                      <span><strong>Training:</strong> {singleJob.trainingPeriod}</span>
+                    </div>
+                  )}
+
+                  <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleViewJobDetails(singleJob);
+                      }}
+                      style={{
+                        flex: 1,
+                        background: '#ffffff',
+                        color: compColor,
+                        border: 'none',
+                        padding: '12px 20px',
+                        borderRadius: '10px',
+                        fontWeight: 800,
+                        fontSize: '0.95rem',
+                        cursor: 'pointer',
+                        boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '6px'
+                      }}
+                    >
+                      View Full Details & Roadmap →
+                    </button>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (!applied) handleApplyClick(singleJob);
+                      }}
+                      disabled={applied}
+                      style={{
+                        background: applied ? '#64748b' : '#22c55e',
+                        color: '#ffffff',
+                        border: 'none',
+                        padding: '12px 24px',
+                        borderRadius: '10px',
+                        fontWeight: 800,
+                        fontSize: '0.95rem',
+                        cursor: applied ? 'default' : 'pointer',
+                        boxShadow: applied ? 'none' : '0 4px 14px rgba(34, 197, 94, 0.4)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '6px'
+                      }}
+                    >
+                      {applied ? 'Already Applied' : 'Apply Now'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
         </div>
       ) : ficView === 'bank_selection' ? (
         /* DEDICATED FULL PAGE 1: FIC TRAINING BANK SELECTION */
@@ -819,10 +1076,34 @@ export default function CandidateView({ API_URL, currentUser }) {
                     <div style={{ position: 'absolute', top: '-20px', right: '-20px', width: '80px', height: '80px', borderRadius: '50%', background: 'radial-gradient(circle, rgba(255,255,255,0.12) 0%, transparent 70%)', pointerEvents: 'none' }} />
                     <div style={{ display: 'flex', alignItems: 'center', gap: '14px', zIndex: 1 }}>
                       {getLogoUrl(comp.name, comp.logo) ? (
-                        <img src={getLogoUrl(comp.name, comp.logo)} alt={comp.name} style={{ width: '44px', height: '44px', borderRadius: '12px', objectFit: 'contain', background: '#fff', border: '2px solid rgba(255,255,255,0.5)' }} />
+                        <div style={{
+                          width: '58px',
+                          height: '46px',
+                          borderRadius: '10px',
+                          background: '#ffffff',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          padding: '3px 5px',
+                          border: '2px solid rgba(255,255,255,0.7)',
+                          boxShadow: '0 2px 8px rgba(0,0,0,0.12)',
+                          flexShrink: 0,
+                          overflow: 'hidden'
+                        }}>
+                          <img 
+                            src={getLogoUrl(comp.name, comp.logo)} 
+                            alt={comp.name} 
+                            style={{ 
+                              width: '100%', 
+                              height: '100%', 
+                              objectFit: 'contain',
+                              transform: (comp.name || '').toLowerCase().includes('suryoday') ? 'scale(1.22)' : 'scale(1.05)'
+                            }} 
+                          />
+                        </div>
                       ) : (
-                        <div style={{ width: '44px', height: '44px', borderRadius: '12px', background: 'rgba(255,255,255,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#ffffff', backdropFilter: 'blur(4px)', border: '2px solid rgba(255,255,255,0.5)' }}>
-                          <Building2 size={22} />
+                        <div style={{ width: '58px', height: '46px', borderRadius: '10px', background: 'rgba(255,255,255,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#ffffff', backdropFilter: 'blur(4px)', border: '2px solid rgba(255,255,255,0.5)' }}>
+                          <Building2 size={24} />
                         </div>
                       )}
                       <div>
@@ -1088,11 +1369,12 @@ export default function CandidateView({ API_URL, currentUser }) {
             <div>
               <h2 className="section-title">
                 {selectedItCategory === 'Placement' ? 'Openings at FIC IT Training & Placement' :
+                 selectedItCategory === 'Fast Track' ? 'Openings at FIC Fast Track IT Training' :
                  selectedItCategory === 'Course' ? 'FIC IT Training Courses' : 'FIC Free IT Internship'}
               </h2>
               <p className="section-subtitle">
                 Showing {getGroupedItRoles().length} career training role{getGroupedItRoles().length > 1 ? 's' : ''} 
-                {selectedItCategory === 'Placement' ? ' with 100% placement guarantee' : ''}
+                {selectedItCategory === 'Placement' ? ' with 100% placement guarantee' : selectedItCategory === 'Fast Track' ? ' with 3-month fast track placement guarantee' : ''}
               </p>
             </div>
           </div>
@@ -1133,7 +1415,7 @@ export default function CandidateView({ API_URL, currentUser }) {
                         <div>
                           <h4 className="job-card-title">{group.role || 'Software Developer Trainee'}</h4>
                           <div className="job-comp-name">
-                            {selectedItCategory === 'Course' ? 'FIC IT Courses' : selectedItCategory === 'Internship' ? 'FIC Free IT Internship' : 'FIC IT Training & Placement'}
+                            {selectedItCategory === 'Course' ? 'FIC IT Courses' : selectedItCategory === 'Internship' ? 'FIC Free IT Internship' : selectedItCategory === 'Fast Track' ? 'FIC Fast Track IT Training' : 'FIC IT Training & Placement'}
                           </div>
                         </div>
                       </div>
@@ -1162,6 +1444,41 @@ export default function CandidateView({ API_URL, currentUser }) {
                         </span>
                       )}
                     </div>
+
+                    {/* PROCESS SELECTOR BUTTONS (PROCESS 1, PROCESS 2, PROCESS 3) */}
+                    {group.processes && group.processes.length > 1 && (
+                      <div style={{ display: 'flex', gap: '8px', margin: '12px 0 6px 0', flexWrap: 'wrap' }} onClick={(e) => e.stopPropagation()}>
+                        {group.processes.map(proc => {
+                          const pNum = (String(proc.processName || '').match(/\d+/) || [''])[0];
+                          const isProc1 = pNum === '1';
+                          return (
+                            <button
+                              key={proc.id}
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                const specificJob = convertItProcToJob(proc, group.processes);
+                                handleViewJobDetails(specificJob);
+                              }}
+                              style={{
+                                padding: '6px 14px',
+                                borderRadius: '8px',
+                                fontSize: '0.82rem',
+                                fontWeight: 800,
+                                cursor: 'pointer',
+                                border: isProc1 ? '1.5px solid #2563eb' : '1.5px solid #cbd5e1',
+                                background: isProc1 ? 'linear-gradient(135deg, #1e40af 0%, #2563eb 100%)' : '#f8fafc',
+                                color: isProc1 ? '#ffffff' : '#1e293b',
+                                boxShadow: isProc1 ? '0 2px 8px rgba(37,99,235,0.25)' : 'none',
+                                transition: 'all 0.15s ease'
+                              }}
+                            >
+                              {proc.processName ? proc.processName.toUpperCase() : `PROCESS ${pNum}`}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
 
                     <p className="job-snippet">
                       ROLE: {group.role} | Location: {primaryProc.location || 'PAN INDIA'} | Stipend: ₹{primaryProc.stipend || '12,000'} | Program Fees: {feeText} | {primaryProc.originalsRequired || 'Originals Need to Submit'}.
@@ -1397,7 +1714,8 @@ export default function CandidateView({ API_URL, currentUser }) {
                             { name: 'Bandhan Bank', tag: '⚡ Urgent Hiring', color: '#fef08a' },
                             { name: 'Aditya Birla Capital', tag: '✨ 3 Openings', color: '#93c5fd' },
                             { name: 'Kotak Mahindra Bank', tag: '🎯 Direct Placement', color: '#86efac' },
-                            { name: 'Axis Bank', tag: '💼 Active Drive', color: '#f472b6' }
+                            { name: 'Axis Bank', tag: '💼 Active Drive', color: '#f472b6' },
+                            { name: 'Suryoday Small Finance Bank', tag: '🌟 1 Opening', color: '#fdba74' }
                           ].map((bank, i) => (
                             <div 
                               key={i} 
@@ -1479,17 +1797,38 @@ export default function CandidateView({ API_URL, currentUser }) {
                         <div style={{ position: 'absolute', bottom: '-20px', left: '30px', width: '80px', height: '80px', borderRadius: '50%', background: 'radial-gradient(circle, rgba(255,255,255,0.1) 0%, transparent 70%)', pointerEvents: 'none' }} />
                         <div className="comp-card-top">
                           {getLogoUrl(comp.name, comp.logo) ? (
-                            <img 
-                              src={getLogoUrl(comp.name, comp.logo)} 
-                              alt={comp.name} 
-                              className="company-logo-vibrant" 
-                              onError={(e) => {
-                                e.target.style.display = 'none';
-                              }}
-                            />
+                            <div style={{
+                              width: '84px',
+                              height: '56px',
+                              borderRadius: '12px',
+                              background: '#ffffff',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              padding: '4px 6px',
+                              border: '2px solid rgba(255,255,255,0.8)',
+                              boxShadow: '0 4px 14px rgba(0,0,0,0.15)',
+                              flexShrink: 0,
+                              overflow: 'hidden'
+                            }}>
+                              <img 
+                                src={getLogoUrl(comp.name, comp.logo)} 
+                                alt={comp.name} 
+                                style={{
+                                  width: '100%',
+                                  height: '100%',
+                                  objectFit: 'contain',
+                                  transform: (comp.name || '').toLowerCase().includes('suryoday') ? 'scale(1.25)' : 'scale(1.05)',
+                                  transition: 'transform 0.2s ease'
+                                }}
+                                onError={(e) => {
+                                  e.target.style.display = 'none';
+                                }}
+                              />
+                            </div>
                           ) : (
-                            <div className="company-logo-vibrant logo-placeholder">
-                              <Building2 size={26} color="var(--primary)" />
+                            <div className="company-logo-vibrant logo-placeholder" style={{ width: '84px', height: '56px' }}>
+                              <Building2 size={28} color="var(--primary)" />
                             </div>
                           )}
                           <div className="comp-info">
@@ -1750,7 +2089,83 @@ export default function CandidateView({ API_URL, currentUser }) {
                 </div>
               </div>
 
-              {/* 3. FIC IT TRAINING & PLACEMENT KPI CARD - THIRD */}
+              {/* 3. FIC FAST TRACK IT TRAINING & PLACEMENT KPI CARD */}
+              <div 
+                onClick={() => handleOpenItTraining('Fast Track')}
+                style={{ 
+                  background: 'linear-gradient(135deg, #d97706 0%, #ea580c 40%, #c2410c 80%, #7c2d12 100%)',
+                  borderRadius: '20px', 
+                  padding: '1.5rem',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '14px',
+                  boxShadow: '0 8px 32px rgba(234, 88, 12, 0.45), 0 2px 8px rgba(194, 65, 12, 0.3), inset 0 1px 0 rgba(255,255,255,0.18)',
+                  transition: 'all 0.25s cubic-bezier(0.34, 1.56, 0.64, 1)',
+                  marginBottom: '2.5rem',
+                  position: 'relative',
+                  overflow: 'hidden',
+                  border: '1.5px solid rgba(255,255,255,0.18)'
+                }}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.transform = 'translateY(-4px) scale(1.015)';
+                  e.currentTarget.style.boxShadow = '0 20px 48px rgba(234, 88, 12, 0.55), 0 8px 20px rgba(194, 65, 12, 0.4), inset 0 1px 0 rgba(255,255,255,0.22)';
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.transform = 'translateY(0) scale(1)';
+                  e.currentTarget.style.boxShadow = '0 8px 32px rgba(234, 88, 12, 0.45), 0 2px 8px rgba(194, 65, 12, 0.3), inset 0 1px 0 rgba(255,255,255,0.18)';
+                }}
+              >
+                {/* Decorative glowing orbs */}
+                <div style={{ position: 'absolute', top: '-30px', right: '-30px', width: '120px', height: '120px', borderRadius: '50%', background: 'radial-gradient(circle, rgba(255,255,255,0.15) 0%, transparent 70%)', pointerEvents: 'none' }} />
+                <div style={{ position: 'absolute', bottom: '-20px', left: '30px', width: '80px', height: '80px', borderRadius: '50%', background: 'radial-gradient(circle, rgba(253,186,116,0.3) 0%, transparent 70%)', pointerEvents: 'none' }} />
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '16px', position: 'relative', zIndex: 1 }}>
+                  <div style={{ 
+                    borderRadius: '50%', width: '58px', height: '58px', 
+                    display: 'flex', alignItems: 'center', justifyContent: 'center', 
+                    flexShrink: 0, overflow: 'hidden',
+                    background: '#ffffff',
+                    boxShadow: '0 4px 16px rgba(0,0,0,0.25), 0 1px 0 rgba(255,255,255,0.6), inset 0 -2px 6px rgba(0,0,0,0.1)',
+                    border: '2.5px solid rgba(255,255,255,0.9)'
+                  }}>
+                    <img src="/logo.png" alt="FIC Logo" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  </div>
+                  <div>
+                    <h3 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 900, color: '#ffffff', textShadow: '0 1px 4px rgba(0,0,0,0.3)', lineHeight: 1.2 }}>
+                      FIC Fast Track IT Training
+                    </h3>
+                    <span style={{ 
+                      fontSize: '0.78rem', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '5px',
+                      marginTop: '6px',
+                      background: 'rgba(255,255,255,0.2)',
+                      color: '#fed7aa',
+                      padding: '3px 10px',
+                      borderRadius: '20px',
+                      border: '1px solid rgba(255,255,255,0.3)',
+                      backdropFilter: 'blur(4px)',
+                      letterSpacing: '0.02em'
+                    }}>
+                      ⚡ Accelerated 3-Month Placement
+                    </span>
+                  </div>
+                </div>
+
+                <p style={{ margin: 0, fontSize: '0.88rem', color: 'rgba(255,255,255,0.92)', lineHeight: '1.55', position: 'relative', zIndex: 1, textShadow: '0 1px 2px rgba(0,0,0,0.15)' }}>
+                  Intensive 3-month IT Training with classroom technical sprints, live project OJT, monthly stipend, and fast-track placement guarantee.
+                </p>
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid rgba(255,255,255,0.2)', paddingTop: '12px', marginTop: '2px', position: 'relative', zIndex: 1 }}>
+                  <span style={{ fontSize: '0.92rem', fontWeight: 800, color: '#ffffff', display: 'inline-flex', alignItems: 'center', gap: '6px', textShadow: '0 1px 3px rgba(0,0,0,0.25)' }}>
+                    ⚡ View Fast Track Openings
+                  </span>
+                  <div style={{ width: '32px', height: '32px', borderRadius: '50%', background: 'rgba(255,255,255,0.22)', border: '1.5px solid rgba(255,255,255,0.4)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 2px 8px rgba(0,0,0,0.2)' }}>
+                    <ChevronRight size={18} color="#ffffff" />
+                  </div>
+                </div>
+              </div>
+
+              {/* 4. FIC IT TRAINING & PLACEMENT KPI CARD - FOURTH */}
               <div 
                 onClick={() => handleOpenItTraining('Placement')}
                 style={{ 
@@ -1918,6 +2333,23 @@ export default function CandidateView({ API_URL, currentUser }) {
                           </div>
 
                           <div className="job-tags-container">
+                            {job.status && job.status.toLowerCase() === 'hold on' && (
+                              <span style={{
+                                background: '#fef3c7',
+                                color: '#92400e',
+                                border: '1.5px solid #f59e0b',
+                                padding: '3px 10px',
+                                borderRadius: '20px',
+                                fontSize: '0.75rem',
+                                fontWeight: 800,
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                boxShadow: '0 2px 6px rgba(0,0,0,0.12)'
+                              }}>
+                                ⏸️ Hold On
+                              </span>
+                            )}
                             <span className="tag-pill tag-exp" style={{ background: 'rgba(255,255,255,0.15)', color: '#ffffff', border: '1px solid rgba(255,255,255,0.3)' }}>
                               <Briefcase size={13} /> {job.experience}
                             </span>
@@ -1932,15 +2364,35 @@ export default function CandidateView({ API_URL, currentUser }) {
                           </div>
 
                           {job.description && (
-                            <p className="job-snippet" style={{ color: 'rgba(255,255,255,0.85)' }}>{job.description}</p>
+                            <p className="job-snippet" style={{ color: 'rgba(255,255,255,0.85)' }}>
+                              {((job.description.includes('(') && job.description.split('\n').length > 5) || job.description.toLowerCase().startsWith('tamil nadu('))
+                                ? `Position: ${job.title} | Company: ${compName} | Employment: Full-Time | Location: As per business requirement`
+                                : job.description}
+                            </p>
                           )}
                         </div>
 
-                        <div className="job-card-footer" style={{ borderTop: '1px solid rgba(255,255,255,0.2)', position: 'relative', zIndex: 1 }}>
+                        <div className="job-card-footer" style={{ borderTop: '1px solid rgba(255,255,255,0.2)', position: 'relative', zIndex: 1, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
                           <button className="btn-secondary" style={{ background: 'rgba(255,255,255,0.15)', color: '#ffffff', border: '1px solid rgba(255,255,255,0.3)', backdropFilter: 'blur(4px)' }} onClick={(e) => { e.stopPropagation(); handleViewJobDetails(job); }}>
                             View Details
                           </button>
-                          {applied ? (
+                          {job.status && job.status.toLowerCase() === 'hold on' ? (
+                            <span style={{
+                              background: '#fef3c7',
+                              color: '#92400e',
+                              border: '1.5px solid #f59e0b',
+                              padding: '8px 14px',
+                              borderRadius: '8px',
+                              fontWeight: 800,
+                              fontSize: '0.825rem',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '6px',
+                              boxShadow: '0 2px 6px rgba(0,0,0,0.15)'
+                            }}>
+                              ⏸️ Hold On
+                            </span>
+                          ) : applied ? (
                             <button
                               className="btn-primary-gradient"
                               style={{ background: '#ffffff', color: compColor, border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.15)', fontSize: '0.85rem', padding: '8px 14px' }}

@@ -17,14 +17,15 @@ import authService from '../../services/authService';
 
 export default function LoginScreen({ onLoginSuccess }) {
   const insets = useSafeAreaInsets();
-  const [email, setEmail] = useState('');
+  const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
   const handleLogin = async () => {
-    if (!email.trim() || !password.trim()) {
-      setError('Please enter your email and password');
+    if (!identifier.trim() || !password.trim()) {
+      setError('Please enter your email or mobile number and password');
       return;
     }
 
@@ -32,12 +33,12 @@ export default function LoginScreen({ onLoginSuccess }) {
     setError('');
 
     try {
-      const user = await authService.login(email.trim(), password);
+      const user = await authService.login(identifier.trim(), password);
       if (onLoginSuccess) {
         onLoginSuccess(user);
       }
     } catch (err) {
-      setError(err.message || 'Login failed. Please check credentials.');
+      setError(err.message || 'Login failed. Please check your credentials.');
     } finally {
       setLoading(false);
     }
@@ -51,61 +52,68 @@ export default function LoginScreen({ onLoginSuccess }) {
       <ScrollView
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingTop: Math.max(insets.top, 20) + 20, paddingBottom: insets.bottom + 20 },
+          { paddingTop: Math.max(insets.top, 20) + 15, paddingBottom: insets.bottom + 20 },
         ]}
         keyboardShouldPersistTaps="handled"
       >
         <View style={styles.card}>
-          {/* Logo & Header */}
+          {/* Logo & Header Matching Website */}
           <View style={styles.header}>
             <Image
               source={require('../../assets/images/logo.png')}
               style={styles.logo}
-              resizeMode="cover"
+              resizeMode="contain"
             />
-            <View style={styles.brandTitleRow}>
-              <Text style={styles.brandTitleFIC}>FIC </Text>
-              <Text style={styles.brandTitlePro}>RecruitPro</Text>
-            </View>
-            <Text style={styles.portalSubtitle}>Admin & HR Portal Login</Text>
-            <Text style={styles.instructions}>
-              Sign in with your authorized credentials to manage candidates, jobs, and interviews.
+            <Text style={styles.brandTitle}>Welcome Back</Text>
+            <Text style={styles.portalTagline}>
+              "Connecting Talent with Limitless Opportunities"
             </Text>
           </View>
 
           {error ? (
             <View style={styles.errorBanner}>
-              <Text style={styles.errorText}>{error}</Text>
+              <Text style={styles.errorText}>⚠️ {error}</Text>
             </View>
           ) : null}
 
           {/* Form */}
           <View style={styles.form}>
+            {/* Email or Mobile Number Input */}
             <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Email Address</Text>
+              <Text style={styles.inputLabel}>Email Address or Mobile Number</Text>
               <TextInput
                 style={styles.input}
-                placeholder="admin@forgeindiaconnect.in"
+                placeholder="Enter email or mobile number"
                 placeholderTextColor="#94a3b8"
-                value={email}
-                onChangeText={setEmail}
-                keyboardType="email-address"
+                value={identifier}
+                onChangeText={setIdentifier}
+                keyboardType="default"
                 autoCapitalize="none"
                 autoCorrect={false}
               />
             </View>
 
+            {/* Password Input with Show/Hide Eye Toggle */}
             <View style={styles.inputGroup}>
               <Text style={styles.inputLabel}>Password</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="••••••••"
-                placeholderTextColor="#94a3b8"
-                value={password}
-                onChangeText={setPassword}
-                secureTextEntry
-                autoCapitalize="none"
-              />
+              <View style={styles.passwordWrapper}>
+                <TextInput
+                  style={styles.passwordInput}
+                  placeholder="••••••••"
+                  placeholderTextColor="#94a3b8"
+                  value={password}
+                  onChangeText={setPassword}
+                  secureTextEntry={!showPassword}
+                  autoCapitalize="none"
+                />
+                <TouchableOpacity
+                  style={styles.eyeBtn}
+                  onPress={() => setShowPassword(!showPassword)}
+                  activeOpacity={0.7}
+                >
+                  <Text style={styles.eyeIcon}>{showPassword ? '🙈' : '👁️'}</Text>
+                </TouchableOpacity>
+              </View>
             </View>
 
             <TouchableOpacity
@@ -117,14 +125,14 @@ export default function LoginScreen({ onLoginSuccess }) {
               {loading ? (
                 <ActivityIndicator size="small" color="#ffffff" />
               ) : (
-                <Text style={styles.submitButtonText}>Sign In to Portal</Text>
+                <Text style={styles.submitButtonText}>Sign In</Text>
               )}
             </TouchableOpacity>
           </View>
 
           <View style={styles.footerNote}>
             <Text style={styles.footerText}>
-              Role-based access: Admins access full control; HR executives access assigned referral candidates.
+              Role-based access: Admin, HR, Branch Manager, Team Leader & Agent.
             </Text>
           </View>
         </View>
@@ -136,12 +144,12 @@ export default function LoginScreen({ onLoginSuccess }) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0f172a', // Deep slate navy background
+    backgroundColor: '#0f172a',
   },
   scrollContent: {
     flexGrow: 1,
     justifyContent: 'center',
-    paddingHorizontal: 16,
+    paddingHorizontal: 20,
   },
   card: {
     backgroundColor: '#ffffff',
@@ -151,85 +159,96 @@ const styles = StyleSheet.create({
   },
   header: {
     alignItems: 'center',
-    marginBottom: 20,
+    marginBottom: 22,
   },
   logo: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    borderWidth: 2,
-    borderColor: '#f59e0b',
+    width: 76,
+    height: 76,
+    borderRadius: 38,
     marginBottom: 12,
   },
-  brandTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  brandTitleFIC: {
+  brandTitle: {
     fontSize: 22,
     fontWeight: '800',
     color: '#0f172a',
+    letterSpacing: -0.5,
   },
-  brandTitlePro: {
-    fontSize: 22,
-    fontWeight: '800',
-    color: '#f59e0b',
-  },
-  portalSubtitle: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#475569',
-    marginTop: 4,
-  },
-  instructions: {
+  portalTagline: {
     fontSize: 12,
     color: '#64748b',
     textAlign: 'center',
-    marginTop: 8,
-    paddingHorizontal: 10,
+    fontStyle: 'italic',
+    marginTop: 6,
+    paddingHorizontal: 12,
     lineHeight: 18,
   },
   errorBanner: {
-    backgroundColor: '#fee2e2',
-    borderColor: '#fca5a5',
+    backgroundColor: '#fef2f2',
+    borderColor: '#fecaca',
     borderWidth: 1,
     padding: 12,
-    borderRadius: 10,
+    borderRadius: 8,
     marginBottom: 16,
   },
   errorText: {
-    color: '#b91c1c',
-    fontSize: 13,
+    color: '#ef4444',
+    fontSize: 12.5,
     fontWeight: '600',
     textAlign: 'center',
   },
   form: {
-    gap: 14,
+    gap: 16,
   },
   inputGroup: {
     gap: 6,
   },
   inputLabel: {
     fontSize: 13,
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#334155',
   },
   input: {
     borderWidth: 1,
     borderColor: '#cbd5e1',
-    borderRadius: 10,
+    borderRadius: 8,
     paddingHorizontal: 14,
     paddingVertical: 12,
     fontSize: 14,
     color: '#0f172a',
     backgroundColor: '#f8fafc',
   },
+  passwordWrapper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    borderRadius: 8,
+    backgroundColor: '#f8fafc',
+    paddingHorizontal: 12,
+  },
+  passwordInput: {
+    flex: 1,
+    paddingVertical: 12,
+    fontSize: 14,
+    color: '#0f172a',
+  },
+  eyeBtn: {
+    padding: 6,
+  },
+  eyeIcon: {
+    fontSize: 16,
+  },
   submitButton: {
-    backgroundColor: '#0f172a',
-    borderRadius: 10,
+    backgroundColor: '#2563eb',
+    borderRadius: 8,
     paddingVertical: 14,
     alignItems: 'center',
-    marginTop: 8,
+    marginTop: 6,
+    shadowColor: '#2563eb',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 4,
   },
   submitButtonDisabled: {
     opacity: 0.7,
