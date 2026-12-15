@@ -134,6 +134,39 @@ const getDateCategory = (dateString) => {
   return 'older';
 };
 
+const FILTER_BANKS = [
+  { key: 'bandhan', label: 'Bandhan Bank', color: '#0284c7' },
+  { key: 'aditya_birla', label: 'Aditya Birla Capital', color: '#dc2626' },
+  { key: 'tata_aig', label: 'TATA AIG', color: '#1d4ed8' },
+  { key: 'suryoday', label: 'Suryoday Small Finance Bank', color: '#ea580c' },
+  { key: 'axis', label: 'Axis Bank', color: '#97144D' },
+  { key: 'hdfc', label: 'HDFC Life', color: '#004C8F' },
+  { key: 'mahindra_finance', label: 'Mahindra Finance', color: '#b91c1c' },
+  { key: 'kotak', label: 'Kotak Mahindra Bank', color: '#ED1C24' },
+  { key: 'idfc', label: 'IDFC First Bank', color: '#9C1D26' },
+  { key: 'hero', label: 'Hero Housing Finance', color: '#b45309' },
+];
+
+const doesAppMatchBank = (app, bankKey) => {
+  if (!bankKey || bankKey === 'all') return true;
+  const comp = String(app?.companyName || '').toLowerCase().trim();
+  const title = String(app?.jobTitle || app?.title || '').toLowerCase().trim();
+  const src = comp && !comp.includes('corporate') ? comp : `${comp} ${title}`;
+  switch (bankKey) {
+    case 'bandhan': return src.includes('bandhan');
+    case 'aditya_birla': return src.includes('aditya') || src.includes('birla');
+    case 'tata_aig': return src.includes('tata');
+    case 'suryoday': return src.includes('suryoday');
+    case 'axis': return src.includes('axis');
+    case 'hdfc': return src.includes('hdfc');
+    case 'mahindra_finance': return src.includes('mahindra') && !src.includes('kotak') && !src.includes('tech mahindra');
+    case 'kotak': return src.includes('kotak');
+    case 'idfc': return src.includes('idfc');
+    case 'hero': return src.includes('hero');
+    default: return true;
+  }
+};
+
 export default function AdminApplicationsScreen({ currentUser, initialFilter = 'All' }) {
   const [applications, setApplications] = useState([]);
   const [jobs, setJobs] = useState([]);
@@ -151,6 +184,8 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
   const [hrFilter, setHrFilter] = useState('All');
   const [dateFilter, setDateFilter] = useState('all');
   const [branchFilter, setBranchFilter] = useState('all'); // 'all' | 'krishnagiri' | 'bengaluru' | 'agent'
+  const [bankFilter, setBankFilter] = useState('all');
+  const [bankPickerVisible, setBankPickerVisible] = useState(false);
   const [customStartDate, setCustomStartDate] = useState(null); // 'YYYY-MM-DD'
   const [customEndDate, setCustomEndDate] = useState(null); // 'YYYY-MM-DD'
   const [calendarVisible, setCalendarVisible] = useState(false);
@@ -291,14 +326,33 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
     return map;
   }, [validApplications, availableBranches, hrs]);
 
-  // Applications strictly scoped to the selected branch / agent filter
-  const branchScopedApplications = useMemo(() => {
+  // Applications scoped to branch / agent first (before bank filter)
+  const branchOnlyApplications = useMemo(() => {
     if (branchFilter === 'all') return validApplications;
     if (branchFilter === 'agent') {
       return validApplications.filter((app) => isAgentApp(app, agents));
     }
     return validApplications.filter((app) => isCandidateInBranch(app, branchFilter, hrs));
   }, [validApplications, branchFilter, hrs, agents]);
+
+  const bankCountsMap = useMemo(() => {
+    const map = { all: branchOnlyApplications.length };
+    FILTER_BANKS.forEach((b) => {
+      map[b.key] = branchOnlyApplications.filter((app) => doesAppMatchBank(app, b.key)).length;
+    });
+    return map;
+  }, [branchOnlyApplications]);
+
+  const selectedBankInfo = useMemo(
+    () => FILTER_BANKS.find((b) => b.key === bankFilter) || null,
+    [bankFilter]
+  );
+
+  // Applications strictly scoped to selected branch / agent + selected bank
+  const branchScopedApplications = useMemo(() => {
+    if (bankFilter === 'all') return branchOnlyApplications;
+    return branchOnlyApplications.filter((app) => doesAppMatchBank(app, bankFilter));
+  }, [branchOnlyApplications, bankFilter]);
 
   // Dynamic application counts mapped by 'YYYY-MM-DD' for calendar badges
   const appCountsByDate = useMemo(() => {
@@ -1106,6 +1160,16 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
               🤝 Agent ({agentAppCount})
             </Text>
           </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.branchTab, bankFilter !== 'all' && styles.branchTabActiveBank]}
+            onPress={() => setBankPickerVisible(true)}
+            activeOpacity={0.7}
+          >
+            <Text style={[styles.branchTabText, bankFilter !== 'all' && styles.branchTabTextActive]}>
+              {selectedBankInfo ? `🏦 ${selectedBankInfo.label} (${bankCountsMap[selectedBankInfo.key] || 0}) ▾` : `🏦 All Bank ▾`}
+            </Text>
+          </TouchableOpacity>
         </ScrollView>
       </View>
 
@@ -1345,6 +1409,109 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
           loadData();
         }}
       />
+
+      {/* Bank Picker 2-Column Modal */}
+      <Modal
+        visible={bankPickerVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setBankPickerVisible(false)}
+      >
+        <View style={styles.calendarModalBackdrop}>
+          <View style={[styles.calendarModalContainer, { maxWidth: 420 }]}>
+            <View style={styles.calendarHeaderRow}>
+              <View>
+                <Text style={styles.calendarTitle}>🏦 Select Bank</Text>
+                <Text style={styles.calendarSubtitle}>Filter applications by Bank partner</Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setBankPickerVisible(false)}
+                style={styles.calendarCloseBtn}
+                activeOpacity={0.7}
+              >
+                <Text style={styles.calendarCloseText}>✕</Text>
+              </TouchableOpacity>
+            </View>
+
+            <TouchableOpacity
+              onPress={() => {
+                setBankFilter('all');
+                setBankPickerVisible(false);
+              }}
+              activeOpacity={0.8}
+              style={{
+                paddingVertical: 10,
+                paddingHorizontal: 14,
+                borderRadius: 10,
+                borderWidth: 1.5,
+                borderColor: bankFilter === 'all' ? '#0f172a' : '#cbd5e1',
+                backgroundColor: bankFilter === 'all' ? '#0f172a' : '#f8fafc',
+                marginBottom: 12,
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+              }}
+            >
+              <Text style={{ fontWeight: '800', fontSize: 13, color: bankFilter === 'all' ? '#ffffff' : '#0f172a' }}>
+                🏦 All Banks (Show All)
+              </Text>
+              <Text style={{ fontWeight: '800', fontSize: 12, color: bankFilter === 'all' ? '#cbd5e1' : '#64748b' }}>
+                {bankCountsMap.all || 0}
+              </Text>
+            </TouchableOpacity>
+
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+              {FILTER_BANKS.map((bank) => {
+                const isActive = bankFilter === bank.key;
+                const bCount = bankCountsMap[bank.key] || 0;
+                return (
+                  <TouchableOpacity
+                    key={bank.key}
+                    onPress={() => {
+                      setBankFilter(bank.key);
+                      setBankPickerVisible(false);
+                    }}
+                    activeOpacity={0.8}
+                    style={{
+                      width: '48%',
+                      flexGrow: 1,
+                      borderRadius: 12,
+                      paddingVertical: 12,
+                      paddingHorizontal: 10,
+                      borderWidth: 1.5,
+                      borderColor: isActive ? bank.color : '#cbd5e1',
+                      backgroundColor: isActive ? bank.color : '#ffffff',
+                      justifyContent: 'space-between',
+                      minHeight: 64,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 12.5,
+                        fontWeight: '800',
+                        color: isActive ? '#ffffff' : '#0f172a',
+                        lineHeight: 17,
+                      }}
+                    >
+                      {bank.label}
+                    </Text>
+                    <Text
+                      style={{
+                        fontSize: 11,
+                        fontWeight: '700',
+                        color: isActive ? 'rgba(255,255,255,0.9)' : bank.color,
+                        marginTop: 4,
+                      }}
+                    >
+                      {bCount} Applied
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       {/* Interactive Calendar / Custom Date Range Modal */}
       <Modal
@@ -1784,6 +1951,10 @@ const styles = StyleSheet.create({
   branchTabActiveAgent: {
     backgroundColor: '#7c3aed',
     borderColor: '#7c3aed',
+  },
+  branchTabActiveBank: {
+    backgroundColor: '#0f766e',
+    borderColor: '#0f766e',
   },
   branchTabText: {
     fontSize: 12,
