@@ -17,13 +17,24 @@ import {
 import applicationService from '../../services/applicationService';
 import hrService from '../../services/hrService';
 
+export const isEnquiryRecord = (app) => {
+  if (!app) return false;
+  const st = String(app.status || '').toLowerCase().trim();
+  const pid = String(app.paymentId || '').toUpperCase().trim();
+  return Boolean(app.isEnquiry) || st === 'enquiry' || pid.startsWith('ENQUIRY_');
+};
+
 // Exact fee calculation logic matching production web bundle qe(S)
 export const calculateFee = (app) => {
+  if (isEnquiryRecord(app)) return 0;
   if (app.paymentAmount && Number(app.paymentAmount) > 0) {
     return Number(app.paymentAmount);
   }
   const jobTitle = (app.jobTitle || app.title || '').toLowerCase();
   const company = (app.companyName || '').toLowerCase();
+  const pid = String(app.paymentId || '').toUpperCase();
+  if (pid.startsWith('FREE_') || pid.startsWith('FIC_HR_FREE_')) return 0;
+  if (app.jobId === 'job_fic_hr_wfo' || app.jobId === 'job_fic_hr_wfh' || /fic\s*hr\s*(hiring|executive)/i.test(`${jobTitle} ${company}`)) return 0;
   if (jobTitle.includes('casa')) return 149;
   if (
     jobTitle.includes('free') ||
@@ -142,6 +153,7 @@ export default function AdminPaymentsScreen({ onNavigateTab }) {
     let totalCollectedAmount = 0;
 
     applications.forEach((app) => {
+      if (isEnquiryRecord(app)) return;
       const fee = calculateFee(app);
       // Filter out zero-fee jobs exactly matching web: O.filter(S => qe(S) > 0)
       if (fee <= 0) return;
