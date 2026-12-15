@@ -451,6 +451,23 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
     return map;
   }, [branchAndDateOnlyApplications]);
 
+  const inlineBankCountsMap = useMemo(() => {
+    let basePool = branchAndDateOnlyApplications;
+    if (branchDrillMode === 'apps' && hrFilter !== 'All') {
+      basePool = branchAndDateOnlyApplications.filter((app) => {
+        if (hrFilter === 'Direct') {
+          return !app.referredBy || app.referredBy === 'Direct' || app.referredBy.trim() === '';
+        }
+        return String(app.referredBy || '').trim().toLowerCase() === hrFilter.trim().toLowerCase();
+      });
+    }
+    const map = { all: basePool.length };
+    FILTER_BANKS.forEach((b) => {
+      map[b.key] = basePool.filter((app) => doesAppMatchBank(app, b.key)).length;
+    });
+    return map;
+  }, [branchAndDateOnlyApplications, branchDrillMode, hrFilter]);
+
   // Bank + Branch + active Date scoped applications (ensures Branch & HR counts respect selected Bank!)
   const bankScopedDateApplications = useMemo(() => {
     if (bankFilter === 'all') return branchAndDateOnlyApplications;
@@ -880,6 +897,105 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
     </>
   );
 
+  const renderInlineBankFilterBar = () => {
+    const sortedBanks = [...FILTER_BANKS].sort((a, b) => {
+      const ca = inlineBankCountsMap[a.key] || 0;
+      const cb = inlineBankCountsMap[b.key] || 0;
+      const aActive = bankFilter === a.key ? 1 : 0;
+      const bActive = bankFilter === b.key ? 1 : 0;
+      if (aActive !== bActive) return bActive - aActive;
+      const aPos = ca > 0 ? 1 : 0;
+      const bPos = cb > 0 ? 1 : 0;
+      if (aPos !== bPos) return bPos - aPos;
+      return 0;
+    });
+    return (
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 7,
+          paddingTop: 2,
+          paddingBottom: 6,
+        }}
+      >
+        <TouchableOpacity
+          onPress={() => setBankFilter('all')}
+          activeOpacity={0.75}
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 5,
+            paddingHorizontal: 11,
+            paddingVertical: 6,
+            borderRadius: 16,
+            borderWidth: 1,
+            borderColor: bankFilter === 'all' ? '#0f766e' : '#cbd5e1',
+            backgroundColor: bankFilter === 'all' ? '#0f766e' : '#f8fafc',
+          }}
+        >
+          <Text
+            style={{
+              fontSize: 11.5,
+              fontWeight: '800',
+              color: bankFilter === 'all' ? '#ffffff' : '#0f172a',
+            }}
+          >
+            🏦 All Banks ({inlineBankCountsMap.all || 0})
+          </Text>
+        </TouchableOpacity>
+        {sortedBanks.map((bank) => {
+          const cnt = inlineBankCountsMap[bank.key] || 0;
+          const isSelected = bankFilter === bank.key;
+          return (
+            <TouchableOpacity
+              key={bank.key}
+              onPress={() => setBankFilter(isSelected ? 'all' : bank.key)}
+              activeOpacity={0.75}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 5,
+                paddingHorizontal: 10,
+                paddingVertical: 5,
+                borderRadius: 16,
+                borderWidth: 1,
+                borderColor: isSelected ? bank.color : '#e2e8f0',
+                backgroundColor: isSelected ? bank.color : '#ffffff',
+                opacity: !isSelected && cnt === 0 ? 0.55 : 1,
+              }}
+            >
+              <View
+                style={{
+                  width: 17,
+                  height: 17,
+                  borderRadius: 4,
+                  backgroundColor: '#ffffff',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  overflow: 'hidden',
+                }}
+              >
+                <Image source={bank.logo} style={{ width: 15, height: 15 }} resizeMode="contain" />
+              </View>
+              <Text
+                style={{
+                  fontSize: 11.5,
+                  fontWeight: '700',
+                  color: isSelected ? '#ffffff' : '#334155',
+                }}
+              >
+                {bank.label} ({cnt})
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </ScrollView>
+    );
+  };
+
   // Render Header (Matching Website Screenshot)
   const renderListHeader = () => (
     <View style={styles.headerWrapper}>
@@ -915,6 +1031,7 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
 
       {/* 2. Quick Date Tabs (All, Today, Yesterday, Last 7D, This Month, Custom) */}
       {renderDateFilterSection()}
+      {branchDrillMode === 'apps' && renderInlineBankFilterBar()}
 
       {/* 3. Search Bar — REMOVED from here, rendered as fixed sibling above FlatList */}
 
@@ -1687,6 +1804,7 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
         >
           <View style={{ backgroundColor: '#ffffff', borderBottomWidth: 1, borderBottomColor: '#e2e8f0', paddingHorizontal: 12, paddingTop: 10, paddingBottom: 6 }}>
             {renderDateFilterSection()}
+            {branchDrillMode === 'hrs' && renderInlineBankFilterBar()}
           </View>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 12, padding: 14 }}>
             {(bankPickerVisible
