@@ -136,6 +136,52 @@ export default function HrJobOpeningsScreen({ currentUser, initialTab = 'banking
       : portalBaseUrl + '/?category=fic_banking_training&bank=' + bankParam;
   };
 
+  const getFicRoleLink = (job) => {
+    const jId = encodeURIComponent(job.id || job._id);
+    return referralCode
+      ? portalBaseUrl + '/?job=' + jId + '&ref=' + referralCode
+      : portalBaseUrl + '/?job=' + jId;
+  };
+
+  const getFicBankRoles = (comp) => {
+    const compId = String(comp?.id || '').trim();
+    const cn = String(comp?.name || '').toLowerCase().trim();
+    const matchKey = cn.includes('mahindra finance')
+      ? 'mahindra finance'
+      : cn.includes('kotak')
+      ? 'kotak'
+      : cn.includes('aditya')
+      ? 'aditya'
+      : cn.includes('idfc')
+      ? 'idfc'
+      : cn.includes('fic hr')
+      ? 'fic hr'
+      : cn.split(' ')[0];
+    return (jobs || []).filter((j) => {
+      if (compId && String(j.companyId || '') === compId) return true;
+      const jc = String(j.companyName || '').toLowerCase();
+      if (!jc || !matchKey) return false;
+      if (cn.includes('mahindra finance')) return jc.includes('mahindra') && !jc.includes('kotak');
+      if (cn.includes('kotak')) return jc.includes('kotak');
+      if (cn.includes('hdfc life')) return jc.includes('hdfc') && jc.includes('life');
+      if (cn.includes('hdfc bank')) return jc.includes('hdfc') && !jc.includes('life');
+      return jc.includes(matchKey);
+    });
+  };
+
+  const shareFicRoleLink = async (job, comp) => {
+    try {
+      const link = getFicRoleLink(job);
+      const msg =
+        '🏦 ' + (comp?.name || job.companyName) + ' — ' + job.title +
+        '\n\n👉 View Paid Process & Apply Directly: ' + link +
+        (referralCode ? '\nReferral Code: ' + referralCode : '');
+      await Share.share({ message: msg });
+    } catch (err) {
+      console.warn(err);
+    }
+  };
+
   const shareFicBankingLink = async (comp = null) => {
     try {
       const link = comp ? getFicBankingBankLink(comp) : ficBankingMainLink;
@@ -419,6 +465,7 @@ export default function HrJobOpeningsScreen({ currentUser, initialTab = 'banking
                     {ficCompanies.map((comp) => {
                       const bKey = 'fic_bank_' + (comp.id || comp.name);
                       const bUrl = getFicBankingBankLink(comp);
+                      const bankRoles = getFicBankRoles(comp);
                       return (
                         <View
                           key={comp.id || comp.name}
@@ -451,6 +498,54 @@ export default function HrJobOpeningsScreen({ currentUser, initialTab = 'banking
                               <Text style={[styles.whatsappBtnText, { fontSize: 11 }]}>💬 WhatsApp</Text>
                             </TouchableOpacity>
                           </View>
+
+                          {bankRoles.length > 0 && (
+                            <View style={{ marginTop: 9, paddingTop: 8, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.2)', gap: 6 }}>
+                              <Text style={{ color: '#fbcfe8', fontSize: 10.5, fontWeight: '800' }}>
+                                🎯 ROLE-WISE LINKS ({bankRoles.length}):
+                              </Text>
+                              {bankRoles.map((roleJob) => {
+                                const rKey = 'fic_role_' + (roleJob.id || roleJob._id);
+                                const rUrl = getFicRoleLink(roleJob);
+                                return (
+                                  <View
+                                    key={roleJob.id || roleJob._id}
+                                    style={{
+                                      backgroundColor: 'rgba(255,255,255,0.1)',
+                                      borderRadius: 8,
+                                      padding: 8,
+                                      gap: 6,
+                                    }}
+                                  >
+                                    <Text style={{ color: '#ffffff', fontSize: 12, fontWeight: '700' }}>
+                                      • {roleJob.title}
+                                      {(roleJob.interviewCrackFee || roleJob.trainingFee)
+                                        ? ` (${roleJob.interviewCrackFee || roleJob.trainingFee})`
+                                        : ''}
+                                    </Text>
+                                    <View style={{ flexDirection: 'row', gap: 6 }}>
+                                      <TouchableOpacity
+                                        style={[styles.copyBtn, { backgroundColor: '#ffffff', borderColor: '#ffffff', paddingVertical: 5 }]}
+                                        onPress={() => handleCopy(rUrl, rKey)}
+                                        activeOpacity={0.8}
+                                      >
+                                        <Text style={[styles.copyBtnText, { color: '#831843', fontSize: 10.5 }]}>
+                                          {copiedId === rKey ? '✓ Copied!' : '📋 Copy Role'}
+                                        </Text>
+                                      </TouchableOpacity>
+                                      <TouchableOpacity
+                                        style={[styles.whatsappBtn, { paddingVertical: 5 }]}
+                                        onPress={() => shareFicRoleLink(roleJob, comp)}
+                                        activeOpacity={0.8}
+                                      >
+                                        <Text style={[styles.whatsappBtnText, { fontSize: 10.5 }]}>💬 WhatsApp</Text>
+                                      </TouchableOpacity>
+                                    </View>
+                                  </View>
+                                );
+                              })}
+                            </View>
+                          )}
                         </View>
                       );
                     })}

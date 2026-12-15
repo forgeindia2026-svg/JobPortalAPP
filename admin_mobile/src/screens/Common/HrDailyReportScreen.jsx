@@ -98,6 +98,7 @@ export default function HrDailyReportScreen({ currentUser = {}, userRole = 'admi
   const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [alreadySubmitted, setAlreadySubmitted] = useState(false);
+  const [totalCountsOpen, setTotalCountsOpen] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
 
   const loadData = useCallback(async () => {
@@ -443,19 +444,30 @@ export default function HrDailyReportScreen({ currentUser = {}, userRole = 'admi
         </View>
       )}
 
-      {/* TOTAL COUNTS KPI GRID */}
+      {/* TOTAL COUNTS KPI GRID (Collapsible) */}
       <View style={styles.card}>
-        <Text style={styles.sectionHeading}>
-          📈 Total Counts ({viewMode === 'daily' && !isHr ? selectedDate : selectedMonth}) • {totals.reportCount || reports.length} Report(s)
-        </Text>
-        <View style={styles.grid}>
-          {METRICS.map((m) => (
-            <View key={m.key} style={[styles.kpiBox, { backgroundColor: m.bg }]}>
-              <Text style={[styles.kpiLbl, { color: m.color }]}>{m.label}</Text>
-              <Text style={styles.kpiVal}>{Number(totals[m.key] || 0)}</Text>
-            </View>
-          ))}
-        </View>
+        <TouchableOpacity
+          activeOpacity={0.75}
+          onPress={() => setTotalCountsOpen((prev) => !prev)}
+          style={styles.totalHeaderRow}
+        >
+          <Text style={[styles.sectionHeading, { marginTop: 0, marginBottom: 0, flex: 1 }]}>
+            📈 Total Counts ({viewMode === 'daily' && !isHr ? selectedDate : selectedMonth}) • {totals.reportCount || reports.length} Report(s)
+          </Text>
+          <View style={styles.collapseToggleBtn}>
+            <Text style={styles.collapseToggleTxt}>{totalCountsOpen ? '^' : '⌄'}</Text>
+          </View>
+        </TouchableOpacity>
+        {totalCountsOpen && (
+          <View style={[styles.grid, { marginTop: 10 }]}>
+            {METRICS.map((m) => (
+              <View key={m.key} style={[styles.kpiBox, { backgroundColor: m.bg }]}>
+                <Text style={[styles.kpiLbl, { color: m.color }]}>{m.label}</Text>
+                <Text style={styles.kpiVal}>{Number(totals[m.key] || 0)}</Text>
+              </View>
+            ))}
+          </View>
+        )}
       </View>
 
       {/* CONTENT LIST */}
@@ -466,20 +478,19 @@ export default function HrDailyReportScreen({ currentUser = {}, userRole = 'admi
           {hrSummary.length === 0 ? (
             <Text style={styles.emptyTxt}>No HR reports found for {selectedMonth}.</Text>
           ) : (
-            hrSummary.map((h) => (
-              <View key={h.hrId} style={styles.card}>
-                <View style={styles.rowBetween}>
-                  <Text style={{ fontSize: 14, fontWeight: '800', color: '#0f172a' }}>{h.hrName}</Text>
-                  <Text style={{ fontSize: 11, fontWeight: '700', color: '#2563eb' }}>
-                    {h.branch} • {h.daysSubmitted}d
-                  </Text>
-                </View>
-                <View style={[styles.grid, { marginTop: 8 }]}>
+            hrSummary.map((h, idx) => (
+              <View key={h.hrId || idx} style={styles.card}>
+                <Text style={styles.reportCardName}>#{idx + 1} • {h.hrName}</Text>
+                <Text style={styles.reportCardMeta}>
+                  📍 {h.branch || 'Branch'} • {h.daysSubmitted || 0} day(s)
+                </Text>
+                <View style={styles.metricGrid3Col}>
                   {METRICS.map((m) => (
-                    <View key={m.key} style={[styles.miniPill, { backgroundColor: m.bg }]}>
-                      <Text style={{ fontSize: 9.5, fontWeight: '700', color: m.color }}>
-                        {m.short}: {h[m.key] || 0}
+                    <View key={m.key} style={[styles.metricBox3Col, { backgroundColor: m.bg, borderColor: `${m.color}33` }]}>
+                      <Text style={[styles.metricBoxLbl, { color: m.color }]} numberOfLines={1} adjustsFontSizeToFit>
+                        {m.short}
                       </Text>
+                      <Text style={styles.metricBoxVal}>{Number(h[m.key] || 0)}</Text>
                     </View>
                   ))}
                 </View>
@@ -492,26 +503,34 @@ export default function HrDailyReportScreen({ currentUser = {}, userRole = 'admi
           {reports.length === 0 ? (
             <Text style={styles.emptyTxt}>No daily reports submitted for this period.</Text>
           ) : (
-            reports.map((r) => (
-              <View key={r.id} style={styles.card}>
-                <View style={styles.rowBetween}>
-                  <Text style={{ fontSize: 13.5, fontWeight: '800', color: '#0f172a' }}>
-                    {isHr ? r.date : `${r.hrName} • ${r.date}`}
-                  </Text>
-                  <TouchableOpacity onPress={() => Share.share({ message: formatWhatsApp(r) })}>
-                    <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#15803d' }}>📋 Share</Text>
+            reports.map((r, idx) => (
+              <View key={r.id || idx} style={styles.card}>
+                <Text style={styles.reportCardName}>
+                  {isHr ? `#${idx + 1} • ${r.date}` : `#${idx + 1} • ${r.hrName}`}
+                </Text>
+                <Text style={styles.reportCardMeta}>
+                  📅 {r.date} {r.branch ? `• 📍 ${r.branch}` : ''}
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 8, marginTop: 8, marginBottom: 10 }}>
+                  <TouchableOpacity
+                    onPress={() => Share.share({ message: formatWhatsApp(r) })}
+                    style={styles.shareOutlineBtn}
+                    activeOpacity={0.75}
+                  >
+                    <Text style={styles.shareOutlineTxt}>📋 Share / Copy</Text>
                   </TouchableOpacity>
                 </View>
-                <View style={[styles.grid, { marginTop: 6 }]}>
+                <View style={styles.metricGrid3Col}>
                   {METRICS.map((m) => (
-                    <View key={m.key} style={[styles.miniPill, { backgroundColor: m.bg }]}>
-                      <Text style={{ fontSize: 9.5, fontWeight: '700', color: m.color }}>
-                        {m.short}: {r[m.key] || 0}
+                    <View key={m.key} style={[styles.metricBox3Col, { backgroundColor: m.bg, borderColor: `${m.color}33` }]}>
+                      <Text style={[styles.metricBoxLbl, { color: m.color }]} numberOfLines={1} adjustsFontSizeToFit>
+                        {m.short}
                       </Text>
+                      <Text style={styles.metricBoxVal}>{Number(r[m.key] || 0)}</Text>
                     </View>
                   ))}
                 </View>
-                {r.notes ? <Text style={{ fontSize: 11, color: '#475569', marginTop: 6 }}>📝 {r.notes}</Text> : null}
+                {r.notes ? <Text style={{ fontSize: 11.5, color: '#475569', marginTop: 8 }}>📝 {r.notes}</Text> : null}
               </View>
             ))
           )}
@@ -553,5 +572,16 @@ const styles = StyleSheet.create({
   kpiLbl: { fontSize: 10.5, fontWeight: '800' },
   kpiVal: { fontSize: 17, fontWeight: '900', color: '#0f172a', marginTop: 2 },
   miniPill: { borderRadius: 6, paddingHorizontal: 7, paddingVertical: 3 },
+  totalHeaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  collapseToggleBtn: { width: 28, height: 28, borderRadius: 8, backgroundColor: '#f1f5f9', borderWidth: 1, borderColor: '#cbd5e1', alignItems: 'center', justifyContent: 'center' },
+  collapseToggleTxt: { fontSize: 14, fontWeight: '900', color: '#334155', lineHeight: 16 },
+  reportCardName: { fontSize: 15, fontWeight: '900', color: '#0f172a' },
+  reportCardMeta: { fontSize: 11.5, fontWeight: '600', color: '#64748b', marginTop: 3 },
+  shareOutlineBtn: { backgroundColor: '#f0fdf4', borderWidth: 1, borderColor: '#86efac', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 5, alignSelf: 'flex-start' },
+  shareOutlineTxt: { fontSize: 11.5, fontWeight: '800', color: '#15803d' },
+  metricGrid3Col: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 8, marginTop: 6 },
+  metricBox3Col: { width: '31.5%', borderRadius: 10, paddingHorizontal: 8, paddingVertical: 8, borderWidth: 1 },
+  metricBoxLbl: { fontSize: 10.5, fontWeight: '800', marginBottom: 3 },
+  metricBoxVal: { fontSize: 17, fontWeight: '900', color: '#0f172a' },
   emptyTxt: { textAlign: 'center', color: '#64748b', fontSize: 12.5, paddingVertical: 18 },
 });

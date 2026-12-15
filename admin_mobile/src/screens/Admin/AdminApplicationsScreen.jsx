@@ -257,10 +257,14 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
       }
       if (branchDrillMode === 'branches') {
         setBranchFilter('all');
-        setBankFilter('all');
         setHrFilter('All');
-        setBranchDrillMode(null);
-        setBankPickerVisible(true);
+        if (bankFilter !== 'all') {
+          setBankFilter('all');
+          setBranchDrillMode(null);
+          setBankPickerVisible(true);
+        } else {
+          setBranchDrillMode(null);
+        }
         return true;
       }
       if (bankPickerVisible) {
@@ -271,7 +275,7 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
       return false;
     });
     return () => sub.remove();
-  }, [branchDrillMode, bankPickerVisible]);
+  }, [branchDrillMode, bankPickerVisible, bankFilter]);
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -1480,7 +1484,31 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
           <TouchableOpacity
             style={[
               styles.branchTab,
-              (bankFilter !== 'all' || bankPickerVisible || branchDrillMode) && styles.branchTabActiveBank,
+              branchDrillMode && bankFilter === 'all' && styles.branchTabActiveBranch,
+            ]}
+            onPress={() => {
+              setBranchFilter('all');
+              setBankFilter('all');
+              setHrFilter('All');
+              setBankPickerVisible(false);
+              setBranchDrillMode('branches');
+            }}
+            activeOpacity={0.7}
+          >
+            <Text
+              style={[
+                styles.branchTabText,
+                branchDrillMode && bankFilter === 'all' && styles.branchTabTextActive,
+              ]}
+            >
+              👥 HRs
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[
+              styles.branchTab,
+              (bankFilter !== 'all' || bankPickerVisible) && styles.branchTabActiveBank,
             ]}
             onPress={() => {
               setBranchFilter('all');
@@ -1494,7 +1522,7 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
             <Text
               style={[
                 styles.branchTabText,
-                (bankFilter !== 'all' || bankPickerVisible || branchDrillMode) && styles.branchTabTextActive,
+                (bankFilter !== 'all' || bankPickerVisible) && styles.branchTabTextActive,
               ]}
             >
               🏦 All Bank
@@ -1503,7 +1531,7 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
         </ScrollView>
       </View>
 
-      {branchDrillMode === 'branches' && (
+      {branchDrillMode === 'branches' && bankFilter !== 'all' && (
         <View
           style={{
             flexDirection: 'row',
