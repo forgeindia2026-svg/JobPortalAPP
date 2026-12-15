@@ -318,8 +318,16 @@ export default function HrDailyReportScreen({ currentUser = {}, userRole = 'admi
                 <Text style={[styles.inputLbl, { color: m.color }]}>{m.label}</Text>
                 <TextInput
                   keyboardType="numeric"
+                  placeholder="0"
+                  placeholderTextColor="#94a3b8"
                   value={form[m.key]}
-                  onChangeText={(txt) => setForm((p) => ({ ...p, [m.key]: txt.replace(/[^0-9]/g, '') }))}
+                  onFocus={() => {
+                    if (form[m.key] === '0') setForm((p) => ({ ...p, [m.key]: '' }));
+                  }}
+                  onBlur={() => {
+                    if (String(form[m.key] || '').trim() === '') setForm((p) => ({ ...p, [m.key]: '0' }));
+                  }}
+                  onChangeText={(txt) => setForm((p) => ({ ...p, [m.key]: txt.replace(/[^0-9]/g, '').replace(/^0+(\d)/, '$1') }))}
                   style={styles.input}
                 />
               </View>
@@ -333,8 +341,16 @@ export default function HrDailyReportScreen({ currentUser = {}, userRole = 'admi
                 <Text style={[styles.inputLbl, { color: m.color }]}>{m.label}</Text>
                 <TextInput
                   keyboardType="numeric"
+                  placeholder="0"
+                  placeholderTextColor="#94a3b8"
                   value={form[m.key]}
-                  onChangeText={(txt) => setForm((p) => ({ ...p, [m.key]: txt.replace(/[^0-9]/g, '') }))}
+                  onFocus={() => {
+                    if (form[m.key] === '0') setForm((p) => ({ ...p, [m.key]: '' }));
+                  }}
+                  onBlur={() => {
+                    if (String(form[m.key] || '').trim() === '') setForm((p) => ({ ...p, [m.key]: '0' }));
+                  }}
+                  onChangeText={(txt) => setForm((p) => ({ ...p, [m.key]: txt.replace(/[^0-9]/g, '').replace(/^0+(\d)/, '$1') }))}
                   style={styles.input}
                 />
               </View>
