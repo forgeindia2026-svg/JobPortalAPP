@@ -88,7 +88,7 @@ export default function HrDailyReportScreen({ currentUser = {}, userRole = 'admi
   const isHr = userRole === 'hr' || userRole === 'wfh_hr';
   const [selectedDate, setSelectedDate] = useState(() => getTodayYMD(0));
   const [selectedMonth, setSelectedMonth] = useState(() => getTodayYMD(0).slice(0, 7));
-  const [viewMode, setViewMode] = useState(isHr ? 'daily' : 'month_summary');
+  const [viewMode, setViewMode] = useState('daily');
   const [branchFilter, setBranchFilter] = useState('all');
 
   const [reports, setReports] = useState([]);
@@ -398,19 +398,19 @@ export default function HrDailyReportScreen({ currentUser = {}, userRole = 'admi
         <View style={styles.card}>
           <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
             <TouchableOpacity
+              onPress={() => setViewMode('daily')}
+              style={[styles.pillTab, viewMode === 'daily' && styles.pillTabActive]}
+            >
+              <Text style={[styles.pillTabTxt, viewMode === 'daily' && { color: '#fff' }]}>
+                📆 Today / Daily
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
               onPress={() => setViewMode('month_summary')}
               style={[styles.pillTab, viewMode === 'month_summary' && styles.pillTabActive]}
             >
               <Text style={[styles.pillTabTxt, viewMode === 'month_summary' && { color: '#fff' }]}>
                 📊 Month Summary
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={() => setViewMode('daily')}
-              style={[styles.pillTab, viewMode === 'daily' && styles.pillTabActive]}
-            >
-              <Text style={[styles.pillTabTxt, viewMode === 'daily' && { color: '#fff' }]}>
-                📆 Daily View
               </Text>
             </TouchableOpacity>
           </View>
