@@ -66,6 +66,7 @@ import AssetsScreen from '../screens/Common/AssetsScreen';
 import HrAttendanceSalaryScreen from '../screens/Common/HrAttendanceSalaryScreen';
 import OfficeExpensesScreen from '../screens/Common/OfficeExpensesScreen';
 import ItTeamAdminScreen from '../screens/Common/ItTeamAdminScreen';
+import HrDailyReportScreen from '../screens/Common/HrDailyReportScreen';
 import MonthlyTargetsScreen from '../screens/Common/MonthlyTargetsScreen';
 import ItTeamDashboardScreen from '../screens/ItTeam/ItTeamDashboardScreen';
 import HrInterviewsScreen from '../screens/Hr/HrInterviewsScreen';
@@ -736,6 +737,11 @@ export default function AppNavigator() {
             title: 'IT Team & Reports 👨‍💻',
             content: <ItTeamAdminScreen currentUser={currentUser} userRole="admin" />,
           };
+        case 'hr_daily_reports':
+          return {
+            title: 'HR Daily & Monthly Reports 📊',
+            content: <HrDailyReportScreen currentUser={currentUser} userRole="admin" />,
+          };
         case 'this_month_target':
           return {
             title: 'This Month Target 🎯',
@@ -781,6 +787,7 @@ export default function AppNavigator() {
       { key: 'hr_salary', label: 'HR Salary 💰', icon: '💰' },
       { key: 'office_expenses', label: 'Office Expenses 🧾', icon: '🧾' },
       { key: 'it_team_reports', label: 'IT Team Reports 👨‍💻', icon: '💻' },
+      { key: 'hr_daily_reports', label: 'HR Reports 📊', icon: '📊' },
       { key: 'bank_proofs', label: 'FIC Bank Proofs 💳', icon: '💳' },
       { key: 'offer_targets', label: 'Offers & Targets 🔥', icon: '🎯' },
       { key: 'incentives', label: 'Incentives & Payouts', icon: '🎁' },
@@ -817,6 +824,8 @@ export default function AppNavigator() {
                 setAdminTab('office_expenses');
               } else if (nType === 'it_daily_report') {
                 setAdminTab('it_team_reports');
+              } else if (nType === 'hr_daily_report') {
+                setAdminTab('hr_daily_reports');
               } else if (nType === 'ad_status_update') {
                 setAdminTab('ads');
               } else if (nType === 'new_application' || nType === 'application_status_update') {
@@ -1086,6 +1095,7 @@ export default function AppNavigator() {
                       if (nType === 'attendance_login' || nType === 'attendance_logout' || nType === 'attendance_break') return 'hr_attendance';
                       if (nType === 'office_expense') return 'office_expenses';
                       if (nType === 'it_daily_report') return 'it_team_reports';
+                      if (nType === 'hr_daily_report') return 'hr_daily_reports';
                       if (nType === 'ad_status_update') return 'ads';
                       if (nType === 'new_application' || nType === 'application_status_update') return 'applications';
                       return 'dashboard';
@@ -1335,6 +1345,16 @@ export default function AppNavigator() {
             />
           ),
         };
+      case 'daily_report':
+        return {
+          title: 'HR Daily & Monthly Report 📝',
+          content: (
+            <HrDailyReportScreen
+              currentUser={currentUser}
+              userRole={currentUser?.role || 'hr'}
+            />
+          ),
+        };
       case 'settings':
         return {
           title: 'HR Account & Profile',
@@ -1489,6 +1509,7 @@ export default function AppNavigator() {
                   { key: 'attendance', label: 'Login / Attendance ⏰', icon: '⏰' },
                   { key: 'salary', label: 'Salary Calculation 💰', icon: '💵' },
                   { key: 'expenses', label: 'Office Expenses 🧾', icon: '🧾' },
+                  { key: 'daily_report', label: 'Daily & Monthly Report 📝', icon: '📝' },
                   { key: 'follow_ups', label: 'Follow-up Central 🎧', icon: '🎧' },
                   { key: 'this_month_target', label: 'This Month Target 🎯', icon: '🎯' },
                   { key: 'offers_targets', label: 'Offers & Targets 🔥', icon: '🎯' },
