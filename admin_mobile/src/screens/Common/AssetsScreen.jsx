@@ -30,6 +30,7 @@ const CATEGORIES = [
 
 const STATUSES = ['In Use', 'Available', 'Under Repair', 'Damaged', 'Retired'];
 const CONDITIONS = ['New', 'Good', 'Fair', 'Poor'];
+const ASSIGNEE_ROLES = ['HR', 'Branch Manager', 'HR Manager', 'Team Leader', 'IT Team', 'Telecaller', 'Office / Common', 'Other'];
 
 const STATUS_STYLE = {
   'In Use': { bg: '#dcfce7', text: '#15803d', border: '#bbf7d0' },
@@ -67,6 +68,30 @@ export default function AssetsScreen({ currentUser, userRole = 'admin', branch =
   const [editingAsset, setEditingAsset] = useState(null);
   const [saving, setSaving] = useState(false);
   const [previewPhoto, setPreviewPhoto] = useState('');
+  const [customRoles, setCustomRoles] = useState([]);
+  const [showAddRoleInput, setShowAddRoleInput] = useState(false);
+  const [customRoleInput, setCustomRoleInput] = useState('');
+
+  const availableRoles = useMemo(() => {
+    const roleSet = new Set(ASSIGNEE_ROLES.filter((r) => r !== 'Other'));
+    customRoles.forEach((r) => { if (r && r !== 'Other') roleSet.add(r); });
+    assets.forEach((a) => {
+      const r = String(a.assignedToRole || '').trim();
+      if (r && r !== 'Other') roleSet.add(r);
+    });
+    return [...Array.from(roleSet), 'Other'];
+  }, [assets, customRoles]);
+
+  const handleAddCustomRole = () => {
+    const clean = customRoleInput.trim();
+    if (!clean) return;
+    if (!availableRoles.includes(clean)) {
+      setCustomRoles((prev) => [...prev, clean]);
+    }
+    setForm((p) => ({ ...p, assignedToRole: clean }));
+    setCustomRoleInput('');
+    setShowAddRoleInput(false);
+  };
 
   const [form, setForm] = useState({
     name: '',
@@ -126,6 +151,8 @@ export default function AssetsScreen({ currentUser, userRole = 'admin', branch =
 
   const openAddModal = () => {
     setEditingAsset(null);
+    setShowAddRoleInput(false);
+    setCustomRoleInput('');
     setForm({
       name: '',
       category: 'Laptop',
@@ -146,6 +173,8 @@ export default function AssetsScreen({ currentUser, userRole = 'admin', branch =
 
   const openEditModal = (asset) => {
     setEditingAsset(asset);
+    setShowAddRoleInput(false);
+    setCustomRoleInput('');
     setForm({
       name: asset.name || '',
       category: asset.category || 'Other',
@@ -177,8 +206,13 @@ export default function AssetsScreen({ currentUser, userRole = 'admin', branch =
 
     setSaving(true);
     try {
+      const resolvedRole = (form.assignedToRole === 'Other' && customRoleInput.trim())
+        ? customRoleInput.trim()
+        : (form.assignedToRole || '');
+
       const payload = {
         ...form,
+        assignedToRole: resolvedRole,
         name: form.name.trim(),
         branch: targetBranch,
         quantity: Math.max(1, Number(form.quantity) || 1),
@@ -571,6 +605,51 @@ export default function AssetsScreen({ currentUser, userRole = 'admin', branch =
                 value={form.assignedTo}
                 onChangeText={(t) => setForm((p) => ({ ...p, assignedTo: t }))}
               />
+
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 10, marginBottom: 4 }}>
+                <Text style={[styles.fieldLabel, { marginTop: 0, marginBottom: 0 }]}>Assigned Role</Text>
+                <TouchableOpacity
+                  onPress={() => setShowAddRoleInput((prev) => !prev)}
+                  style={{ backgroundColor: '#eff6ff', borderWidth: 1, borderColor: '#bfdbfe', borderRadius: 6, paddingHorizontal: 8, paddingVertical: 3 }}
+                >
+                  <Text style={{ fontSize: 11, fontWeight: '800', color: '#1d4ed8' }}>
+                    {showAddRoleInput ? 'Cancel' : '+ Add Role'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.modalChipRow}>
+                {availableRoles.map((r) => (
+                  <TouchableOpacity
+                    key={r}
+                    style={[styles.modalChip, form.assignedToRole === r && styles.modalChipActive]}
+                    onPress={() => {
+                      setForm((p) => ({ ...p, assignedToRole: r }));
+                      if (r === 'Other') setShowAddRoleInput(true);
+                    }}
+                  >
+                    <Text style={[styles.modalChipText, form.assignedToRole === r && styles.modalChipTextActive]}>
+                      {r}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+              {(showAddRoleInput || form.assignedToRole === 'Other') && (
+                <View style={{ flexDirection: 'row', gap: 6, marginTop: 6, alignItems: 'center' }}>
+                  <TextInput
+                    style={[styles.input, { flex: 1, marginBottom: 0 }]}
+                    placeholder="Enter custom role (e.g. Developer)"
+                    placeholderTextColor="#94a3b8"
+                    value={customRoleInput}
+                    onChangeText={setCustomRoleInput}
+                  />
+                  <TouchableOpacity
+                    onPress={handleAddCustomRole}
+                    style={{ backgroundColor: '#2563eb', borderRadius: 8, paddingHorizontal: 14, paddingVertical: 10 }}
+                  >
+                    <Text style={{ color: '#ffffff', fontWeight: '800', fontSize: 12 }}>Add</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
 
               <Text style={styles.fieldLabel}>Condition</Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.modalChipRow}>
