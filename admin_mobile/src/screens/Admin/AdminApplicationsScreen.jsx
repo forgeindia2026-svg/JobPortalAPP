@@ -13,6 +13,7 @@ import {
   ScrollView,
   Modal,
   Share,
+  Image,
 } from 'react-native';
 import StatusBadge from '../../components/common/StatusBadge';
 import FicClosedSeal, { isCandidateSelected } from '../../components/common/FicClosedSeal';
@@ -135,16 +136,16 @@ const getDateCategory = (dateString) => {
 };
 
 const FILTER_BANKS = [
-  { key: 'bandhan', label: 'Bandhan Bank', color: '#0284c7' },
-  { key: 'aditya_birla', label: 'Aditya Birla Capital', color: '#dc2626' },
-  { key: 'tata_aig', label: 'TATA AIG', color: '#1d4ed8' },
-  { key: 'suryoday', label: 'Suryoday Small Finance Bank', color: '#ea580c' },
-  { key: 'axis', label: 'Axis Bank', color: '#97144D' },
-  { key: 'hdfc', label: 'HDFC Life', color: '#004C8F' },
-  { key: 'mahindra_finance', label: 'Mahindra Finance', color: '#b91c1c' },
-  { key: 'kotak', label: 'Kotak Mahindra Bank', color: '#ED1C24' },
-  { key: 'idfc', label: 'IDFC First Bank', color: '#9C1D26' },
-  { key: 'hero', label: 'Hero Housing Finance', color: '#b45309' },
+  { key: 'bandhan', label: 'Bandhan Bank', color: '#0284c7', border: '#0369a1', logo: require('../../assets/images/logos/bandhan_bank.png') },
+  { key: 'aditya_birla', label: 'Aditya Birla Capital', color: '#b91c1c', border: '#dc2626', logo: require('../../assets/images/logos/aditya_birla.jpg') },
+  { key: 'tata_aig', label: 'TATA AIG', color: '#1e3a8a', border: '#1e40af', logo: require('../../assets/images/logos/tata_aig.png') },
+  { key: 'suryoday', label: 'Suryoday Small Finance Bank', color: '#c2410c', border: '#ea580c', logo: require('../../assets/images/logos/suryoday.webp') },
+  { key: 'axis', label: 'Axis Bank', color: '#701a75', border: '#831843', logo: require('../../assets/images/logos/axis_bank.png') },
+  { key: 'hdfc', label: 'HDFC Life', color: '#1d4ed8', border: '#2563eb', logo: require('../../assets/images/logos/Hdfc.jpg') },
+  { key: 'mahindra_finance', label: 'Mahindra Finance', color: '#be123c', border: '#e11d48', logo: require('../../assets/images/logos/mahindra_finance.png') },
+  { key: 'kotak', label: 'Kotak Mahindra Bank', color: '#002d62', border: '#1e3a8a', logo: require('../../assets/images/logos/kotak_bank.png') },
+  { key: 'idfc', label: 'IDFC First Bank', color: '#881337', border: '#9f1239', logo: require('../../assets/images/logos/idfc_first_bank.png') },
+  { key: 'hero', label: 'Hero Housing Finance', color: '#b91c1c', border: '#dc2626', logo: require('../../assets/images/logos/hero_housing_finance.webp') },
 ];
 
 const doesAppMatchBank = (app, bankKey) => {
@@ -186,6 +187,8 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
   const [branchFilter, setBranchFilter] = useState('all'); // 'all' | 'krishnagiri' | 'bengaluru' | 'agent'
   const [bankFilter, setBankFilter] = useState('all');
   const [bankPickerVisible, setBankPickerVisible] = useState(false);
+  const [branchDrillMode, setBranchDrillMode] = useState(null); // null | 'branches' | 'hrs' | 'apps'
+  const [selectedDrillHrLabel, setSelectedDrillHrLabel] = useState('');
   const [customStartDate, setCustomStartDate] = useState(null); // 'YYYY-MM-DD'
   const [customEndDate, setCustomEndDate] = useState(null); // 'YYYY-MM-DD'
   const [calendarVisible, setCalendarVisible] = useState(false);
@@ -335,24 +338,166 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
     return validApplications.filter((app) => isCandidateInBranch(app, branchFilter, hrs));
   }, [validApplications, branchFilter, hrs, agents]);
 
+  const doesAppMatchDateFilter = useCallback((app) => {
+    const rawDate = app.appliedAt || app.createdAt;
+    if (dateFilter === 'today') return getDateCategory(rawDate) === 'today';
+    if (dateFilter === 'yesterday') return getDateCategory(rawDate) === 'yesterday';
+    if (dateFilter === 'last7') {
+      const cat = getDateCategory(rawDate);
+      return cat === 'today' || cat === 'yesterday' || cat === 'last7';
+    }
+    if (dateFilter === 'thisMonth') {
+      if (!rawDate) return false;
+      const d = new Date(rawDate);
+      if (isNaN(d.getTime())) return false;
+      const now = new Date();
+      return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
+    }
+    if (dateFilter === 'custom' && (customStartDate || customEndDate)) {
+      return isInCustomDateRange(rawDate, customStartDate, customEndDate);
+    }
+    return true;
+  }, [dateFilter, customStartDate, customEndDate]);
+
+  // Applications scoped to branch / agent + active Date filter (powers Today/Yesterday counts on Bank cards)
+  const branchAndDateOnlyApplications = useMemo(
+    () => branchOnlyApplications.filter(doesAppMatchDateFilter),
+    [branchOnlyApplications, doesAppMatchDateFilter]
+  );
+
+  const BRANCH_CARD_COLORS = [
+    { color: '#1d4ed8', border: '#2563eb' },
+    { color: '#0f766e', border: '#059669' },
+    { color: '#6d28d9', border: '#7c3aed' },
+    { color: '#b45309', border: '#d97706' },
+    { color: '#be123c', border: '#e11d48' },
+    { color: '#0284c7', border: '#0369a1' },
+  ];
+
+  const getBranchCardTheme = (branchKey, idx = 0) => {
+    const k = String(branchKey || '').toLowerCase();
+    if (k.includes('bengaluru') || k.includes('bangalore')) return BRANCH_CARD_COLORS[0];
+    if (k.includes('krishnagiri')) return BRANCH_CARD_COLORS[1];
+    if (k.includes('tirupattur')) return BRANCH_CARD_COLORS[2];
+    return BRANCH_CARD_COLORS[idx % BRANCH_CARD_COLORS.length];
+  };
+
+  const getNameInitials = (name, fallback = 'HR') => {
+    const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return fallback;
+  };
+
+  const doesHrMatchBranch = (hr, targetBranch) => {
+    if (!targetBranch || targetBranch === 'all') return true;
+    const hb = String(hr?.branch || hr?.teamLeaderBranch || '').trim().toLowerCase();
+    if (!hb) return false;
+    const tb = String(targetBranch).trim().toLowerCase();
+    if (tb === 'bengaluru' || tb === 'bangalore') {
+      return hb.includes('bangalore') || hb.includes('bengaluru');
+    }
+    return hb.includes(tb);
+  };
+
+  const getBankLogoAsset = (companyName) => {
+    const matched = FILTER_BANKS.find((b) =>
+      doesAppMatchBank({ companyName: companyName || '', jobTitle: '' }, b.key)
+    );
+    return matched ? matched.logo : require('../../assets/images/logo.png');
+  };
+
   const bankCountsMap = useMemo(() => {
-    const map = { all: branchOnlyApplications.length };
+    const map = { all: branchAndDateOnlyApplications.length };
     FILTER_BANKS.forEach((b) => {
-      map[b.key] = branchOnlyApplications.filter((app) => doesAppMatchBank(app, b.key)).length;
+      map[b.key] = branchAndDateOnlyApplications.filter((app) => doesAppMatchBank(app, b.key)).length;
     });
     return map;
-  }, [branchOnlyApplications]);
+  }, [branchAndDateOnlyApplications]);
+
+  // Bank + Branch + active Date scoped applications (ensures Branch & HR counts respect selected Bank!)
+  const bankScopedDateApplications = useMemo(() => {
+    if (bankFilter === 'all') return branchAndDateOnlyApplications;
+    return branchAndDateOnlyApplications.filter((app) => doesAppMatchBank(app, bankFilter));
+  }, [branchAndDateOnlyApplications, bankFilter]);
+
+  const branchDrillCountsMap = useMemo(() => {
+    const map = {};
+    availableBranches.forEach((b) => {
+      map[b.key] = bankScopedDateApplications.filter((app) => isCandidateInBranch(app, b.key, hrs)).length;
+    });
+    map.agent = bankScopedDateApplications.filter((app) => isAgentApp(app, agents)).length;
+    return map;
+  }, [availableBranches, bankScopedDateApplications, hrs, agents]);
+
+  const branchDrillHrsList = useMemo(() => {
+    if (!branchFilter || branchFilter === 'all') return [];
+    if (branchFilter === 'agent') {
+      const list = (agents || []).map((ag) => {
+        const code = String(ag.referralCode || '').trim().toLowerCase();
+        const count = bankScopedDateApplications.filter(
+          (app) => String(app.referredBy || '').trim().toLowerCase() === code
+        ).length;
+        return {
+          id: ag.id || ag._id || ag.referralCode,
+          name: ag.name || ag.referralCode || 'Agent',
+          referralCode: ag.referralCode || '',
+          count,
+        };
+      }).filter((item) => item.count > 0);
+      return list.sort((a, b) => (b.count - a.count) || String(a.name).localeCompare(String(b.name)));
+    }
+    const matchingHrs = (hrs || []).filter((h) => doesHrMatchBranch(h, branchFilter));
+    const list = matchingHrs.map((h) => {
+      const code = String(h.referralCode || '').trim().toLowerCase();
+      const count = bankScopedDateApplications.filter(
+        (app) => String(app.referredBy || '').trim().toLowerCase() === code
+      ).length;
+      return {
+        id: h.id || h._id || h.referralCode,
+        name: h.name || h.referralCode || 'HR',
+        referralCode: h.referralCode || '',
+        count,
+      };
+    });
+    const directCount = bankScopedDateApplications.filter((app) => {
+      const ref = String(app.referredBy || '').trim().toLowerCase();
+      return !ref || ref === 'direct';
+    }).length;
+    if (directCount > 0) {
+      list.push({
+        id: 'direct',
+        name: 'Direct (No HR)',
+        referralCode: 'Direct',
+        count: directCount,
+      });
+    }
+    return list.sort((a, b) => (b.count - a.count) || String(a.name).localeCompare(String(b.name)));
+  }, [hrs, agents, branchFilter, bankScopedDateApplications]);
 
   const selectedBankInfo = useMemo(
     () => FILTER_BANKS.find((b) => b.key === bankFilter) || null,
     [bankFilter]
   );
 
-  // Applications strictly scoped to selected branch / agent + selected bank
+  // Applications strictly scoped to selected branch / agent + selected bank (+ selected HR in drill mode)
   const branchScopedApplications = useMemo(() => {
-    if (bankFilter === 'all') return branchOnlyApplications;
-    return branchOnlyApplications.filter((app) => doesAppMatchBank(app, bankFilter));
-  }, [branchOnlyApplications, bankFilter]);
+    let list = branchOnlyApplications;
+    if (bankFilter !== 'all') {
+      list = list.filter((app) => doesAppMatchBank(app, bankFilter));
+    }
+    if (branchDrillMode === 'apps' && hrFilter !== 'All') {
+      list = list.filter((app) => {
+        if (hrFilter === 'Direct') {
+          return !app.referredBy || app.referredBy === 'Direct' || app.referredBy.trim() === '';
+        }
+        return String(app.referredBy || '').trim().toLowerCase() === hrFilter.trim().toLowerCase();
+      });
+    }
+    return list;
+  }, [branchOnlyApplications, bankFilter, branchDrillMode, hrFilter]);
+
+  const isDirectoryGridOpen = bankPickerVisible || branchDrillMode === 'branches' || branchDrillMode === 'hrs';
 
   // Dynamic application counts mapped by 'YYYY-MM-DD' for calendar badges
   const appCountsByDate = useMemo(() => {
@@ -398,12 +543,20 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
 
   // Date counts for quick tabs (strictly scoped to the selected branch!)
   const dateCounts = useMemo(() => {
-    const counts = { all: branchScopedApplications.length, today: 0, yesterday: 0, last7: 0, custom: customCount };
+    const now = new Date();
+    const counts = { all: branchScopedApplications.length, today: 0, yesterday: 0, last7: 0, thisMonth: 0, custom: customCount };
     branchScopedApplications.forEach((app) => {
-      const cat = getDateCategory(app.appliedAt || app.createdAt);
+      const rawDate = app.appliedAt || app.createdAt;
+      const cat = getDateCategory(rawDate);
       if (cat === 'today') counts.today++;
       if (cat === 'yesterday') counts.yesterday++;
       if (cat === 'last7' || cat === 'today' || cat === 'yesterday') counts.last7++;
+      if (rawDate) {
+        const d = new Date(rawDate);
+        if (!isNaN(d.getTime()) && d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth()) {
+          counts.thisMonth++;
+        }
+      }
     });
     return counts;
   }, [branchScopedApplications, customCount]);
@@ -412,17 +565,7 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
   const filteredApplications = useMemo(() => {
     return branchScopedApplications.filter((app) => {
       // 1. Date filter
-      if (dateFilter === 'today' && getDateCategory(app.appliedAt || app.createdAt) !== 'today') return false;
-      if (dateFilter === 'yesterday' && getDateCategory(app.appliedAt || app.createdAt) !== 'yesterday') return false;
-      if (dateFilter === 'last7') {
-        const cat = getDateCategory(app.appliedAt || app.createdAt);
-        if (cat !== 'today' && cat !== 'yesterday' && cat !== 'last7') return false;
-      }
-      if (dateFilter === 'custom') {
-        if (customStartDate || customEndDate) {
-          if (!isInCustomDateRange(app.appliedAt || app.createdAt, customStartDate, customEndDate)) return false;
-        }
-      }
+      if (!doesAppMatchDateFilter(app)) return false;
 
       // 2. Status filter (matching Web categorization exactly)
       if (statusFilter && statusFilter.toLowerCase() !== 'all') {
@@ -567,40 +710,8 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
     loadData();
   };
 
-  // Render Header (Matching Website Screenshot)
-  const renderListHeader = () => (
-    <View style={styles.headerWrapper}>
-      {/* 1. Header Title & Actions (Applications + Count Badge + CSV + Add) */}
-      <View style={styles.topHeader}>
-        <View style={styles.titleRow}>
-          <Text style={styles.screenTitle}>Applications</Text>
-          <View style={styles.countBadge}>
-            <Text style={styles.countBadgeText}>{filteredApplications.length}</Text>
-          </View>
-        </View>
-
-        <View style={styles.headerActions}>
-          <TouchableOpacity
-            style={styles.csvBtn}
-            onPress={handleExportCSV}
-            activeOpacity={0.8}
-          >
-            <Text style={styles.csvBtnIcon}>📥</Text>
-            <Text style={styles.csvBtnText}>CSV</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.addBtn}
-            onPress={() => setManualModalVisible(true)}
-            activeOpacity={0.8}
-          >
-            <Text style={styles.addBtnIcon}>➕</Text>
-            <Text style={styles.addBtnText}>Add</Text>
-          </TouchableOpacity>
-        </View>
-      </View>
-
-      {/* 2. Quick Date Tabs (All, Today, Yesterday, Last 7D) */}
+  const renderDateFilterSection = () => (
+    <>
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -652,6 +763,16 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
         </TouchableOpacity>
 
         <TouchableOpacity
+          style={[styles.dateTab, dateFilter === 'thisMonth' && styles.dateTabActive]}
+          onPress={() => setDateFilter('thisMonth')}
+          activeOpacity={0.7}
+        >
+          <Text style={[styles.dateTabText, dateFilter === 'thisMonth' && styles.dateTabTextActive]}>
+            This Month ({dateCounts.thisMonth})
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
           style={[styles.dateTab, dateFilter === 'custom' && styles.dateTabActiveCustom]}
           onPress={() => {
             setDateFilter('custom');
@@ -670,7 +791,6 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
         </TouchableOpacity>
       </ScrollView>
 
-      {/* Custom Date Range Card (Matches Web Screenshot) */}
       {dateFilter === 'custom' && (
         <View style={styles.customRangeCard}>
           <View style={styles.customRangeRow}>
@@ -718,6 +838,44 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
           </View>
         </View>
       )}
+    </>
+  );
+
+  // Render Header (Matching Website Screenshot)
+  const renderListHeader = () => (
+    <View style={styles.headerWrapper}>
+      {/* 1. Header Title & Actions (Applications + Count Badge + CSV + Add) */}
+      <View style={styles.topHeader}>
+        <View style={styles.titleRow}>
+          <Text style={styles.screenTitle}>Applications</Text>
+          <View style={styles.countBadge}>
+            <Text style={styles.countBadgeText}>{filteredApplications.length}</Text>
+          </View>
+        </View>
+
+        <View style={styles.headerActions}>
+          <TouchableOpacity
+            style={styles.csvBtn}
+            onPress={handleExportCSV}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.csvBtnIcon}>📥</Text>
+            <Text style={styles.csvBtnText}>CSV</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.addBtn}
+            onPress={() => setManualModalVisible(true)}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.addBtnIcon}>➕</Text>
+            <Text style={styles.addBtnText}>Add</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+
+      {/* 2. Quick Date Tabs (All, Today, Yesterday, Last 7D, This Month, Custom) */}
+      {renderDateFilterSection()}
 
       {/* 3. Search Bar — REMOVED from here, rendered as fixed sibling above FlatList */}
 
@@ -763,6 +921,132 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
     });
     return map;
   }, [agents]);
+
+  // Compact 2-Column Grid Candidate Card (Shown after drilling Branch -> HR)
+  const renderGridItem = ({ item: app }) => {
+    const cardBg = getBankCardBg(app.companyName);
+    const bankName = getNormalizedBankName(app.companyName);
+    const candidateName = app.candidateName || app.candidateDetails?.name || 'Candidate';
+    const appNumber = app.applicationNumber || `#APP-${String(app.id || app._id).slice(-5)}`;
+    const candidateMobile = app.candidateMobile || app.candidateDetails?.mobile || app.candidateDetails?.phone;
+    const paymentAmt = Number(app.paymentAmount) || 49;
+
+    return (
+      <View
+        style={{
+          flex: 1,
+          maxWidth: '48.5%',
+          backgroundColor: cardBg,
+          borderRadius: 16,
+          padding: 11,
+          marginBottom: 10,
+          borderWidth: 1.2,
+          borderColor: 'rgba(255,255,255,0.22)',
+          justifyContent: 'space-between',
+          minHeight: 196,
+          elevation: 3,
+        }}
+      >
+        <View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginBottom: 7 }}>
+            <View
+              style={{
+                width: 28,
+                height: 28,
+                borderRadius: 7,
+                backgroundColor: '#ffffff',
+                padding: 3,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Image source={getBankLogoAsset(app.companyName)} style={{ width: '100%', height: '100%' }} resizeMode="contain" />
+            </View>
+            <View style={{ backgroundColor: 'rgba(255,255,255,0.22)', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 10, maxWidth: '68%' }}>
+              <Text style={{ fontSize: 9.5, fontWeight: '800', color: '#ffffff' }} numberOfLines={1}>
+                {app.status || 'Applied'}
+              </Text>
+            </View>
+          </View>
+
+          <Text style={{ fontSize: 13.5, fontWeight: '800', color: '#ffffff', lineHeight: 17 }} numberOfLines={2}>
+            {candidateName}
+          </Text>
+          <Text style={{ fontSize: 11, fontWeight: '700', color: 'rgba(255,255,255,0.9)', marginTop: 3 }} numberOfLines={1}>
+            {bankName}
+          </Text>
+          <Text style={{ fontSize: 10.5, color: 'rgba(255,255,255,0.8)' }} numberOfLines={1}>
+            {app.jobTitle || 'Role'}
+          </Text>
+        </View>
+
+        <View style={{ gap: 5, marginTop: 8 }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <Text style={{ fontSize: 10, fontWeight: '700', color: 'rgba(255,255,255,0.85)' }} numberOfLines={1}>
+              #{appNumber}
+            </Text>
+            <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#fef08a' }}>
+              ₹{paymentAmt}
+            </Text>
+          </View>
+
+          {candidateMobile ? (
+            <TouchableOpacity
+              onPress={() => Linking.openURL(`tel:${candidateMobile}`)}
+              activeOpacity={0.75}
+              style={{
+                backgroundColor: 'rgba(255,255,255,0.2)',
+                borderRadius: 7,
+                paddingVertical: 4,
+                paddingHorizontal: 6,
+                alignItems: 'center',
+              }}
+            >
+              <Text style={{ fontSize: 10.5, fontWeight: '700', color: '#ffffff' }} numberOfLines={1}>
+                📱 {candidateMobile}
+              </Text>
+            </TouchableOpacity>
+          ) : null}
+
+          <View style={{ flexDirection: 'row', gap: 5, marginTop: 2 }}>
+            <TouchableOpacity
+              onPress={() => {
+                setSelectedApp(app);
+                setStatusModalVisible(true);
+              }}
+              activeOpacity={0.8}
+              style={{
+                flex: 1,
+                backgroundColor: '#ffffff',
+                borderRadius: 7,
+                paddingVertical: 6,
+                alignItems: 'center',
+              }}
+            >
+              <Text style={{ fontSize: 11, fontWeight: '800', color: '#0f172a' }}>Update</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => {
+                setSelectedApp(app);
+                setInterviewModalVisible(true);
+              }}
+              activeOpacity={0.8}
+              style={{
+                backgroundColor: 'rgba(255,255,255,0.22)',
+                borderRadius: 7,
+                paddingVertical: 6,
+                paddingHorizontal: 9,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Text style={{ fontSize: 11, fontWeight: '800', color: '#ffffff' }}>📅</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </View>
+    );
+  };
 
   // Render Candidate Application Card (Matching Website Screenshot)
   const renderItem = ({ item: app }) => {
@@ -1096,27 +1380,6 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
 
   return (
     <View style={styles.container}>
-      {/* Fixed Search Bar outside FlatList so keyboard never dismisses on re-render */}
-      <View style={styles.searchBarWrap}>
-        <Text style={styles.searchIcon}>🔍</Text>
-        <TextInput
-          ref={searchInputRef}
-          style={styles.searchInput}
-          placeholder="Search name, phone, App ID..."
-          placeholderTextColor="#94a3b8"
-          value={searchTerm}
-          onChangeText={setSearchTerm}
-          autoCapitalize="none"
-          returnKeyType="search"
-          blurOnSubmit={false}
-        />
-        {searchTerm ? (
-          <TouchableOpacity onPress={() => { setSearchTerm(''); searchInputRef.current?.focus(); }} style={styles.clearSearchBtn}>
-            <Text style={styles.clearSearchText}>✕</Text>
-          </TouchableOpacity>
-        ) : null}
-      </View>
-
       {/* Location / Branch Filter Pills (Dynamic from DB) */}
       <View style={{ backgroundColor: '#ffffff', borderBottomWidth: 1, borderBottomColor: '#f1f5f9' }}>
         <ScrollView
@@ -1125,23 +1388,35 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
           contentContainerStyle={styles.branchTabsRow}
         >
           <TouchableOpacity
-            style={[styles.branchTab, branchFilter === 'all' && styles.branchTabActiveAll]}
-            onPress={() => setBranchFilter('all')}
+            style={[styles.branchTab, branchFilter === 'all' && !isDirectoryGridOpen && branchDrillMode !== 'apps' && bankFilter === 'all' && styles.branchTabActiveAll]}
+            onPress={() => {
+              setBranchFilter('all');
+              setBankFilter('all');
+              setHrFilter('All');
+              setBankPickerVisible(false);
+              setBranchDrillMode(null);
+            }}
             activeOpacity={0.7}
           >
-            <Text style={[styles.branchTabText, branchFilter === 'all' && styles.branchTabTextActive]}>
+            <Text style={[styles.branchTabText, branchFilter === 'all' && !isDirectoryGridOpen && branchDrillMode !== 'apps' && bankFilter === 'all' && styles.branchTabTextActive]}>
               All ({validApplications.length})
             </Text>
           </TouchableOpacity>
 
           {availableBranches.map((b) => {
-            const isActive = branchFilter === b.key;
+            const isActive = branchFilter === b.key && !isDirectoryGridOpen && branchDrillMode !== 'apps' && bankFilter === 'all';
             const count = branchCountsMap[b.key] || 0;
             return (
               <TouchableOpacity
                 key={b.key}
                 style={[styles.branchTab, isActive && styles.branchTabActiveBranch]}
-                onPress={() => setBranchFilter(b.key)}
+                onPress={() => {
+                  setBranchFilter(b.key);
+                  setBankFilter('all');
+                  setHrFilter('All');
+                  setBankPickerVisible(false);
+                  setBranchDrillMode(null);
+                }}
                 activeOpacity={0.7}
               >
                 <Text style={[styles.branchTabText, isActive && styles.branchTabTextActive]}>
@@ -1152,49 +1427,425 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
           })}
 
           <TouchableOpacity
-            style={[styles.branchTab, branchFilter === 'agent' && styles.branchTabActiveAgent]}
-            onPress={() => setBranchFilter('agent')}
+            style={[styles.branchTab, branchFilter === 'agent' && !isDirectoryGridOpen && branchDrillMode !== 'apps' && bankFilter === 'all' && styles.branchTabActiveAgent]}
+            onPress={() => {
+              setBranchFilter('agent');
+              setBankFilter('all');
+              setHrFilter('All');
+              setBankPickerVisible(false);
+              setBranchDrillMode(null);
+            }}
             activeOpacity={0.7}
           >
-            <Text style={[styles.branchTabText, branchFilter === 'agent' && styles.branchTabTextActive]}>
+            <Text style={[styles.branchTabText, branchFilter === 'agent' && !isDirectoryGridOpen && branchDrillMode !== 'apps' && bankFilter === 'all' && styles.branchTabTextActive]}>
               🤝 Agent ({agentAppCount})
             </Text>
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={[styles.branchTab, bankFilter !== 'all' && styles.branchTabActiveBank]}
-            onPress={() => setBankPickerVisible(true)}
+            style={[
+              styles.branchTab,
+              (bankFilter !== 'all' || bankPickerVisible || branchDrillMode) && styles.branchTabActiveBank,
+            ]}
+            onPress={() => {
+              setBranchFilter('all');
+              setBankFilter('all');
+              setHrFilter('All');
+              setBranchDrillMode(null);
+              setBankPickerVisible(true);
+            }}
             activeOpacity={0.7}
           >
-            <Text style={[styles.branchTabText, bankFilter !== 'all' && styles.branchTabTextActive]}>
-              {selectedBankInfo ? `🏦 ${selectedBankInfo.label} (${bankCountsMap[selectedBankInfo.key] || 0}) ▾` : `🏦 All Bank ▾`}
+            <Text
+              style={[
+                styles.branchTabText,
+                (bankFilter !== 'all' || bankPickerVisible || branchDrillMode) && styles.branchTabTextActive,
+              ]}
+            >
+              {selectedBankInfo && !bankPickerVisible
+                ? `🏦 ${selectedBankInfo.label} (${bankCountsMap[selectedBankInfo.key] || 0})`
+                : '🏦 All Bank'}
             </Text>
           </TouchableOpacity>
         </ScrollView>
       </View>
 
-      <FlatList
-        data={filteredApplications}
-        renderItem={renderItem}
-        keyExtractor={(item) => String(item.id || item._id)}
-        ListHeaderComponent={renderListHeader}
-        ListEmptyComponent={
-          <View style={styles.emptyContainer}>
-            <Text style={styles.emptyIcon}>📂</Text>
-            <Text style={styles.emptyTitle}>No Applications Found</Text>
-            <Text style={styles.emptySub}>
-              Try changing the date filter, status, or search query.
+      {branchDrillMode === 'branches' && (
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            backgroundColor: '#f0fdfa',
+            borderBottomWidth: 1,
+            borderBottomColor: '#ccfbf1',
+            paddingHorizontal: 14,
+            paddingVertical: 8,
+          }}
+        >
+          <TouchableOpacity
+            onPress={() => {
+              setBranchFilter('all');
+              setBankFilter('all');
+              setHrFilter('All');
+              setBranchDrillMode(null);
+              setBankPickerVisible(true);
+            }}
+            activeOpacity={0.75}
+            style={{
+              backgroundColor: '#0f766e',
+              paddingHorizontal: 10,
+              paddingVertical: 5,
+              borderRadius: 8,
+            }}
+          >
+            <Text style={{ color: '#ffffff', fontWeight: '800', fontSize: 12 }}>
+              ← All Banks
             </Text>
+          </TouchableOpacity>
+          <Text style={{ fontWeight: '800', fontSize: 13, color: '#0f172a' }}>
+            🏦 {selectedBankInfo?.label || 'Bank'} • Branches
+          </Text>
+        </View>
+      )}
+
+      {branchDrillMode === 'hrs' && (
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            backgroundColor: '#eff6ff',
+            borderBottomWidth: 1,
+            borderBottomColor: '#bfdbfe',
+            paddingHorizontal: 14,
+            paddingVertical: 8,
+          }}
+        >
+          <TouchableOpacity
+            onPress={() => {
+              setBranchFilter('all');
+              setHrFilter('All');
+              setBranchDrillMode('branches');
+            }}
+            activeOpacity={0.75}
+            style={{
+              backgroundColor: '#1d4ed8',
+              paddingHorizontal: 10,
+              paddingVertical: 5,
+              borderRadius: 8,
+            }}
+          >
+            <Text style={{ color: '#ffffff', fontWeight: '800', fontSize: 12 }}>
+              ← All Branches
+            </Text>
+          </TouchableOpacity>
+          <Text style={{ fontWeight: '800', fontSize: 13, color: '#0f172a' }}>
+            {selectedBankInfo ? `🏦 ${selectedBankInfo.label} • ` : ''}
+            {branchFilter === 'agent'
+              ? `🤝 Agent (${branchDrillHrsList.length})`
+              : `📍 ${(availableBranches.find((b) => b.key === branchFilter)?.label || branchFilter)} (${branchDrillHrsList.length} HRs)`}
+          </Text>
+        </View>
+      )}
+
+      {branchDrillMode === 'apps' && (
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            backgroundColor: '#eff6ff',
+            borderBottomWidth: 1,
+            borderBottomColor: '#bfdbfe',
+            paddingHorizontal: 14,
+            paddingVertical: 8,
+          }}
+        >
+          <TouchableOpacity
+            onPress={() => {
+              setHrFilter('All');
+              setBranchDrillMode('hrs');
+            }}
+            activeOpacity={0.75}
+            style={{
+              backgroundColor: '#1d4ed8',
+              paddingHorizontal: 10,
+              paddingVertical: 5,
+              borderRadius: 8,
+            }}
+          >
+            <Text style={{ color: '#ffffff', fontWeight: '800', fontSize: 12 }}>
+              ← Back to HRs
+            </Text>
+          </TouchableOpacity>
+          <Text style={{ fontWeight: '800', fontSize: 13, color: '#0f172a' }}>
+            {selectedBankInfo ? `${selectedBankInfo.label} • ` : ''}👤 {selectedDrillHrLabel} ({filteredApplications.length})
+          </Text>
+        </View>
+      )}
+
+      {!isDirectoryGridOpen && branchDrillMode !== 'apps' && selectedBankInfo && (
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            backgroundColor: '#f0fdfa',
+            borderBottomWidth: 1,
+            borderBottomColor: '#ccfbf1',
+            paddingHorizontal: 14,
+            paddingVertical: 8,
+          }}
+        >
+          <TouchableOpacity
+            onPress={() => setBankPickerVisible(true)}
+            activeOpacity={0.75}
+            style={{
+              backgroundColor: '#0f766e',
+              paddingHorizontal: 10,
+              paddingVertical: 5,
+              borderRadius: 8,
+            }}
+          >
+            <Text style={{ color: '#ffffff', fontWeight: '800', fontSize: 12 }}>
+              ← All Banks
+            </Text>
+          </TouchableOpacity>
+          <Text style={{ fontWeight: '800', fontSize: 13, color: '#0f172a' }}>
+            🏦 {selectedBankInfo.label} ({filteredApplications.length})
+          </Text>
+        </View>
+      )}
+
+      {isDirectoryGridOpen ? (
+        <ScrollView
+          style={{ flex: 1, backgroundColor: '#f8fafc' }}
+          contentContainerStyle={{ paddingBottom: 32 }}
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={{ backgroundColor: '#ffffff', borderBottomWidth: 1, borderBottomColor: '#e2e8f0', paddingHorizontal: 12, paddingTop: 10, paddingBottom: 6 }}>
+            {renderDateFilterSection()}
           </View>
-        }
-        contentContainerStyle={styles.listContent}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-        showsVerticalScrollIndicator={false}
-        initialNumToRender={8}
-        maxToRenderPerBatch={10}
-        windowSize={5}
-        removeClippedSubviews={true}
-      />
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, padding: 14 }}>
+            {(bankPickerVisible
+              ? FILTER_BANKS.map((bank) => ({
+                  key: bank.key,
+                  title: bank.label,
+                  subtitle: '',
+                  countLabel: `${bankCountsMap[bank.key] || 0} Applied`,
+                  badgeText: '',
+                  logo: bank.logo,
+                  color: bank.color,
+                  border: bank.border || bank.color,
+                  isActive: bankFilter === bank.key,
+                  onPress: () => {
+                    setBankFilter(bank.key);
+                    setBranchFilter('all');
+                    setHrFilter('All');
+                    setBankPickerVisible(false);
+                    setBranchDrillMode('branches');
+                  },
+                }))
+              : branchDrillMode === 'branches'
+              ? [
+                  ...availableBranches.map((b, idx) => {
+                    const theme = getBranchCardTheme(b.key, idx);
+                    return {
+                      key: b.key,
+                      title: b.label,
+                      subtitle: '',
+                      countLabel: `${branchDrillCountsMap[b.key] || 0} Applied`,
+                      badgeText: b.label.slice(0, 3).toUpperCase(),
+                      logo: null,
+                      color: theme.color,
+                      border: theme.border,
+                      isActive: branchFilter === b.key,
+                      onPress: () => {
+                        setBranchFilter(b.key);
+                        setHrFilter('All');
+                        setBranchDrillMode('hrs');
+                      },
+                    };
+                  }),
+                  ...(branchDrillCountsMap.agent > 0
+                    ? [{
+                        key: 'agent',
+                        title: 'Agent / Partners',
+                        subtitle: '',
+                        countLabel: `${branchDrillCountsMap.agent} Applied`,
+                        badgeText: 'AG',
+                        logo: null,
+                        color: '#6d28d9',
+                        border: '#7c3aed',
+                        isActive: branchFilter === 'agent',
+                        onPress: () => {
+                          setBranchFilter('agent');
+                          setHrFilter('All');
+                          setBranchDrillMode('hrs');
+                        },
+                      }]
+                    : []),
+                ]
+              : branchDrillHrsList.map((hrItem, idx) => {
+                  const theme = BRANCH_CARD_COLORS[idx % BRANCH_CARD_COLORS.length];
+                  return {
+                    key: String(hrItem.id),
+                    title: hrItem.name,
+                    subtitle: hrItem.referralCode && hrItem.referralCode !== 'Direct' ? hrItem.referralCode : '',
+                    countLabel: `${hrItem.count} Applied`,
+                    badgeText: getNameInitials(hrItem.name, 'HR'),
+                    logo: null,
+                    color: theme.color,
+                    border: theme.border,
+                    isActive: hrFilter === hrItem.referralCode,
+                    onPress: () => {
+                      setHrFilter(hrItem.referralCode || 'All');
+                      setSelectedDrillHrLabel(hrItem.name);
+                      setBranchDrillMode('apps');
+                    },
+                  };
+                })
+            ).map((tile) => (
+              <TouchableOpacity
+                key={tile.key}
+                onPress={tile.onPress}
+                activeOpacity={0.85}
+                style={{
+                  width: '47.5%',
+                  flexGrow: 1,
+                  borderRadius: 18,
+                  paddingVertical: 16,
+                  paddingHorizontal: 12,
+                  borderWidth: tile.isActive ? 2.5 : 1,
+                  borderColor: tile.isActive ? '#ffffff' : tile.border,
+                  backgroundColor: tile.color,
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  height: 188,
+                  elevation: 4,
+                  shadowColor: tile.color,
+                  shadowOpacity: 0.28,
+                  shadowRadius: 6,
+                  shadowOffset: { width: 0, height: 3 },
+                }}
+              >
+                <View
+                  style={{
+                    width: 56,
+                    height: 56,
+                    borderRadius: 14,
+                    backgroundColor: '#ffffff',
+                    padding: tile.logo ? 6 : 0,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    elevation: 2,
+                  }}
+                >
+                  {tile.logo ? (
+                    <Image source={tile.logo} style={{ width: '100%', height: '100%' }} resizeMode="contain" />
+                  ) : (
+                    <Text style={{ fontSize: 16, fontWeight: '900', color: '#0f172a' }}>{tile.badgeText}</Text>
+                  )}
+                </View>
+                <View style={{ width: '100%', alignItems: 'center' }}>
+                  <Text
+                    style={{
+                      fontSize: 14,
+                      fontWeight: '800',
+                      color: '#ffffff',
+                      lineHeight: 19,
+                      textAlign: 'center',
+                    }}
+                    numberOfLines={2}
+                  >
+                    {tile.title}
+                  </Text>
+                  {tile.subtitle ? (
+                    <Text style={{ fontSize: 10.5, fontWeight: '700', color: 'rgba(255,255,255,0.82)', marginTop: 2 }}>
+                      {tile.subtitle}
+                    </Text>
+                  ) : null}
+                </View>
+                <View
+                  style={{
+                    backgroundColor: 'rgba(255,255,255,0.22)',
+                    paddingHorizontal: 14,
+                    paddingVertical: 5,
+                    borderRadius: 20,
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: 12.5,
+                      fontWeight: '800',
+                      color: '#ffffff',
+                    }}
+                  >
+                    {tile.countLabel}
+                  </Text>
+                </View>
+              </TouchableOpacity>
+            ))}
+          </View>
+          {branchDrillMode === 'hrs' && branchDrillHrsList.length === 0 ? (
+            <View style={{ alignItems: 'center', padding: 24 }}>
+              <Text style={{ color: '#64748b', fontSize: 13.5, fontWeight: '600' }}>
+                No HRs found for this branch.
+              </Text>
+            </View>
+          ) : null}
+        </ScrollView>
+      ) : (
+        <>
+          {/* Search Bar */}
+          <View style={styles.searchBarWrap}>
+            <Text style={styles.searchIcon}>🔍</Text>
+            <TextInput
+              ref={searchInputRef}
+              style={styles.searchInput}
+              placeholder="Search name, phone, App ID..."
+              placeholderTextColor="#94a3b8"
+              value={searchTerm}
+              onChangeText={setSearchTerm}
+              autoCapitalize="none"
+              returnKeyType="search"
+              blurOnSubmit={false}
+            />
+            {searchTerm ? (
+              <TouchableOpacity onPress={() => { setSearchTerm(''); searchInputRef.current?.focus(); }} style={styles.clearSearchBtn}>
+                <Text style={styles.clearSearchText}>✕</Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+
+          <FlatList
+            key={branchDrillMode === 'apps' ? 'apps-grid-2' : 'apps-list-1'}
+            numColumns={branchDrillMode === 'apps' ? 2 : 1}
+            columnWrapperStyle={branchDrillMode === 'apps' ? { gap: 10, paddingHorizontal: 12 } : undefined}
+            data={filteredApplications}
+            renderItem={branchDrillMode === 'apps' ? renderGridItem : renderItem}
+            keyExtractor={(item) => String(item.id || item._id)}
+            ListHeaderComponent={renderListHeader}
+            ListEmptyComponent={
+              <View style={styles.emptyContainer}>
+                <Text style={styles.emptyIcon}>📂</Text>
+                <Text style={styles.emptyTitle}>No Applications Found</Text>
+                <Text style={styles.emptySub}>
+                  Try changing the date filter, status, or search query.
+                </Text>
+              </View>
+            }
+            contentContainerStyle={branchDrillMode === 'apps' ? { paddingBottom: 32 } : styles.listContent}
+            refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+            showsVerticalScrollIndicator={false}
+            initialNumToRender={8}
+            maxToRenderPerBatch={10}
+            windowSize={5}
+            removeClippedSubviews={true}
+          />
+        </>
+      )}
 
       {/* Status Picker Modal */}
       <Modal visible={statusPickerVisible} transparent animationType="fade">
@@ -1409,109 +2060,6 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
           loadData();
         }}
       />
-
-      {/* Bank Picker 2-Column Modal */}
-      <Modal
-        visible={bankPickerVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setBankPickerVisible(false)}
-      >
-        <View style={styles.calendarModalBackdrop}>
-          <View style={[styles.calendarModalContainer, { maxWidth: 420 }]}>
-            <View style={styles.calendarHeaderRow}>
-              <View>
-                <Text style={styles.calendarTitle}>🏦 Select Bank</Text>
-                <Text style={styles.calendarSubtitle}>Filter applications by Bank partner</Text>
-              </View>
-              <TouchableOpacity
-                onPress={() => setBankPickerVisible(false)}
-                style={styles.calendarCloseBtn}
-                activeOpacity={0.7}
-              >
-                <Text style={styles.calendarCloseText}>✕</Text>
-              </TouchableOpacity>
-            </View>
-
-            <TouchableOpacity
-              onPress={() => {
-                setBankFilter('all');
-                setBankPickerVisible(false);
-              }}
-              activeOpacity={0.8}
-              style={{
-                paddingVertical: 10,
-                paddingHorizontal: 14,
-                borderRadius: 10,
-                borderWidth: 1.5,
-                borderColor: bankFilter === 'all' ? '#0f172a' : '#cbd5e1',
-                backgroundColor: bankFilter === 'all' ? '#0f172a' : '#f8fafc',
-                marginBottom: 12,
-                flexDirection: 'row',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-              }}
-            >
-              <Text style={{ fontWeight: '800', fontSize: 13, color: bankFilter === 'all' ? '#ffffff' : '#0f172a' }}>
-                🏦 All Banks (Show All)
-              </Text>
-              <Text style={{ fontWeight: '800', fontSize: 12, color: bankFilter === 'all' ? '#cbd5e1' : '#64748b' }}>
-                {bankCountsMap.all || 0}
-              </Text>
-            </TouchableOpacity>
-
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-              {FILTER_BANKS.map((bank) => {
-                const isActive = bankFilter === bank.key;
-                const bCount = bankCountsMap[bank.key] || 0;
-                return (
-                  <TouchableOpacity
-                    key={bank.key}
-                    onPress={() => {
-                      setBankFilter(bank.key);
-                      setBankPickerVisible(false);
-                    }}
-                    activeOpacity={0.8}
-                    style={{
-                      width: '48%',
-                      flexGrow: 1,
-                      borderRadius: 12,
-                      paddingVertical: 12,
-                      paddingHorizontal: 10,
-                      borderWidth: 1.5,
-                      borderColor: isActive ? bank.color : '#cbd5e1',
-                      backgroundColor: isActive ? bank.color : '#ffffff',
-                      justifyContent: 'space-between',
-                      minHeight: 64,
-                    }}
-                  >
-                    <Text
-                      style={{
-                        fontSize: 12.5,
-                        fontWeight: '800',
-                        color: isActive ? '#ffffff' : '#0f172a',
-                        lineHeight: 17,
-                      }}
-                    >
-                      {bank.label}
-                    </Text>
-                    <Text
-                      style={{
-                        fontSize: 11,
-                        fontWeight: '700',
-                        color: isActive ? 'rgba(255,255,255,0.9)' : bank.color,
-                        marginTop: 4,
-                      }}
-                    >
-                      {bCount} Applied
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          </View>
-        </View>
-      </Modal>
 
       {/* Interactive Calendar / Custom Date Range Modal */}
       <Modal

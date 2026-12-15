@@ -208,7 +208,7 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab, curren
       const fastKpi = reportService.getKpis().then((kData) => {
         setKpis(kData?.kpis ? kData : { kpis: kData || {} });
         setLoading(false);
-      }).catch(() => {});
+      }).catch(() => { });
 
       const restPromise = Promise.allSettled([
         applicationService.getAllApplications({}, true).then((appsData) => {
@@ -223,10 +223,10 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab, curren
         }),
         apiClient.get('/api/users/agents/all').then((res) => {
           setAllAgents(Array.isArray(res?.data) ? res.data : []);
-        }).catch(() => {}),
+        }).catch(() => { }),
         apiClient.get('/api/users/stats/clicks').then((res) => {
           if (res?.data) setClickStats(res.data);
-        }).catch(() => {}),
+        }).catch(() => { }),
         interviewService.getInterviews().then((intData) => {
           setInterviews(Array.isArray(intData) ? intData : (intData?.interviews || []));
         }),
@@ -1594,252 +1594,252 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab, curren
             /* STAGE 2: Candidate Cards for Selected Job Role */
             <View>
 
-          {/* Hero Banner with Bank Branding */}
-          <View style={[styles.bankHeroBanner, { backgroundColor: bankStyle.bg }]}>
-            <View style={styles.bankHeroTopRow}>
-              <View style={styles.bankHeroLogoBox}>
-                <Image
-                  source={selectedAdminBankObj.logo}
-                  style={styles.bankHeroLogo}
-                  resizeMode="contain"
-                />
-              </View>
-              <View style={{ flex: 1, marginLeft: 12 }}>
-                <Text style={styles.bankHeroTitle}>{selectedAdminBankObj.bankName}</Text>
-                <Text style={styles.bankHeroSub}>Banking Partner • Candidate Pipeline</Text>
-              </View>
-              <View style={styles.bankHeroBadge}>
-                <Text style={styles.bankHeroBadgeText}>
-                  {selectedAdminBankObj.totalCount} Applied
-                </Text>
-              </View>
-            </View>
-
-            {/* Filter Pills on Banner */}
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.bankFilterScroll}>
-              <TouchableOpacity
-                style={[
-                  styles.bankFilterPill,
-                  dashboardBankStatusFilter === 'all' && styles.bankFilterPillActive,
-                ]}
-                onPress={() => setDashboardBankStatusFilter('all')}
-              >
-                <Text
-                  style={[
-                    styles.bankFilterPillText,
-                    dashboardBankStatusFilter === 'all' && styles.bankFilterPillTextActive,
-                  ]}
-                >
-                  All ({selectedAdminBankObj.totalCount})
-                </Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[
-                  styles.bankFilterPill,
-                  dashboardBankStatusFilter === 'processing' && styles.bankFilterPillActive,
-                ]}
-                onPress={() => setDashboardBankStatusFilter('processing')}
-              >
-                <Text
-                  style={[
-                    styles.bankFilterPillText,
-                    dashboardBankStatusFilter === 'processing' && styles.bankFilterPillTextActive,
-                  ]}
-                >
-                  ⏳ Processing ({selectedAdminBankObj.processing})
-                </Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[
-                  styles.bankFilterPill,
-                  dashboardBankStatusFilter === 'interview' && styles.bankFilterPillActive,
-                ]}
-                onPress={() => setDashboardBankStatusFilter('interview')}
-              >
-                <Text
-                  style={[
-                    styles.bankFilterPillText,
-                    dashboardBankStatusFilter === 'interview' && styles.bankFilterPillTextActive,
-                  ]}
-                >
-                  📅 Interview ({selectedAdminBankObj.interview})
-                </Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[
-                  styles.bankFilterPill,
-                  dashboardBankStatusFilter === 'selected' && styles.bankFilterPillActive,
-                ]}
-                onPress={() => setDashboardBankStatusFilter('selected')}
-              >
-                <Text
-                  style={[
-                    styles.bankFilterPillText,
-                    dashboardBankStatusFilter === 'selected' && styles.bankFilterPillTextActive,
-                  ]}
-                >
-                  ✓ Selected ({selectedAdminBankObj.selected})
-                </Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[
-                  styles.bankFilterPill,
-                  dashboardBankStatusFilter === 'closed' && styles.bankFilterPillActive,
-                ]}
-                onPress={() => setDashboardBankStatusFilter('closed')}
-              >
-                <Text
-                  style={[
-                    styles.bankFilterPillText,
-                    dashboardBankStatusFilter === 'closed' && styles.bankFilterPillTextActive,
-                  ]}
-                >
-                  🔒 Closed ({selectedAdminBankObj.closed})
-                </Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[
-                  styles.bankFilterPill,
-                  dashboardBankStatusFilter === 'rejected' && styles.bankFilterPillActive,
-                ]}
-                onPress={() => setDashboardBankStatusFilter('rejected')}
-              >
-                <Text
-                  style={[
-                    styles.bankFilterPillText,
-                    dashboardBankStatusFilter === 'rejected' && styles.bankFilterPillTextActive,
-                  ]}
-                >
-                  ✕ Rejected ({selectedAdminBankObj.rejected})
-                </Text>
-              </TouchableOpacity>
-            </ScrollView>
-          </View>
-
-          {/* Search Box */}
-          <View style={styles.bankSearchWrap}>
-            <TextInput
-              style={styles.bankSearchInput}
-              placeholder={`Search ${selectedAdminBankObj.bankName} candidates...`}
-              placeholderTextColor="#94a3b8"
-              value={dashboardBankSearch}
-              onChangeText={setDashboardBankSearch}
-            />
-            {dashboardBankSearch.length > 0 && (
-              <TouchableOpacity onPress={() => setDashboardBankSearch('')}>
-                <Text style={{ fontSize: 16, color: '#94a3b8', paddingHorizontal: 8 }}>✕</Text>
-              </TouchableOpacity>
-            )}
-          </View>
-
-          {/* Candidates List */}
-          <View style={{ paddingHorizontal: 16 }}>
-            {filteredDashboardBankCandidates.length === 0 ? (
-              <View style={styles.emptyCard}>
-                <Text style={styles.emptyIcon}>📂</Text>
-                <Text style={styles.emptyText}>No candidates match this filter</Text>
-                <Text style={styles.emptySubText}>
-                  Try selecting "All" or clearing the search bar.
-                </Text>
-              </View>
-            ) : (
-              filteredDashboardBankCandidates.map((app) => {
-                const appNumber = app.applicationNumber || `#APP-${String(app.id || app._id).slice(-6)}`;
-                const candidateMobile = app.candidateMobile || app.candidateDetails?.mobile || app.candidateDetails?.phone;
-                const candidateEmail = app.candidateEmail || app.candidateDetails?.email;
-
-                return (
-                  <View key={app.id || app._id} style={styles.appCard}>
-                    <View style={styles.cardTopRow}>
-                      <Text style={styles.appNumberText}>{appNumber}</Text>
-                      <StatusBadge status={app.status || 'Applied'} size="small" app={app} />
-                    </View>
-
-                    <Text style={styles.candidateName}>
-                      {app.candidateName || app.candidateDetails?.name || 'Anonymous Candidate'}
-                    </Text>
-                    <Text style={styles.jobTitle}>{app.jobTitle || 'Role'}</Text>
-                    <Text style={styles.companyName}>
-                      {app.companyName} • {app.candidateLocation || app.jobLocation || 'India'}
-                    </Text>
-
-                    {/* Contact Pills */}
-                    <View style={styles.badgeGrid}>
-                      {candidateMobile ? (
-                        <TouchableOpacity
-                          style={[styles.badgePill, { backgroundColor: '#d1fae5' }]}
-                          onPress={() => Linking.openURL(`tel:${candidateMobile}`)}
-                          activeOpacity={0.7}
-                        >
-                          <Text style={[styles.badgePillText, { color: '#047857' }]}>
-                            📱 {candidateMobile}
-                          </Text>
-                        </TouchableOpacity>
-                      ) : null}
-
-                      {candidateEmail ? (
-                        <TouchableOpacity
-                          style={[styles.badgePill, { backgroundColor: '#dbeafe' }]}
-                          onPress={() => Linking.openURL(`mailto:${candidateEmail}`)}
-                          activeOpacity={0.7}
-                        >
-                          <Text style={[styles.badgePillText, { color: '#1d4ed8' }]} numberOfLines={1}>
-                            ✉️ {candidateEmail}
-                          </Text>
-                        </TouchableOpacity>
-                      ) : null}
-
-                      {app.candidateExperience ? (
-                        <View style={[styles.badgePill, { backgroundColor: '#fce7f3' }]}>
-                          <Text style={[styles.badgePillText, { color: '#be185d' }]}>
-                            💼 Exp: {app.candidateExperience}
-                          </Text>
-                        </View>
-                      ) : null}
-
-                      {app.referredBy ? (
-                        <View style={[styles.badgePill, { backgroundColor: '#fef3c7' }]}>
-                          <Text style={[styles.badgePillText, { color: '#b45309' }]}>
-                            👤 Ref: {app.referredBy}
-                          </Text>
-                        </View>
-                      ) : null}
-                    </View>
-
-                    {/* Action Buttons */}
-                    <View style={styles.cardActionRow}>
-                      <TouchableOpacity
-                        style={styles.actionBtnSecondary}
-                        onPress={() => {
-                          setSelectedApp(app);
-                          setScheduleModalVisible(true);
-                        }}
-                        activeOpacity={0.7}
-                      >
-                        <Text style={styles.actionBtnSecondaryText}>📅 Schedule</Text>
-                      </TouchableOpacity>
-
-                      <TouchableOpacity
-                        style={styles.actionBtnPrimary}
-                        onPress={() => {
-                          setSelectedApp(app);
-                          setStatusModalVisible(true);
-                        }}
-                        activeOpacity={0.7}
-                      >
-                        <Text style={styles.actionBtnPrimaryText}>⚡ Update Status</Text>
-                      </TouchableOpacity>
-                    </View>
+              {/* Hero Banner with Bank Branding */}
+              <View style={[styles.bankHeroBanner, { backgroundColor: bankStyle.bg }]}>
+                <View style={styles.bankHeroTopRow}>
+                  <View style={styles.bankHeroLogoBox}>
+                    <Image
+                      source={selectedAdminBankObj.logo}
+                      style={styles.bankHeroLogo}
+                      resizeMode="contain"
+                    />
                   </View>
-                );
-              })
-            )}
-          </View>
+                  <View style={{ flex: 1, marginLeft: 12 }}>
+                    <Text style={styles.bankHeroTitle}>{selectedAdminBankObj.bankName}</Text>
+                    <Text style={styles.bankHeroSub}>Banking Partner • Candidate Pipeline</Text>
+                  </View>
+                  <View style={styles.bankHeroBadge}>
+                    <Text style={styles.bankHeroBadgeText}>
+                      {selectedAdminBankObj.totalCount} Applied
+                    </Text>
+                  </View>
+                </View>
+
+                {/* Filter Pills on Banner */}
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.bankFilterScroll}>
+                  <TouchableOpacity
+                    style={[
+                      styles.bankFilterPill,
+                      dashboardBankStatusFilter === 'all' && styles.bankFilterPillActive,
+                    ]}
+                    onPress={() => setDashboardBankStatusFilter('all')}
+                  >
+                    <Text
+                      style={[
+                        styles.bankFilterPillText,
+                        dashboardBankStatusFilter === 'all' && styles.bankFilterPillTextActive,
+                      ]}
+                    >
+                      All ({selectedAdminBankObj.totalCount})
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[
+                      styles.bankFilterPill,
+                      dashboardBankStatusFilter === 'processing' && styles.bankFilterPillActive,
+                    ]}
+                    onPress={() => setDashboardBankStatusFilter('processing')}
+                  >
+                    <Text
+                      style={[
+                        styles.bankFilterPillText,
+                        dashboardBankStatusFilter === 'processing' && styles.bankFilterPillTextActive,
+                      ]}
+                    >
+                      ⏳ Processing ({selectedAdminBankObj.processing})
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[
+                      styles.bankFilterPill,
+                      dashboardBankStatusFilter === 'interview' && styles.bankFilterPillActive,
+                    ]}
+                    onPress={() => setDashboardBankStatusFilter('interview')}
+                  >
+                    <Text
+                      style={[
+                        styles.bankFilterPillText,
+                        dashboardBankStatusFilter === 'interview' && styles.bankFilterPillTextActive,
+                      ]}
+                    >
+                      📅 Interview ({selectedAdminBankObj.interview})
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[
+                      styles.bankFilterPill,
+                      dashboardBankStatusFilter === 'selected' && styles.bankFilterPillActive,
+                    ]}
+                    onPress={() => setDashboardBankStatusFilter('selected')}
+                  >
+                    <Text
+                      style={[
+                        styles.bankFilterPillText,
+                        dashboardBankStatusFilter === 'selected' && styles.bankFilterPillTextActive,
+                      ]}
+                    >
+                      ✓ Selected ({selectedAdminBankObj.selected})
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[
+                      styles.bankFilterPill,
+                      dashboardBankStatusFilter === 'closed' && styles.bankFilterPillActive,
+                    ]}
+                    onPress={() => setDashboardBankStatusFilter('closed')}
+                  >
+                    <Text
+                      style={[
+                        styles.bankFilterPillText,
+                        dashboardBankStatusFilter === 'closed' && styles.bankFilterPillTextActive,
+                      ]}
+                    >
+                      🔒 Closed ({selectedAdminBankObj.closed})
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[
+                      styles.bankFilterPill,
+                      dashboardBankStatusFilter === 'rejected' && styles.bankFilterPillActive,
+                    ]}
+                    onPress={() => setDashboardBankStatusFilter('rejected')}
+                  >
+                    <Text
+                      style={[
+                        styles.bankFilterPillText,
+                        dashboardBankStatusFilter === 'rejected' && styles.bankFilterPillTextActive,
+                      ]}
+                    >
+                      ✕ Rejected ({selectedAdminBankObj.rejected})
+                    </Text>
+                  </TouchableOpacity>
+                </ScrollView>
+              </View>
+
+              {/* Search Box */}
+              <View style={styles.bankSearchWrap}>
+                <TextInput
+                  style={styles.bankSearchInput}
+                  placeholder={`Search ${selectedAdminBankObj.bankName} candidates...`}
+                  placeholderTextColor="#94a3b8"
+                  value={dashboardBankSearch}
+                  onChangeText={setDashboardBankSearch}
+                />
+                {dashboardBankSearch.length > 0 && (
+                  <TouchableOpacity onPress={() => setDashboardBankSearch('')}>
+                    <Text style={{ fontSize: 16, color: '#94a3b8', paddingHorizontal: 8 }}>✕</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+
+              {/* Candidates List */}
+              <View style={{ paddingHorizontal: 16 }}>
+                {filteredDashboardBankCandidates.length === 0 ? (
+                  <View style={styles.emptyCard}>
+                    <Text style={styles.emptyIcon}>📂</Text>
+                    <Text style={styles.emptyText}>No candidates match this filter</Text>
+                    <Text style={styles.emptySubText}>
+                      Try selecting "All" or clearing the search bar.
+                    </Text>
+                  </View>
+                ) : (
+                  filteredDashboardBankCandidates.map((app) => {
+                    const appNumber = app.applicationNumber || `#APP-${String(app.id || app._id).slice(-6)}`;
+                    const candidateMobile = app.candidateMobile || app.candidateDetails?.mobile || app.candidateDetails?.phone;
+                    const candidateEmail = app.candidateEmail || app.candidateDetails?.email;
+
+                    return (
+                      <View key={app.id || app._id} style={styles.appCard}>
+                        <View style={styles.cardTopRow}>
+                          <Text style={styles.appNumberText}>{appNumber}</Text>
+                          <StatusBadge status={app.status || 'Applied'} size="small" app={app} />
+                        </View>
+
+                        <Text style={styles.candidateName}>
+                          {app.candidateName || app.candidateDetails?.name || 'Anonymous Candidate'}
+                        </Text>
+                        <Text style={styles.jobTitle}>{app.jobTitle || 'Role'}</Text>
+                        <Text style={styles.companyName}>
+                          {app.companyName} • {app.candidateLocation || app.jobLocation || 'India'}
+                        </Text>
+
+                        {/* Contact Pills */}
+                        <View style={styles.badgeGrid}>
+                          {candidateMobile ? (
+                            <TouchableOpacity
+                              style={[styles.badgePill, { backgroundColor: '#d1fae5' }]}
+                              onPress={() => Linking.openURL(`tel:${candidateMobile}`)}
+                              activeOpacity={0.7}
+                            >
+                              <Text style={[styles.badgePillText, { color: '#047857' }]}>
+                                📱 {candidateMobile}
+                              </Text>
+                            </TouchableOpacity>
+                          ) : null}
+
+                          {candidateEmail ? (
+                            <TouchableOpacity
+                              style={[styles.badgePill, { backgroundColor: '#dbeafe' }]}
+                              onPress={() => Linking.openURL(`mailto:${candidateEmail}`)}
+                              activeOpacity={0.7}
+                            >
+                              <Text style={[styles.badgePillText, { color: '#1d4ed8' }]} numberOfLines={1}>
+                                ✉️ {candidateEmail}
+                              </Text>
+                            </TouchableOpacity>
+                          ) : null}
+
+                          {app.candidateExperience ? (
+                            <View style={[styles.badgePill, { backgroundColor: '#fce7f3' }]}>
+                              <Text style={[styles.badgePillText, { color: '#be185d' }]}>
+                                💼 Exp: {app.candidateExperience}
+                              </Text>
+                            </View>
+                          ) : null}
+
+                          {app.referredBy ? (
+                            <View style={[styles.badgePill, { backgroundColor: '#fef3c7' }]}>
+                              <Text style={[styles.badgePillText, { color: '#b45309' }]}>
+                                👤 Ref: {app.referredBy}
+                              </Text>
+                            </View>
+                          ) : null}
+                        </View>
+
+                        {/* Action Buttons */}
+                        <View style={styles.cardActionRow}>
+                          <TouchableOpacity
+                            style={styles.actionBtnSecondary}
+                            onPress={() => {
+                              setSelectedApp(app);
+                              setScheduleModalVisible(true);
+                            }}
+                            activeOpacity={0.7}
+                          >
+                            <Text style={styles.actionBtnSecondaryText}>📅 Schedule</Text>
+                          </TouchableOpacity>
+
+                          <TouchableOpacity
+                            style={styles.actionBtnPrimary}
+                            onPress={() => {
+                              setSelectedApp(app);
+                              setStatusModalVisible(true);
+                            }}
+                            activeOpacity={0.7}
+                          >
+                            <Text style={styles.actionBtnPrimaryText}>⚡ Update Status</Text>
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+                    );
+                  })
+                )}
+              </View>
             </View>
           )}
         </ScrollView>
@@ -2373,78 +2373,78 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab, curren
           </View>
 
           <ScrollView style={{ maxHeight: 335 }} nestedScrollEnabled={true} showsVerticalScrollIndicator={true}>
-          <View style={styles.leaderboardList}>
-            {topApplicationsReceived.map((hr, idx) => {
-              const hasCount = Number(hr.totalSourced || 0) > 0;
-              const rankStyle = getRankBadgeStyle(idx);
-              const initial = (hr.name || 'HR').trim().charAt(0).toUpperCase();
+            <View style={styles.leaderboardList}>
+              {topApplicationsReceived.map((hr, idx) => {
+                const hasCount = Number(hr.totalSourced || 0) > 0;
+                const rankStyle = getRankBadgeStyle(idx);
+                const initial = (hr.name || 'HR').trim().charAt(0).toUpperCase();
 
-              return (
-                <TouchableOpacity
-                  key={hr.id || hr.referralCode || idx}
-                  style={styles.leaderboardRow}
-                  onPress={() => onNavigateTab && onNavigateTab('employees', 'all', hr)}
-                  activeOpacity={0.75}
-                >
-                  <View style={styles.leaderboardLeft}>
-                    <View style={styles.avatarWrapper}>
-                      <View
-                        style={[
-                          styles.avatarCircle,
-                          {
-                            borderColor: hasCount ? rankStyle.avatarBorder : '#e2e8f0',
-                            backgroundColor: hr.profilePhoto
-                              ? '#f8fafc'
-                              : hasCount
-                              ? rankStyle.avatarBg
-                              : '#f1f5f9',
-                          },
-                        ]}
-                      >
-                        {hr.profilePhoto ? (
-                          <Image
-                            source={{ uri: hr.profilePhoto }}
-                            style={styles.avatarImage}
-                            resizeMode="cover"
-                          />
-                        ) : (
-                          <Text
-                            style={[
-                              styles.avatarInitial,
-                              { color: hasCount ? rankStyle.avatarText : '#64748b' },
-                            ]}
-                          >
-                            {initial}
-                          </Text>
+                return (
+                  <TouchableOpacity
+                    key={hr.id || hr.referralCode || idx}
+                    style={styles.leaderboardRow}
+                    onPress={() => onNavigateTab && onNavigateTab('employees', 'all', hr)}
+                    activeOpacity={0.75}
+                  >
+                    <View style={styles.leaderboardLeft}>
+                      <View style={styles.avatarWrapper}>
+                        <View
+                          style={[
+                            styles.avatarCircle,
+                            {
+                              borderColor: hasCount ? rankStyle.avatarBorder : '#e2e8f0',
+                              backgroundColor: hr.profilePhoto
+                                ? '#f8fafc'
+                                : hasCount
+                                  ? rankStyle.avatarBg
+                                  : '#f1f5f9',
+                            },
+                          ]}
+                        >
+                          {hr.profilePhoto ? (
+                            <Image
+                              source={{ uri: hr.profilePhoto }}
+                              style={styles.avatarImage}
+                              resizeMode="cover"
+                            />
+                          ) : (
+                            <Text
+                              style={[
+                                styles.avatarInitial,
+                                { color: hasCount ? rankStyle.avatarText : '#64748b' },
+                              ]}
+                            >
+                              {initial}
+                            </Text>
+                          )}
+                        </View>
+                        {hasCount && (
+                          <View style={[styles.rankBadge, { backgroundColor: rankStyle.badgeBg }]}>
+                            <Text style={styles.rankBadgeText}>#{idx + 1}</Text>
+                          </View>
                         )}
                       </View>
-                      {hasCount && (
-                        <View style={[styles.rankBadge, { backgroundColor: rankStyle.badgeBg }]}>
-                          <Text style={styles.rankBadgeText}>#{idx + 1}</Text>
-                        </View>
-                      )}
+
+                      <View style={styles.hrInfoCol}>
+                        <Text style={styles.hrName} numberOfLines={1}>
+                          {hr.name}
+                        </Text>
+                        <Text style={styles.hrCode}>{hr.referralCode}</Text>
+                      </View>
                     </View>
 
-                    <View style={styles.hrInfoCol}>
-                      <Text style={styles.hrName} numberOfLines={1}>
-                        {hr.name}
-                      </Text>
-                      <Text style={styles.hrCode}>{hr.referralCode}</Text>
-                    </View>
-                  </View>
-
-                  <Text
-                    style={[
-                      styles.leaderboardScore,
-                      { color: hasCount ? '#2563eb' : '#94a3b8' },
-                    ]}
-                  >
-                    {hr.totalSourced || 0}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
+                    <Text
+                      style={[
+                        styles.leaderboardScore,
+                        { color: hasCount ? '#2563eb' : '#94a3b8' },
+                      ]}
+                    >
+                      {hr.totalSourced || 0}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
           </ScrollView>
         </View>
 
@@ -2461,78 +2461,78 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab, curren
           </View>
 
           <ScrollView style={{ maxHeight: 335 }} nestedScrollEnabled={true} showsVerticalScrollIndicator={true}>
-          <View style={styles.leaderboardList}>
-            {topClosers.map((hr, idx) => {
-              const hasCount = Number(hr.totalClosed || 0) > 0;
-              const rankStyle = getRankBadgeStyle(idx);
-              const initial = (hr.name || 'HR').trim().charAt(0).toUpperCase();
+            <View style={styles.leaderboardList}>
+              {topClosers.map((hr, idx) => {
+                const hasCount = Number(hr.totalClosed || 0) > 0;
+                const rankStyle = getRankBadgeStyle(idx);
+                const initial = (hr.name || 'HR').trim().charAt(0).toUpperCase();
 
-              return (
-                <TouchableOpacity
-                  key={hr.id || hr.referralCode || idx}
-                  style={styles.leaderboardRow}
-                  onPress={() => onNavigateTab && onNavigateTab('employees', 'selected_closed', hr)}
-                  activeOpacity={0.75}
-                >
-                  <View style={styles.leaderboardLeft}>
-                    <View style={styles.avatarWrapper}>
-                      <View
-                        style={[
-                          styles.avatarCircle,
-                          {
-                            borderColor: hasCount ? rankStyle.avatarBorder : '#e2e8f0',
-                            backgroundColor: hr.profilePhoto
-                              ? '#f8fafc'
-                              : hasCount
-                              ? rankStyle.avatarBg
-                              : '#f1f5f9',
-                          },
-                        ]}
-                      >
-                        {hr.profilePhoto ? (
-                          <Image
-                            source={{ uri: hr.profilePhoto }}
-                            style={styles.avatarImage}
-                            resizeMode="cover"
-                          />
-                        ) : (
-                          <Text
-                            style={[
-                              styles.avatarInitial,
-                              { color: hasCount ? rankStyle.avatarText : '#64748b' },
-                            ]}
-                          >
-                            {initial}
-                          </Text>
+                return (
+                  <TouchableOpacity
+                    key={hr.id || hr.referralCode || idx}
+                    style={styles.leaderboardRow}
+                    onPress={() => onNavigateTab && onNavigateTab('employees', 'selected_closed', hr)}
+                    activeOpacity={0.75}
+                  >
+                    <View style={styles.leaderboardLeft}>
+                      <View style={styles.avatarWrapper}>
+                        <View
+                          style={[
+                            styles.avatarCircle,
+                            {
+                              borderColor: hasCount ? rankStyle.avatarBorder : '#e2e8f0',
+                              backgroundColor: hr.profilePhoto
+                                ? '#f8fafc'
+                                : hasCount
+                                  ? rankStyle.avatarBg
+                                  : '#f1f5f9',
+                            },
+                          ]}
+                        >
+                          {hr.profilePhoto ? (
+                            <Image
+                              source={{ uri: hr.profilePhoto }}
+                              style={styles.avatarImage}
+                              resizeMode="cover"
+                            />
+                          ) : (
+                            <Text
+                              style={[
+                                styles.avatarInitial,
+                                { color: hasCount ? rankStyle.avatarText : '#64748b' },
+                              ]}
+                            >
+                              {initial}
+                            </Text>
+                          )}
+                        </View>
+                        {hasCount && (
+                          <View style={[styles.rankBadge, { backgroundColor: rankStyle.badgeBg }]}>
+                            <Text style={styles.rankBadgeText}>#{idx + 1}</Text>
+                          </View>
                         )}
                       </View>
-                      {hasCount && (
-                        <View style={[styles.rankBadge, { backgroundColor: rankStyle.badgeBg }]}>
-                          <Text style={styles.rankBadgeText}>#{idx + 1}</Text>
-                        </View>
-                      )}
+
+                      <View style={styles.hrInfoCol}>
+                        <Text style={styles.hrName} numberOfLines={1}>
+                          {hr.name}
+                        </Text>
+                        <Text style={styles.hrCode}>{hr.referralCode}</Text>
+                      </View>
                     </View>
 
-                    <View style={styles.hrInfoCol}>
-                      <Text style={styles.hrName} numberOfLines={1}>
-                        {hr.name}
-                      </Text>
-                      <Text style={styles.hrCode}>{hr.referralCode}</Text>
-                    </View>
-                  </View>
-
-                  <Text
-                    style={[
-                      styles.leaderboardScore,
-                      { color: hasCount ? '#059669' : '#94a3b8' },
-                    ]}
-                  >
-                    {hr.totalClosed || 0}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
+                    <Text
+                      style={[
+                        styles.leaderboardScore,
+                        { color: hasCount ? '#059669' : '#94a3b8' },
+                      ]}
+                    >
+                      {hr.totalClosed || 0}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
           </ScrollView>
         </View>
 
@@ -2940,7 +2940,7 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab, curren
                                     <TouchableOpacity
                                       onPress={() => {
                                         const url = /^https?:\/\//i.test(ep.projectLink) ? ep.projectLink : `https://${ep.projectLink}`;
-                                        Linking.openURL(url).catch(() => {});
+                                        Linking.openURL(url).catch(() => { });
                                       }}
                                       style={{ marginTop: 6, alignSelf: 'flex-start', backgroundColor: '#eff6ff', borderWidth: 1, borderColor: '#bfdbfe', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4 }}
                                       activeOpacity={0.7}
