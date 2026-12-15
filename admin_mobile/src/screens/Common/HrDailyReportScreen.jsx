@@ -38,7 +38,7 @@ const METRICS = [
   { key: 'notResponseCount', label: 'Not Response', short: 'No Resp', color: '#d97706', bg: '#fffbeb', group: 'funnel' },
   { key: 'rejectedCount', label: 'Rejected', short: 'Rejected', color: '#dc2626', bg: '#fef2f2', group: 'funnel', hint: 'Auto + Editable' },
   { key: 'todayCloserCount', label: 'Today Closer', short: 'Closer', color: '#16a34a', bg: '#f0fdf4', group: 'outcome', hint: 'Auto + Editable' },
-  { key: 'todayDocCloserCount', label: 'Today Doc Closer', short: 'Doc Closer', color: '#0d9488', bg: '#f0fdfa', group: 'outcome' },
+  { key: 'todayDocCloserCount', label: 'Today Document Submitted', short: 'Doc Submitted', color: '#0d9488', bg: '#f0fdfa', group: 'outcome' },
   { key: 'interviewSchedulesCount', label: 'Interview Schedules', short: 'Interviews', color: '#4f46e5', bg: '#eef2ff', group: 'outcome', hint: 'Auto + Editable' },
 ];
 
@@ -64,7 +64,7 @@ const formatWhatsApp = (r) => {
     '',
     `🏆 Closures & Schedules:`,
     `• Today Closer: ${Number(r.todayCloserCount || 0)}`,
-    `• Today Doc Closer: ${Number(r.todayDocCloserCount || 0)}`,
+    `• Today Document Submitted: ${Number(r.todayDocCloserCount || 0)}`,
     `• Interview Schedules: ${Number(r.interviewSchedulesCount || 0)}`,
   ];
   if (r.notes) lines.push('', `📝 Note: ${r.notes}`);
@@ -202,7 +202,7 @@ export default function HrDailyReportScreen({ currentUser = {}, userRole = 'admi
         lines.push([
           'HR Name', 'Branch', 'Days', 'Leads Assigned', 'Calls Done',
           'Link Shared', 'Applied', 'Not Response', 'Rejected',
-          'Today Closer', 'Doc Closer', 'Interview Schedules',
+          'Today Closer', 'Today Document Submitted', 'Interview Schedules',
         ].map(escapeCsv).join(','));
         hrSummary.forEach((h) => {
           lines.push([
@@ -224,7 +224,7 @@ export default function HrDailyReportScreen({ currentUser = {}, userRole = 'admi
       lines.push(`"DAILY ENTRIES (${viewMode === 'daily' && !isHr ? selectedDate : selectedMonth})"`);
       lines.push([
         'Date', 'HR Name', 'Branch', 'Leads', 'Calls', 'Link Shared',
-        'Applied', 'Not Response', 'Rejected', 'Closer', 'Doc Closer', 'Interviews', 'Notes',
+        'Applied', 'Not Response', 'Rejected', 'Closer', 'Doc Submitted', 'Interviews', 'Notes',
       ].map(escapeCsv).join(','));
       reports.forEach((r) => {
         lines.push([
@@ -334,7 +334,7 @@ export default function HrDailyReportScreen({ currentUser = {}, userRole = 'admi
             ))}
           </View>
 
-          <Text style={styles.sectionHeading}>🏆 Today Closers, Doc Closers & Schedules</Text>
+          <Text style={styles.sectionHeading}>🏆 Today Closers, Document Submitted & Schedules</Text>
           <View style={styles.grid}>
             {METRICS.filter((m) => m.group === 'outcome').map((m) => (
               <View key={m.key} style={[styles.inputBox, { backgroundColor: m.bg }]}>
