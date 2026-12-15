@@ -24,6 +24,7 @@ import AssetsScreen from '../Common/AssetsScreen';
 import HrAttendanceSalaryScreen from '../Common/HrAttendanceSalaryScreen';
 import OfficeExpensesScreen from '../Common/OfficeExpensesScreen';
 import ItTeamAdminScreen from '../Common/ItTeamAdminScreen';
+import HrDailyReportScreen from '../Common/HrDailyReportScreen';
 import QuickAttendanceBar from '../../components/common/QuickAttendanceBar';
 import {
   computeHrLeaderboardStats,
@@ -500,6 +501,7 @@ export default function BranchManagerDashboardScreen({ currentUser, onLogout }) 
                 { key: 'tls', icon: '👔', label: `Team Leaders (${tls.length})` },
                 { key: 'hrs', icon: '👥', label: `Branch HRs (${hrs.length})` },
                 { key: 'apps', icon: '📄', label: `Applied (${applications.length})` },
+                { key: 'hr_daily_reports', icon: '📊', label: 'HR Reports 📊' },
                 { key: 'interviews', icon: '📅', label: `Interviews (${interviewsList.length})` },
                 { key: 'it_projects', icon: '💻', label: 'IT Team & Projects' },
                 { key: 'bank_proofs', icon: '💳', label: 'FIC Bank Proofs' },
@@ -558,6 +560,7 @@ export default function BranchManagerDashboardScreen({ currentUser, onLogout }) 
           {[
             { key: 'overview', label: '📊 Dashboard' },
             { key: 'apps', label: `📄 Applied (${applications.length})` },
+            { key: 'hr_daily_reports', label: '📊 HR Reports' },
             { key: 'interviews', label: `📅 Interviews (${interviewsList.length})` },
             { key: 'tls', label: `👔 Team Leaders (${tls.length})` },
             { key: 'hrs', label: `👥 Branch HRs (${hrs.length})` },
@@ -613,6 +616,11 @@ export default function BranchManagerDashboardScreen({ currentUser, onLogout }) 
           currentUser={currentUser}
           userRole="branch_manager"
           branch={currentUser?.branch || cleanManagerBranch}
+        />
+      ) : activeTab === 'hr_daily_reports' ? (
+        <HrDailyReportScreen
+          currentUser={currentUser}
+          userRole="branch_manager"
         />
       ) : (
       <ScrollView

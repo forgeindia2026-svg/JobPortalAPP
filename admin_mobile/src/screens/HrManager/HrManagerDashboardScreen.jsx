@@ -21,6 +21,7 @@ import AssetsScreen from '../Common/AssetsScreen';
 import HrAttendanceSalaryScreen from '../Common/HrAttendanceSalaryScreen';
 import OfficeExpensesScreen from '../Common/OfficeExpensesScreen';
 import ItTeamAdminScreen from '../Common/ItTeamAdminScreen';
+import HrDailyReportScreen from '../Common/HrDailyReportScreen';
 import QuickAttendanceBar from '../../components/common/QuickAttendanceBar';
 import {
   computeHrLeaderboardStats,
@@ -520,6 +521,7 @@ export default function HrManagerDashboardScreen({ currentUser, onLogout }) {
           {[
             { key: 'dashboard', label: '📊 Dashboard' },
             { key: 'applied', label: `📄 Applied (${filteredApps.length})` },
+            { key: 'hr_daily_reports', label: '📊 HR Reports' },
             { key: 'interviews', label: `📅 Interviews (${interviewsList.length})` },
             { key: 'hrs', label: `👥 Executive HRs (${hrs.length})` },
             { key: 'wfh', label: '🏠 WFH' },
@@ -558,6 +560,8 @@ export default function HrManagerDashboardScreen({ currentUser, onLogout }) {
         <OfficeExpensesScreen currentUser={currentUser} userRole="hr_manager" />
       ) : activeTab === 'it_team_reports' ? (
         <ItTeamAdminScreen currentUser={currentUser} userRole="hr_manager" />
+      ) : activeTab === 'hr_daily_reports' ? (
+        <HrDailyReportScreen currentUser={currentUser} userRole="hr_manager" />
       ) : (
       <ScrollView
         contentContainerStyle={styles.scrollContent}

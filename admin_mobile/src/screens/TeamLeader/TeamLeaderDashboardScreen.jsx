@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import apiClient from '../../services/api';
 import TlDailyReportScreen from './TlDailyReportScreen';
+import HrDailyReportScreen from '../Common/HrDailyReportScreen';
 import {
   computeHrLeaderboardStats,
   LEADERBOARD_DATE_FILTERS,
@@ -350,6 +351,7 @@ export default function TeamLeaderDashboardScreen({ currentUser, onLogout }) {
             { key: 'overview', label: '📊 Overview' },
             { key: 'team_hrs', label: `👥 Team HRs (${hrs.length})` },
             { key: 'applications', label: `📄 Applications (${validApplications.length})` },
+            { key: 'hr_daily_reports', label: '📊 Team HR Reports' },
             { key: 'interviews', label: `📅 Interviews (${interviewsList.length})` },
             { key: 'incentives', label: '🎁 Incentives' },
             { key: 'daily_report', label: '📋 Daily Report' },
@@ -370,6 +372,9 @@ export default function TeamLeaderDashboardScreen({ currentUser, onLogout }) {
         </ScrollView>
       </View>
 
+      {activeTab === 'hr_daily_reports' ? (
+        <HrDailyReportScreen currentUser={currentUser} userRole="team_leader" />
+      ) : (
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
@@ -1006,6 +1011,7 @@ export default function TeamLeaderDashboardScreen({ currentUser, onLogout }) {
           <TlDailyReportScreen currentUser={currentUser} />
         )}
       </ScrollView>
+      )}
 
       {/* ===================== STATUS UPDATE MODAL ===================== */}
       <Modal visible={statusModalVisible} transparent animationType="fade">

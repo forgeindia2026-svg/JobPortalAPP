@@ -766,6 +766,7 @@ export default function AppNavigator() {
     const navItems = [
       { key: 'dashboard', label: 'Dashboard', icon: '⊞' },
       { key: 'applications', label: `Applied (${counts.applications})`, icon: '📄' },
+      { key: 'hr_daily_reports', label: 'HR Reports 📊', icon: '📊' },
       { key: 'enquiries', label: 'Enquiry', icon: '📩' },
       { key: 'client_dashboard', label: `Client Dashboard (${counts.clients || 1})`, icon: '🏢' },
       {
@@ -787,7 +788,6 @@ export default function AppNavigator() {
       { key: 'hr_salary', label: 'HR Salary 💰', icon: '💰' },
       { key: 'office_expenses', label: 'Office Expenses 🧾', icon: '🧾' },
       { key: 'it_team_reports', label: 'IT Team Reports 👨‍💻', icon: '💻' },
-      { key: 'hr_daily_reports', label: 'HR Reports 📊', icon: '📊' },
       { key: 'bank_proofs', label: 'FIC Bank Proofs 💳', icon: '💳' },
       { key: 'offer_targets', label: 'Offers & Targets 🔥', icon: '🎯' },
       { key: 'incentives', label: 'Incentives & Payouts', icon: '🎁' },
@@ -1493,6 +1493,9 @@ export default function AppNavigator() {
                 { key: 'bank_jobs', label: `Bank Jobs (${counts.jobs || 17})`, icon: '💼' },
                 { key: 'it_jobs', label: `IT Jobs (${counts.itPrograms || 35})`, icon: '🎓' },
                 { key: 'applied', label: 'Applied', icon: '👥' },
+                ...(currentUser?.role !== 'agent' ? [
+                  { key: 'daily_report', label: 'Daily & Monthly Report 📝', icon: '📝' },
+                ] : []),
                 { key: 'paid_applied', label: 'Paid Applied (₹1499)', icon: '💳' },
                 { key: 'enquiries', label: 'Enquiry', icon: '📩' },
                 ...(currentUser?.canAccessQrCode ? [{ key: 'qr_code', label: 'QR Code', icon: '📱' }] : []),
@@ -1509,7 +1512,6 @@ export default function AppNavigator() {
                   { key: 'attendance', label: 'Login / Attendance ⏰', icon: '⏰' },
                   { key: 'salary', label: 'Salary Calculation 💰', icon: '💵' },
                   { key: 'expenses', label: 'Office Expenses 🧾', icon: '🧾' },
-                  { key: 'daily_report', label: 'Daily & Monthly Report 📝', icon: '📝' },
                   { key: 'follow_ups', label: 'Follow-up Central 🎧', icon: '🎧' },
                   { key: 'this_month_target', label: 'This Month Target 🎯', icon: '🎯' },
                   { key: 'offers_targets', label: 'Offers & Targets 🔥', icon: '🎯' },
