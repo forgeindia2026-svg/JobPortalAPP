@@ -139,8 +139,8 @@ export default function HrJobOpeningsScreen({ currentUser, initialTab = 'banking
   const getFicRoleLink = (job) => {
     const jId = encodeURIComponent(job.id || job._id);
     return referralCode
-      ? portalBaseUrl + '/?job=' + jId + '&ref=' + referralCode
-      : portalBaseUrl + '/?job=' + jId;
+      ? portalBaseUrl + '/?category=fic_banking_training&job=' + jId + '&ref=' + referralCode
+      : portalBaseUrl + '/?category=fic_banking_training&job=' + jId;
   };
 
   const getFicBankRoles = (comp) => {
