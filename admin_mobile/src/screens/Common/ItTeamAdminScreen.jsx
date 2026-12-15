@@ -33,6 +33,24 @@ const getCurrentMonthIst = () => {
   return `${ist.getUTCFullYear()}-${String(ist.getUTCMonth() + 1).padStart(2, '0')}`;
 };
 
+const getIstYmdOffset = (baseYmd = '', offsetDays = 0) => {
+  let baseMs;
+  if (baseYmd && /^\d{4}-\d{2}-\d{2}$/.test(baseYmd)) {
+    const [y, m, d] = baseYmd.split('-').map(Number);
+    baseMs = Date.UTC(y, m - 1, d);
+  } else {
+    const istNow = new Date(Date.now() + 330 * 60 * 1000);
+    baseMs = Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), istNow.getUTCDate());
+  }
+  const shifted = new Date(baseMs + offsetDays * 86400000);
+  return `${shifted.getUTCFullYear()}-${String(shifted.getUTCMonth() + 1).padStart(2, '0')}-${String(shifted.getUTCDate()).padStart(2, '0')}`;
+};
+
+const MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
 const normalizeBranch = (b) => {
   const raw = String(b || '').trim();
   const low = raw.toLowerCase();
@@ -51,6 +69,13 @@ export default function ItTeamAdminScreen({ currentUser, userRole = 'admin', bra
   const [subTab, setSubTab] = useState('reports'); // 'reports' | 'members'
   const [selectedMonth] = useState(getCurrentMonthIst());
   const [searchQuery, setSearchQuery] = useState('');
+  const [dateFilter, setDateFilter] = useState('all'); // 'all' | 'today' | 'yesterday' | 'last7' | 'thisMonth' | 'custom'
+  const [customDate, setCustomDate] = useState(''); // 'YYYY-MM-DD'
+  const [selectedEmployee, setSelectedEmployee] = useState('all'); // 'all' | userId/name key
+  const [employeePickerVisible, setEmployeePickerVisible] = useState(false);
+  const [employeeSearchQuery, setEmployeeSearchQuery] = useState('');
+  const [calendarVisible, setCalendarVisible] = useState(false);
+  const [calendarViewDate, setCalendarViewDate] = useState(() => new Date());
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -66,7 +91,7 @@ export default function ItTeamAdminScreen({ currentUser, userRole = 'admin', bra
     try {
       const bQuery = lockedBranch ? `&branch=${encodeURIComponent(lockedBranch)}` : '';
       const [repRes, memRes] = await Promise.all([
-        apiClient.get(`/api/it-team/reports?month=${selectedMonth}${bQuery}`).catch(() => ({ data: {} })),
+        apiClient.get(`/api/it-team/reports?month=all${bQuery}`).catch(() => ({ data: {} })),
         apiClient.get(`/api/it-team/members${lockedBranch ? `?branch=${encodeURIComponent(lockedBranch)}` : ''}`).catch(() => ({ data: [] })),
       ]);
       setReportsData(repRes?.data || { reports: [], stats: {} });
@@ -77,7 +102,7 @@ export default function ItTeamAdminScreen({ currentUser, userRole = 'admin', bra
       setLoading(false);
       setRefreshing(false);
     }
-  }, [selectedMonth, lockedBranch]);
+  }, [lockedBranch]);
 
   useEffect(() => {
     setLoading(true);
@@ -143,21 +168,135 @@ export default function ItTeamAdminScreen({ currentUser, userRole = 'admin', bra
     }
   };
 
+  const todayYmd = useMemo(
+    () => reportsData.todayDate || getIstYmdOffset('', 0),
+    [reportsData.todayDate]
+  );
+  const yesterdayYmd = useMemo(() => getIstYmdOffset(todayYmd, -1), [todayYmd]);
+  const last7StartYmd = useMemo(() => getIstYmdOffset(todayYmd, -6), [todayYmd]);
+  const thisMonthPrefix = useMemo(() => todayYmd.slice(0, 7), [todayYmd]);
+
+  const getReportEmployeeKey = (r) => {
+    const uid = String(r?.itUserId || '').trim();
+    if (uid) return `id:${uid}`;
+    return `name:${String(r?.itUserName || '').trim().toLowerCase()}`;
+  };
+
+  const doesReportMatchEmployee = useCallback(
+    (r) => {
+      if (selectedEmployee === 'all') return true;
+      if (selectedEmployee.startsWith('id:')) {
+        const targetId = selectedEmployee.slice(3);
+        if (String(r?.itUserId || '').trim() === targetId) return true;
+        const memberObj = (members || []).find((m) => String(m.id || m._id || '').trim() === targetId);
+        if (memberObj && String(r?.itUserName || '').trim().toLowerCase() === String(memberObj.name || '').trim().toLowerCase()) {
+          return true;
+        }
+        return false;
+      }
+      return getReportEmployeeKey(r) === selectedEmployee;
+    },
+    [selectedEmployee, members]
+  );
+
+  const doesReportMatchDate = useCallback(
+    (r) => {
+      const rDate = String(r?.date || '').trim() || String(r?.createdAt || '').slice(0, 10);
+      if (dateFilter === 'today') return rDate === todayYmd;
+      if (dateFilter === 'yesterday') return rDate === yesterdayYmd;
+      if (dateFilter === 'last7') return Boolean(rDate) && rDate >= last7StartYmd && rDate <= todayYmd;
+      if (dateFilter === 'thisMonth') return rDate.startsWith(thisMonthPrefix);
+      if (dateFilter === 'custom' && customDate) return rDate === customDate;
+      return true;
+    },
+    [dateFilter, todayYmd, yesterdayYmd, last7StartYmd, thisMonthPrefix, customDate]
+  );
+
+  const reportCountsByDate = useMemo(() => {
+    const map = {};
+    (reportsData.reports || []).forEach((r) => {
+      if (!doesReportMatchEmployee(r)) return;
+      const d = String(r?.date || '').trim() || String(r?.createdAt || '').slice(0, 10);
+      if (d) map[d] = (map[d] || 0) + 1;
+    });
+    return map;
+  }, [reportsData.reports, doesReportMatchEmployee]);
+
+  const dateFilterCounts = useMemo(() => {
+    const counts = { all: 0, today: 0, yesterday: 0, last7: 0, thisMonth: 0, custom: 0 };
+    (reportsData.reports || []).forEach((r) => {
+      if (!doesReportMatchEmployee(r)) return;
+      const rDate = String(r?.date || '').trim() || String(r?.createdAt || '').slice(0, 10);
+      counts.all += 1;
+      if (rDate === todayYmd) counts.today += 1;
+      if (rDate === yesterdayYmd) counts.yesterday += 1;
+      if (rDate && rDate >= last7StartYmd && rDate <= todayYmd) counts.last7 += 1;
+      if (rDate.startsWith(thisMonthPrefix)) counts.thisMonth += 1;
+      if (customDate && rDate === customDate) counts.custom += 1;
+    });
+    return counts;
+  }, [reportsData.reports, doesReportMatchEmployee, todayYmd, yesterdayYmd, last7StartYmd, thisMonthPrefix, customDate]);
+
+  const employeeOptions = useMemo(() => {
+    const byKey = new Map();
+    (members || []).forEach((m) => {
+      const uid = String(m.id || m._id || '').trim();
+      const key = uid ? `id:${uid}` : `name:${String(m.name || '').trim().toLowerCase()}`;
+      if (!byKey.has(key)) {
+        byKey.set(key, {
+          key,
+          name: m.name || 'IT Member',
+          sub: m.designation || m.branch || '',
+          count: 0,
+        });
+      }
+    });
+    (reportsData.reports || []).forEach((r) => {
+      const key = getReportEmployeeKey(r);
+      if (!byKey.has(key)) {
+        byKey.set(key, {
+          key,
+          name: r.itUserName || 'IT Member',
+          sub: r.designation || r.branch || '',
+          count: 0,
+        });
+      }
+      if (doesReportMatchDate(r)) {
+        const entry = byKey.get(key);
+        entry.count += 1;
+      }
+    });
+    return Array.from(byKey.values()).sort((a, b) => (b.count - a.count) || String(a.name).localeCompare(String(b.name)));
+  }, [members, reportsData.reports, doesReportMatchDate]);
+
+  const selectedEmployeeLabel = useMemo(() => {
+    if (selectedEmployee === 'all') return 'All Employees';
+    const found = employeeOptions.find((e) => e.key === selectedEmployee);
+    return found ? found.name : 'Selected';
+  }, [selectedEmployee, employeeOptions]);
+
   const filteredReports = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return (reportsData.reports || []).filter((r) => {
+      if (!doesReportMatchDate(r)) return false;
+      if (!doesReportMatchEmployee(r)) return false;
       if (!q) return true;
       return (
         String(r.itUserName || '').toLowerCase().includes(q) ||
         String(r.projectName || '').toLowerCase().includes(q) ||
-        String(r.tasksCompleted || '').toLowerCase().includes(q)
+        String(r.tasksCompleted || '').toLowerCase().includes(q) ||
+        String(r.branch || '').toLowerCase().includes(q)
       );
     });
-  }, [reportsData.reports, searchQuery]);
+  }, [reportsData.reports, searchQuery, doesReportMatchDate, doesReportMatchEmployee]);
 
   const filteredMembers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return (members || []).filter((m) => {
+      const mKey = String(m.id || m._id || '').trim()
+        ? `id:${String(m.id || m._id || '').trim()}`
+        : `name:${String(m.name || '').trim().toLowerCase()}`;
+      if (selectedEmployee !== 'all' && mKey !== selectedEmployee) return false;
       if (!q) return true;
       return (
         String(m.name || '').toLowerCase().includes(q) ||
@@ -165,7 +304,46 @@ export default function ItTeamAdminScreen({ currentUser, userRole = 'admin', bra
         String(m.email || '').toLowerCase().includes(q)
       );
     });
-  }, [members, searchQuery]);
+  }, [members, searchQuery, selectedEmployee]);
+
+  const renderCalendarDays = () => {
+    const year = calendarViewDate.getFullYear();
+    const month = calendarViewDate.getMonth();
+    const totalDays = new Date(year, month + 1, 0).getDate();
+    const firstDayIndex = new Date(year, month, 1).getDay();
+    const cells = [];
+    for (let i = 0; i < firstDayIndex; i++) {
+      cells.push(<View key={`empty-${i}`} style={styles.dayCellEmpty} />);
+    }
+    for (let d = 1; d <= totalDays; d++) {
+      const ymd = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      const count = reportCountsByDate[ymd] || 0;
+      const isSelected = dateFilter === 'custom' && customDate === ymd;
+      const isTodayCell = ymd === todayYmd;
+      cells.push(
+        <TouchableOpacity
+          key={ymd}
+          style={[styles.dayCell, isTodayCell && styles.dayCellToday, isSelected && styles.dayCellSelected]}
+          onPress={() => {
+            setCustomDate(ymd);
+            setDateFilter('custom');
+            setCalendarVisible(false);
+          }}
+          activeOpacity={0.7}
+        >
+          <Text style={[styles.dayCellText, isTodayCell && { color: '#1d4ed8' }, isSelected && { color: '#fff' }]}>
+            {d}
+          </Text>
+          {count > 0 ? (
+            <View style={[styles.dayBadge, isSelected && { backgroundColor: '#fff' }]}>
+              <Text style={[styles.dayBadgeText, isSelected && { color: '#1d4ed8' }]}>{count}</Text>
+            </View>
+          ) : null}
+        </TouchableOpacity>
+      );
+    }
+    return cells;
+  };
 
   return (
     <ScrollView
@@ -196,27 +374,173 @@ export default function ItTeamAdminScreen({ currentUser, userRole = 'admin', bra
 
       <View style={styles.switchRow}>
         <TouchableOpacity onPress={() => setSubTab('reports')} style={[styles.switchBtn, subTab === 'reports' && styles.switchBtnActive]}>
-          <Text style={[styles.switchText, subTab === 'reports' && styles.switchTextActive]}>📝 Daily Reports ({reportsData.stats?.totalReports || 0})</Text>
+          <Text style={[styles.switchText, subTab === 'reports' && styles.switchTextActive]}>📝 Daily Reports ({filteredReports.length})</Text>
         </TouchableOpacity>
         <TouchableOpacity onPress={() => setSubTab('members')} style={[styles.switchBtn, subTab === 'members' && styles.switchBtnActive]}>
-          <Text style={[styles.switchText, subTab === 'members' && styles.switchTextActive]}>👨‍💻 Accounts ({members.length})</Text>
+          <Text style={[styles.switchText, subTab === 'members' && styles.switchTextActive]}>👨‍💻 Accounts ({filteredMembers.length})</Text>
         </TouchableOpacity>
       </View>
 
       <View style={styles.kpiRow}>
-        <View style={[styles.kpiBox, { backgroundColor: '#fff' }]}>
+        <TouchableOpacity
+          activeOpacity={0.8}
+          onPress={() => {
+            setDateFilter('all');
+            setSelectedEmployee('all');
+            setCustomDate('');
+          }}
+          style={[styles.kpiBox, { backgroundColor: '#fff' }, dateFilter === 'all' && selectedEmployee === 'all' && { borderColor: '#2563eb' }]}
+        >
           <Text style={styles.kpiVal}>{reportsData.stats?.totalItMembers || members.length}</Text>
           <Text style={styles.kpiLbl}>IT Staff</Text>
-        </View>
-        <View style={[styles.kpiBox, { backgroundColor: '#ecfdf5' }]}>
+        </TouchableOpacity>
+        <TouchableOpacity
+          activeOpacity={0.8}
+          onPress={() => {
+            setSubTab('reports');
+            setDateFilter('today');
+          }}
+          style={[styles.kpiBox, { backgroundColor: '#ecfdf5' }, dateFilter === 'today' && { borderColor: '#059669', borderWidth: 1.5 }]}
+        >
           <Text style={styles.kpiVal}>{reportsData.stats?.submittedTodayCount || 0}</Text>
           <Text style={styles.kpiLbl}>Today In</Text>
-        </View>
+        </TouchableOpacity>
         <View style={[styles.kpiBox, { backgroundColor: '#fffbeb' }]}>
           <Text style={styles.kpiVal}>{reportsData.stats?.pendingTodayCount || 0}</Text>
           <Text style={styles.kpiLbl}>Pending</Text>
         </View>
       </View>
+
+      {subTab === 'reports' && (
+        <>
+          {/* Quick Date Filter Pills (All, Today, Yesterday, Last 7D, This Month, Custom) */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.filterPillsRow}
+          >
+            <TouchableOpacity
+              style={[styles.datePill, dateFilter === 'all' && styles.datePillActive]}
+              onPress={() => setDateFilter('all')}
+              activeOpacity={0.75}
+            >
+              <Text style={[styles.datePillText, dateFilter === 'all' && styles.datePillTextActive]}>
+                All ({dateFilterCounts.all})
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.datePill, dateFilter === 'today' && styles.datePillActiveGreen]}
+              onPress={() => setDateFilter('today')}
+              activeOpacity={0.75}
+            >
+              <Text style={[styles.datePillText, dateFilter === 'today' && styles.datePillTextActive]}>
+                Today ({dateFilterCounts.today})
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.datePill, dateFilter === 'yesterday' && styles.datePillActiveAmber]}
+              onPress={() => setDateFilter('yesterday')}
+              activeOpacity={0.75}
+            >
+              <Text style={[styles.datePillText, dateFilter === 'yesterday' && styles.datePillTextActive]}>
+                Yesterday ({dateFilterCounts.yesterday})
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.datePill, dateFilter === 'last7' && styles.datePillActive]}
+              onPress={() => setDateFilter('last7')}
+              activeOpacity={0.75}
+            >
+              <Text style={[styles.datePillText, dateFilter === 'last7' && styles.datePillTextActive]}>
+                Last 7D ({dateFilterCounts.last7})
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.datePill, dateFilter === 'thisMonth' && styles.datePillActive]}
+              onPress={() => setDateFilter('thisMonth')}
+              activeOpacity={0.75}
+            >
+              <Text style={[styles.datePillText, dateFilter === 'thisMonth' && styles.datePillTextActive]}>
+                This Month ({dateFilterCounts.thisMonth})
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.datePill, dateFilter === 'custom' && styles.datePillActive]}
+              onPress={() => setCalendarVisible(true)}
+              activeOpacity={0.75}
+            >
+              <Text style={[styles.datePillText, dateFilter === 'custom' && styles.datePillTextActive]}>
+                📅 {dateFilter === 'custom' && customDate ? `${customDate} (${dateFilterCounts.custom})` : 'Pick Date'}
+              </Text>
+            </TouchableOpacity>
+          </ScrollView>
+
+          {/* Employee Name Quick Filter Dropdown + Clear */}
+          <View style={styles.empFilterRow}>
+            <TouchableOpacity
+              style={[styles.empPickerBtn, selectedEmployee !== 'all' && styles.empPickerBtnActive]}
+              onPress={() => {
+                setEmployeeSearchQuery('');
+                setEmployeePickerVisible(true);
+              }}
+              activeOpacity={0.8}
+            >
+              <Text style={[styles.empPickerText, selectedEmployee !== 'all' && { color: '#1d4ed8' }]} numberOfLines={1}>
+                👤 Employee: {selectedEmployeeLabel}
+              </Text>
+              <Text style={[styles.empPickerChevron, selectedEmployee !== 'all' && { color: '#1d4ed8' }]}>▾</Text>
+            </TouchableOpacity>
+            {selectedEmployee !== 'all' ? (
+              <TouchableOpacity
+                onPress={() => setSelectedEmployee('all')}
+                style={styles.clearEmpBtn}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.clearEmpText}>✕ All</Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+
+          {/* Horizontal Quick Employee Name Chips */}
+          {employeeOptions.length > 0 ? (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.empChipsRow}
+            >
+              <TouchableOpacity
+                style={[styles.empChip, selectedEmployee === 'all' && styles.empChipActive]}
+                onPress={() => setSelectedEmployee('all')}
+                activeOpacity={0.75}
+              >
+                <Text style={[styles.empChipText, selectedEmployee === 'all' && styles.empChipTextActive]}>
+                  All Staff ({employeeOptions.length})
+                </Text>
+              </TouchableOpacity>
+              {employeeOptions.map((emp) => {
+                const active = selectedEmployee === emp.key;
+                return (
+                  <TouchableOpacity
+                    key={emp.key}
+                    style={[styles.empChip, active && styles.empChipActive]}
+                    onPress={() => setSelectedEmployee(emp.key)}
+                    activeOpacity={0.75}
+                  >
+                    <Text style={[styles.empChipText, active && styles.empChipTextActive]}>
+                      {emp.name} ({emp.count})
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          ) : null}
+        </>
+      )}
 
       <TextInput style={styles.searchInput} placeholder="Search member, project, tasks..." value={searchQuery} onChangeText={setSearchQuery} />
 
@@ -352,6 +676,130 @@ export default function ItTeamAdminScreen({ currentUser, userRole = 'admin', bra
           </View>
         </View>
       </Modal>
+
+      {/* Employee Name Picker Modal */}
+      <Modal visible={employeePickerVisible} transparent animationType="fade" onRequestClose={() => setEmployeePickerVisible(false)}>
+        <TouchableOpacity style={styles.modalOverlay} activeOpacity={1} onPress={() => setEmployeePickerVisible(false)}>
+          <View style={styles.modalBox} onStartShouldSetResponder={() => true}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+              <Text style={[styles.modalTitle, { marginBottom: 0 }]}>👤 Select Employee</Text>
+              <TouchableOpacity onPress={() => setEmployeePickerVisible(false)}>
+                <Text style={{ fontSize: 16, fontWeight: '800', color: '#64748b' }}>✕</Text>
+              </TouchableOpacity>
+            </View>
+            <TextInput
+              style={styles.input}
+              placeholder="Search employee name..."
+              value={employeeSearchQuery}
+              onChangeText={setEmployeeSearchQuery}
+            />
+            <ScrollView style={{ maxHeight: 340 }}>
+              <TouchableOpacity
+                style={[styles.empModalItem, selectedEmployee === 'all' && styles.empModalItemActive]}
+                onPress={() => {
+                  setSelectedEmployee('all');
+                  setEmployeePickerVisible(false);
+                }}
+              >
+                <Text style={[styles.empModalName, selectedEmployee === 'all' && { color: '#1d4ed8' }]}>All Employees</Text>
+                <Text style={styles.empModalCount}>{(reportsData.reports || []).filter(doesReportMatchDate).length} Reports</Text>
+              </TouchableOpacity>
+              {employeeOptions
+                .filter((e) => !employeeSearchQuery.trim() || e.name.toLowerCase().includes(employeeSearchQuery.trim().toLowerCase()))
+                .map((emp) => {
+                  const active = selectedEmployee === emp.key;
+                  return (
+                    <TouchableOpacity
+                      key={emp.key}
+                      style={[styles.empModalItem, active && styles.empModalItemActive]}
+                      onPress={() => {
+                        setSelectedEmployee(emp.key);
+                        setEmployeePickerVisible(false);
+                      }}
+                    >
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.empModalName, active && { color: '#1d4ed8' }]}>{emp.name}</Text>
+                        {emp.sub ? <Text style={{ fontSize: 11, color: '#64748b' }}>{emp.sub}</Text> : null}
+                      </View>
+                      <View style={styles.empModalBadge}>
+                        <Text style={styles.empModalBadgeText}>{emp.count}</Text>
+                      </View>
+                    </TouchableOpacity>
+                  );
+                })}
+            </ScrollView>
+          </View>
+        </TouchableOpacity>
+      </Modal>
+
+      {/* Date Picker Calendar Modal */}
+      <Modal visible={calendarVisible} transparent animationType="fade" onRequestClose={() => setCalendarVisible(false)}>
+        <TouchableOpacity style={styles.modalOverlay} activeOpacity={1} onPress={() => setCalendarVisible(false)}>
+          <View style={styles.modalBox} onStartShouldSetResponder={() => true}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+              <Text style={[styles.modalTitle, { marginBottom: 0 }]}>📅 Select Report Date</Text>
+              <TouchableOpacity onPress={() => setCalendarVisible(false)}>
+                <Text style={{ fontSize: 16, fontWeight: '800', color: '#64748b' }}>✕</Text>
+              </TouchableOpacity>
+            </View>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+              <TouchableOpacity
+                onPress={() => setCalendarViewDate((d) => new Date(d.getFullYear(), d.getMonth() - 1, 1))}
+                style={styles.calNavBtn}
+              >
+                <Text style={styles.calNavText}>◀</Text>
+              </TouchableOpacity>
+              <Text style={{ fontSize: 14, fontWeight: '800', color: '#0f172a' }}>
+                {MONTH_NAMES[calendarViewDate.getMonth()]} {calendarViewDate.getFullYear()}
+              </Text>
+              <TouchableOpacity
+                onPress={() => setCalendarViewDate((d) => new Date(d.getFullYear(), d.getMonth() + 1, 1))}
+                style={styles.calNavBtn}
+              >
+                <Text style={styles.calNavText}>▶</Text>
+              </TouchableOpacity>
+            </View>
+            <View style={styles.calWeekRow}>
+              {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map((wd) => (
+                <Text key={wd} style={styles.calWeekLbl}>{wd}</Text>
+              ))}
+            </View>
+            <View style={styles.calGrid}>{renderCalendarDays()}</View>
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
+              <TouchableOpacity
+                onPress={() => {
+                  setDateFilter('today');
+                  setCustomDate('');
+                  setCalendarVisible(false);
+                }}
+                style={[styles.modalBtn, { backgroundColor: '#ecfdf5' }]}
+              >
+                <Text style={{ fontWeight: '800', color: '#047857', fontSize: 12 }}>Today</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => {
+                  setDateFilter('yesterday');
+                  setCustomDate('');
+                  setCalendarVisible(false);
+                }}
+                style={[styles.modalBtn, { backgroundColor: '#fffbeb' }]}
+              >
+                <Text style={{ fontWeight: '800', color: '#b45309', fontSize: 12 }}>Yesterday</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => {
+                  setDateFilter('all');
+                  setCustomDate('');
+                  setCalendarVisible(false);
+                }}
+                style={[styles.modalBtn, { backgroundColor: '#f1f5f9' }]}
+              >
+                <Text style={{ fontWeight: '800', color: '#334155', fontSize: 12 }}>Show All</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </TouchableOpacity>
+      </Modal>
     </ScrollView>
   );
 }
@@ -389,4 +837,41 @@ const styles = StyleSheet.create({
   lbl: { fontSize: 12, fontWeight: '700', color: '#475569', marginBottom: 4 },
   input: { borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8, marginBottom: 10, fontSize: 14 },
   modalBtn: { flex: 1, paddingVertical: 11, borderRadius: 10, alignItems: 'center' },
+  filterPillsRow: { gap: 6, paddingBottom: 8 },
+  datePill: { backgroundColor: '#fff', borderRadius: 16, paddingHorizontal: 12, paddingVertical: 6, borderWidth: 1, borderColor: '#cbd5e1' },
+  datePillActive: { backgroundColor: '#2563eb', borderColor: '#2563eb' },
+  datePillActiveGreen: { backgroundColor: '#059669', borderColor: '#059669' },
+  datePillActiveAmber: { backgroundColor: '#d97706', borderColor: '#d97706' },
+  datePillText: { fontSize: 12, fontWeight: '700', color: '#334155' },
+  datePillTextActive: { color: '#fff' },
+  empFilterRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 },
+  empPickerBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#fff', borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9 },
+  empPickerBtnActive: { borderColor: '#2563eb', backgroundColor: '#eff6ff' },
+  empPickerText: { flex: 1, fontSize: 12.5, fontWeight: '700', color: '#0f172a' },
+  empPickerChevron: { fontSize: 13, fontWeight: '800', color: '#64748b', marginLeft: 6 },
+  clearEmpBtn: { backgroundColor: '#fee2e2', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 9 },
+  clearEmpText: { fontSize: 12, fontWeight: '800', color: '#dc2626' },
+  empChipsRow: { gap: 6, paddingBottom: 10 },
+  empChip: { backgroundColor: '#f1f5f9', borderRadius: 14, paddingHorizontal: 11, paddingVertical: 5, borderWidth: 1, borderColor: '#e2e8f0' },
+  empChipActive: { backgroundColor: '#0f172a', borderColor: '#0f172a' },
+  empChipText: { fontSize: 11.5, fontWeight: '700', color: '#334155' },
+  empChipTextActive: { color: '#fff' },
+  empModalItem: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 10, paddingHorizontal: 12, borderRadius: 10, borderBottomWidth: 1, borderBottomColor: '#f1f5f9' },
+  empModalItemActive: { backgroundColor: '#eff6ff' },
+  empModalName: { fontSize: 13.5, fontWeight: '700', color: '#0f172a' },
+  empModalCount: { fontSize: 12, fontWeight: '700', color: '#64748b' },
+  empModalBadge: { backgroundColor: '#dbeafe', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10 },
+  empModalBadgeText: { fontSize: 11.5, fontWeight: '800', color: '#1d4ed8' },
+  calNavBtn: { backgroundColor: '#f1f5f9', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8 },
+  calNavText: { fontSize: 13, fontWeight: '800', color: '#334155' },
+  calWeekRow: { flexDirection: 'row', marginBottom: 4 },
+  calWeekLbl: { flex: 1, textAlign: 'center', fontSize: 11, fontWeight: '700', color: '#64748b' },
+  calGrid: { flexDirection: 'row', flexWrap: 'wrap' },
+  dayCellEmpty: { width: '14.28%', height: 40 },
+  dayCell: { width: '14.28%', height: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 8 },
+  dayCellToday: { backgroundColor: '#eff6ff' },
+  dayCellSelected: { backgroundColor: '#2563eb' },
+  dayCellText: { fontSize: 12.5, fontWeight: '700', color: '#0f172a' },
+  dayBadge: { backgroundColor: '#dbeafe', borderRadius: 6, paddingHorizontal: 4, marginTop: 1 },
+  dayBadgeText: { fontSize: 9, fontWeight: '800', color: '#1d4ed8' },
 });

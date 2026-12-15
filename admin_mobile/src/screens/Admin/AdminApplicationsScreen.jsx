@@ -14,6 +14,7 @@ import {
   Modal,
   Share,
   Image,
+  BackHandler,
 } from 'react-native';
 import StatusBadge from '../../components/common/StatusBadge';
 import FicClosedSeal, { isCandidateSelected } from '../../components/common/FicClosedSeal';
@@ -241,6 +242,37 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
     }
   }, [initialFilter]);
 
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (branchDrillMode === 'apps') {
+        setHrFilter('All');
+        setBranchDrillMode('hrs');
+        return true;
+      }
+      if (branchDrillMode === 'hrs') {
+        setBranchFilter('all');
+        setHrFilter('All');
+        setBranchDrillMode('branches');
+        return true;
+      }
+      if (branchDrillMode === 'branches') {
+        setBranchFilter('all');
+        setBankFilter('all');
+        setHrFilter('All');
+        setBranchDrillMode(null);
+        setBankPickerVisible(true);
+        return true;
+      }
+      if (bankPickerVisible) {
+        setBankFilter('all');
+        setBankPickerVisible(false);
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [branchDrillMode, bankPickerVisible]);
+
   const onRefresh = () => {
     setRefreshing(true);
     loadData();
@@ -442,6 +474,7 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
           id: ag.id || ag._id || ag.referralCode,
           name: ag.name || ag.referralCode || 'Agent',
           referralCode: ag.referralCode || '',
+          photo: ag.profilePhoto || ag.photo || '',
           count,
         };
       }).filter((item) => item.count > 0);
@@ -457,6 +490,7 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
         id: h.id || h._id || h.referralCode,
         name: h.name || h.referralCode || 'HR',
         referralCode: h.referralCode || '',
+        photo: h.profilePhoto || h.photo || '',
         count,
       };
     });
@@ -469,6 +503,7 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
         id: 'direct',
         name: 'Direct (No HR)',
         referralCode: 'Direct',
+        photo: '',
         count: directCount,
       });
     }
@@ -1462,9 +1497,7 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
                 (bankFilter !== 'all' || bankPickerVisible || branchDrillMode) && styles.branchTabTextActive,
               ]}
             >
-              {selectedBankInfo && !bankPickerVisible
-                ? `🏦 ${selectedBankInfo.label} (${bankCountsMap[selectedBankInfo.key] || 0})`
-                : '🏦 All Bank'}
+              🏦 All Bank
             </Text>
           </TouchableOpacity>
         </ScrollView>
@@ -1627,7 +1660,7 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
           <View style={{ backgroundColor: '#ffffff', borderBottomWidth: 1, borderBottomColor: '#e2e8f0', paddingHorizontal: 12, paddingTop: 10, paddingBottom: 6 }}>
             {renderDateFilterSection()}
           </View>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, padding: 14 }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 12, padding: 14 }}>
             {(bankPickerVisible
               ? FILTER_BANKS.map((bank) => ({
                   key: bank.key,
@@ -1636,6 +1669,7 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
                   countLabel: `${bankCountsMap[bank.key] || 0} Applied`,
                   badgeText: '',
                   logo: bank.logo,
+                  photoUri: '',
                   color: bank.color,
                   border: bank.border || bank.color,
                   isActive: bankFilter === bank.key,
@@ -1656,8 +1690,9 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
                       title: b.label,
                       subtitle: '',
                       countLabel: `${branchDrillCountsMap[b.key] || 0} Applied`,
-                      badgeText: b.label.slice(0, 3).toUpperCase(),
-                      logo: null,
+                      badgeText: '',
+                      logo: require('../../assets/images/logos/fic_branch_logo.png'),
+                      photoUri: '',
                       color: theme.color,
                       border: theme.border,
                       isActive: branchFilter === b.key,
@@ -1668,27 +1703,32 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
                       },
                     };
                   }),
-                  ...(branchDrillCountsMap.agent > 0
-                    ? [{
-                        key: 'agent',
-                        title: 'Agent / Partners',
-                        subtitle: '',
-                        countLabel: `${branchDrillCountsMap.agent} Applied`,
-                        badgeText: 'AG',
-                        logo: null,
-                        color: '#6d28d9',
-                        border: '#7c3aed',
-                        isActive: branchFilter === 'agent',
-                        onPress: () => {
-                          setBranchFilter('agent');
-                          setHrFilter('All');
-                          setBranchDrillMode('hrs');
-                        },
-                      }]
-                    : []),
+                  {
+                    key: 'agent',
+                    title: 'Agent / Partners',
+                    subtitle: '',
+                    countLabel: `${branchDrillCountsMap.agent || 0} Applied`,
+                    badgeText: '',
+                    logo: require('../../assets/images/logos/fic_branch_logo.png'),
+                    photoUri: '',
+                    color: '#6d28d9',
+                    border: '#7c3aed',
+                    isActive: branchFilter === 'agent',
+                    onPress: () => {
+                      setBranchFilter('agent');
+                      setHrFilter('All');
+                      setBranchDrillMode('hrs');
+                    },
+                  },
                 ]
               : branchDrillHrsList.map((hrItem, idx) => {
                   const theme = BRANCH_CARD_COLORS[idx % BRANCH_CARD_COLORS.length];
+                  const rawPhoto = String(hrItem.photo || '').trim();
+                  const resolvedPhoto = rawPhoto
+                    ? (rawPhoto.startsWith('http') || rawPhoto.startsWith('data:')
+                        ? rawPhoto
+                        : `${apiClient.defaults?.baseURL || ''}${rawPhoto.startsWith('/') ? rawPhoto : `/${rawPhoto}`}`)
+                    : '';
                   return {
                     key: String(hrItem.id),
                     title: hrItem.name,
@@ -1696,6 +1736,7 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
                     countLabel: `${hrItem.count} Applied`,
                     badgeText: getNameInitials(hrItem.name, 'HR'),
                     logo: null,
+                    photoUri: resolvedPhoto,
                     color: theme.color,
                     border: theme.border,
                     isActive: hrFilter === hrItem.referralCode,
@@ -1712,8 +1753,7 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
                 onPress={tile.onPress}
                 activeOpacity={0.85}
                 style={{
-                  width: '47.5%',
-                  flexGrow: 1,
+                  width: '48.2%',
                   borderRadius: 18,
                   paddingVertical: 16,
                   paddingHorizontal: 12,
@@ -1736,13 +1776,16 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
                     height: 56,
                     borderRadius: 14,
                     backgroundColor: '#ffffff',
-                    padding: tile.logo ? 6 : 0,
+                    padding: tile.photoUri ? 0 : (tile.logo ? 6 : 0),
                     alignItems: 'center',
                     justifyContent: 'center',
+                    overflow: 'hidden',
                     elevation: 2,
                   }}
                 >
-                  {tile.logo ? (
+                  {tile.photoUri ? (
+                    <Image source={{ uri: tile.photoUri }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+                  ) : tile.logo ? (
                     <Image source={tile.logo} style={{ width: '100%', height: '100%' }} resizeMode="contain" />
                   ) : (
                     <Text style={{ fontSize: 16, fontWeight: '900', color: '#0f172a' }}>{tile.badgeText}</Text>
