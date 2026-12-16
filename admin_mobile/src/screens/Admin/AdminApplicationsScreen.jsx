@@ -198,6 +198,7 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
 
   // Modals
   const [statusPickerVisible, setStatusPickerVisible] = useState(false);
+  const [groupedSheetPickerVisible, setGroupedSheetPickerVisible] = useState(false);
   const [hrPickerVisible, setHrPickerVisible] = useState(false);
   const [statusModalVisible, setStatusModalVisible] = useState(false);
   const [interviewModalVisible, setInterviewModalVisible] = useState(false);
@@ -713,6 +714,100 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
     }
   };
 
+  // Extra Grouped Sheet Export (Branch -> Manipal/Cracket -> Bank -> S.NO, Name, Mobile, Job Title, Application No [Blank])
+  const runGroupedSheetExport = async (tagFilter = 'all') => {
+    try {
+      setGroupedSheetPickerVisible(false);
+      if (filteredApplications.length === 0) {
+        Alert.alert('Grouped Sheet Export', 'No applications to export.');
+        return;
+      }
+
+      const hrMap = new Map();
+      (hrs || []).forEach((h) => {
+        const c = String(h.referralCode || '').trim().toLowerCase();
+        if (c) hrMap.set(c, h);
+      });
+      const agentMap = new Map();
+      (agents || []).forEach((a) => {
+        const c = String(a.referralCode || '').trim().toLowerCase();
+        if (c) agentMap.set(c, a);
+      });
+      const jobMap = new Map();
+      (jobs || []).forEach((j) => {
+        if (j.id) jobMap.set(String(j.id).toLowerCase(), j);
+      });
+
+      const sections = new Map();
+      filteredApplications.forEach((app) => {
+        const refLow = String(app.referredBy || '').trim().toLowerCase();
+        const hr = refLow ? hrMap.get(refLow) : null;
+        const ag = refLow ? agentMap.get(refLow) : null;
+        const isAg = refLow.startsWith('ag-') || Boolean(ag);
+        let brLabel = isAg
+          ? 'Agent / Partners'
+          : String(hr?.branch || hr?.teamLeaderBranch || app.candidateLocation || 'Other Branch').trim();
+        const brLow = brLabel.toLowerCase();
+        if (brLow === 'bangalore' || brLow === 'bengaluru') brLabel = 'Bengaluru branch';
+        else if (!isAg && !brLow.endsWith('branch')) brLabel = `${brLabel} branch`;
+
+        const matchedJob = app.jobId ? jobMap.get(String(app.jobId).toLowerCase()) : null;
+        const rawTag = String(matchedJob?.adminProcessTag || app.adminProcessTag || '').trim();
+        const tag =
+          rawTag.toLowerCase() === 'manipal'
+            ? 'Manipal'
+            : rawTag.toLowerCase() === 'cracket' || rawTag.toLowerCase() === 'crackit'
+            ? 'Cracket'
+            : '';
+        if (tagFilter === 'Manipal' && tag !== 'Manipal') return;
+        if (tagFilter === 'Cracket' && tag !== 'Cracket') return;
+
+        const secTitle = tag ? `${brLabel} (${tag})` : brLabel;
+        const bankTitle = getNormalizedBankName(app.companyName || matchedJob?.companyName || 'Other Bank');
+
+        if (!sections.has(secTitle)) sections.set(secTitle, new Map());
+        const bankMap = sections.get(secTitle);
+        if (!bankMap.has(bankTitle)) bankMap.set(bankTitle, []);
+        bankMap.get(bankTitle).push({
+          name: app.candidateName || app.candidateDetails?.name || 'N/A',
+          mobile: app.candidateMobile || app.candidateDetails?.mobile || 'N/A',
+          jobTitle: app.jobTitle || matchedJob?.title || 'N/A',
+        });
+      });
+
+      if (sections.size === 0) {
+        Alert.alert('Grouped Sheet Export', `No ${tagFilter} candidates in current filter.`);
+        return;
+      }
+
+      const lines = [];
+      Array.from(sections.entries())
+        .sort((a, b) => a[0].localeCompare(b[0]))
+        .forEach(([secTitle, bankMap]) => {
+          lines.push(`,,${secTitle},,`);
+          Array.from(bankMap.entries())
+            .sort((a, b) => a[0].localeCompare(b[0]))
+            .forEach(([bankTitle, rows]) => {
+              lines.push(`,,${bankTitle},,`);
+              lines.push('S.NO,Name,Mobile,Job Title,Application No');
+              rows.forEach((r, idx) => {
+                const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+                lines.push(`${idx + 1},${esc(r.name)},${esc(r.mobile)},${esc(r.jobTitle)},""`);
+              });
+              lines.push(',,,,');
+            });
+        });
+
+      const titleLabel = tagFilter === 'all' ? 'Grouped Sheet' : `${tagFilter} Sheet`;
+      await Share.share({
+        title: `${titleLabel} (Branch / Bank / Application No)`,
+        message: lines.join('\n'),
+      });
+    } catch (err) {
+      Alert.alert('Export Error', err.message || 'Could not export grouped sheet');
+    }
+  };
+
   // Reassign HR handler
   const handleOpenReassignModal = (app) => {
     setReassignApp(app);
@@ -1016,6 +1111,15 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
           >
             <Text style={styles.csvBtnIcon}>📥</Text>
             <Text style={styles.csvBtnText}>CSV</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.csvBtn, { backgroundColor: '#ecfdf5', borderColor: '#6ee7b7' }]}
+            onPress={() => setGroupedSheetPickerVisible(true)}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.csvBtnIcon}>📊</Text>
+            <Text style={[styles.csvBtnText, { color: '#047857' }]}>Sheet</Text>
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -2035,6 +2139,35 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
           />
         </>
       )}
+
+      {/* Grouped Sheet Picker Modal (Manipal / Cracket / All) */}
+      <Modal visible={groupedSheetPickerVisible} transparent animationType="fade" onRequestClose={() => setGroupedSheetPickerVisible(false)}>
+        <TouchableOpacity
+          style={styles.modalOverlay}
+          activeOpacity={1}
+          onPress={() => setGroupedSheetPickerVisible(false)}
+        >
+          <View style={styles.pickerModalContent}>
+            <Text style={styles.pickerTitle}>Choose Grouped Sheet</Text>
+            <Text style={{ fontSize: 11.5, color: '#64748b', marginBottom: 10 }}>
+              Columns: S.NO • Name • Mobile • Job Title • Application No (Empty)
+            </Text>
+            {[
+              { id: 'Manipal', label: '🏛️ Manipal Only Sheet' },
+              { id: 'Cracket', label: '⚡ Cracket Only Sheet' },
+              { id: 'all', label: '📋 All Combined (Manipal + Cracket)' },
+            ].map((opt) => (
+              <TouchableOpacity
+                key={opt.id}
+                style={styles.pickerItem}
+                onPress={() => runGroupedSheetExport(opt.id)}
+              >
+                <Text style={styles.pickerItemText}>{opt.label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </TouchableOpacity>
+      </Modal>
 
       {/* Status Picker Modal */}
       <Modal visible={statusPickerVisible} transparent animationType="fade">
