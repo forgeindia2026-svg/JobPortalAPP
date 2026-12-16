@@ -17,6 +17,7 @@ export default function HrFormModal({ visible, onClose, onSaveSuccess, hrToEdit 
   const [email, setEmail] = useState('');
   const [mobile, setMobile] = useState('');
   const [branch, setBranch] = useState('');
+  const [hrPayType, setHrPayType] = useState('training');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -28,12 +29,14 @@ export default function HrFormModal({ visible, onClose, onSaveSuccess, hrToEdit 
         setEmail(hrToEdit.email || '');
         setMobile(hrToEdit.mobile || '');
         setBranch(hrToEdit.branch || '');
+        setHrPayType(hrToEdit.hrPayType === 'salary' ? 'salary' : 'training');
         setPassword('');
       } else {
         setName('');
         setEmail('');
         setMobile('');
         setBranch('');
+        setHrPayType('training');
         setPassword('');
       }
       setError('');
@@ -57,7 +60,8 @@ export default function HrFormModal({ visible, onClose, onSaveSuccess, hrToEdit 
         name: name.trim(),
         email: email.trim(),
         mobile: mobile.trim(),
-        branch: branch.trim()
+        branch: branch.trim(),
+        hrPayType: hrPayType === 'salary' ? 'salary' : 'training',
       };
       if (password.trim()) {
         payload.password = password.trim();
@@ -180,6 +184,43 @@ export default function HrFormModal({ visible, onClose, onSaveSuccess, hrToEdit 
                   <Text style={{ fontSize: 10, fontWeight: '600', color: '#ef4444' }}>✕ Clear</Text>
                 </TouchableOpacity>
               ) : null}
+            </View>
+
+            <Text style={[styles.label, { marginTop: 12 }]}>HR Pay Mode (Training / Salary)</Text>
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
+              {[
+                { val: 'training', label: '🎓 Training', desc: 'Closer incentives active' },
+                { val: 'salary', label: '💰 Salary', desc: 'No closer incentives & no tabs' },
+              ].map((opt) => {
+                const selected = hrPayType === opt.val;
+                return (
+                  <TouchableOpacity
+                    key={opt.val}
+                    onPress={() => setHrPayType(opt.val)}
+                    activeOpacity={0.8}
+                    style={{
+                      flex: 1,
+                      paddingVertical: 8,
+                      paddingHorizontal: 10,
+                      borderRadius: 10,
+                      borderWidth: selected ? 2 : 1,
+                      borderColor: selected ? (opt.val === 'salary' ? '#059669' : '#0284c7') : '#e2e8f0',
+                      backgroundColor: selected ? (opt.val === 'salary' ? '#ecfdf5' : '#e0f2fe') : '#f8fafc',
+                    }}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 12.5,
+                        fontWeight: '800',
+                        color: selected ? (opt.val === 'salary' ? '#065f46' : '#0c4a6e') : '#334155',
+                      }}
+                    >
+                      {opt.label}
+                    </Text>
+                    <Text style={{ fontSize: 10, color: '#64748b', marginTop: 2 }}>{opt.desc}</Text>
+                  </TouchableOpacity>
+                );
+              })}
             </View>
 
             <Text style={[styles.label, { marginTop: 12 }]}>

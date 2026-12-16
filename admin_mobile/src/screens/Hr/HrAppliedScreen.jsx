@@ -115,7 +115,7 @@ const isPaid1499App = (app) => {
   return false;
 };
 
-export default function HrAppliedScreen({ currentUser, initialFilter = 'All', paidOnly = false, regularOnly = false }) {
+export default function HrAppliedScreen({ currentUser, initialFilter = 'All', paidOnly = false, regularOnly = false, isSalaryHr: propIsSalaryHr = false }) {
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -326,7 +326,8 @@ export default function HrAppliedScreen({ currentUser, initialFilter = 'All', pa
     const candidateLocation = app.candidateLocation || app.candidateDetails?.location || app.candidateDetails?.city;
     const candidateExp = app.candidateExperience || app.candidateDetails?.experience || 'Fresher';
     const paymentAmt = Number(app.paymentAmount) || 49;
-    const incentiveAmt = Number(currentUser?.role === 'agent' ? app.agentIncentiveAmount : app.incentiveAmount) || 0;
+    const isSalaryHrMode = currentUser?.role !== 'agent' && (propIsSalaryHr || (stats?.hrPayType || currentUser?.hrPayType) === 'salary');
+    const incentiveAmt = isSalaryHrMode ? 0 : (Number(currentUser?.role === 'agent' ? app.agentIncentiveAmount : app.incentiveAmount) || 0);
     const isSelfReferral =
       String(app.referredBy || '').toLowerCase() === String(referralCode || '').toLowerCase();
     const isPartnerApp = Boolean(!isSelfReferral && (app.partnerName || (app.referredBy && String(app.referredBy).toUpperCase().startsWith('AG-'))));
@@ -458,7 +459,7 @@ export default function HrAppliedScreen({ currentUser, initialFilter = 'All', pa
           <View style={styles.feeWrap}>
             <Text style={styles.feeLabel}>Fee: </Text>
             <Text style={styles.feeValue}>₹{paymentAmt}</Text>
-            {incentiveAmt > 0 ? (
+            {!isSalaryHrMode && incentiveAmt > 0 ? (
               <Text style={styles.feeIncentive}>  (Inc: ₹{incentiveAmt})</Text>
             ) : null}
           </View>

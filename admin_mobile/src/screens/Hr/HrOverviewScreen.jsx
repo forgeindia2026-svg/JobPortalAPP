@@ -59,7 +59,7 @@ const getMonToSatWeekRange = (dateInput = new Date()) => {
   return { label: `${shortLabel} ${sat.getFullYear()}`, shortLabel };
 };
 
-export default function HrOverviewScreen({ currentUser, onNavigateTab }) {
+export default function HrOverviewScreen({ currentUser, onNavigateTab, isSalaryHr: propIsSalaryHr = false }) {
   const [stats, setStats] = useState(null);
   const [jobsList, setJobsList] = useState([]);
   const [leaderboardHrs, setLeaderboardHrs] = useState([]);
@@ -157,6 +157,7 @@ export default function HrOverviewScreen({ currentUser, onNavigateTab }) {
 
   const isPartner = currentUser?.role === 'agent';
   const isWfhUser = currentUser?.role === 'wfh_hr';
+  const isSalaryHr = !isPartner && (propIsSalaryHr || (stats?.hrPayType || currentUser?.hrPayType) === 'salary');
 
   // Leaderboard Date Filter State
   const [leaderboardDateFilter, setLeaderboardDateFilter] = useState('today');
@@ -374,6 +375,9 @@ export default function HrOverviewScreen({ currentUser, onNavigateTab }) {
 
   // Incentive calculation logic matching website bundle DA
   const { totalIncentiveAmount, upcomingIncentiveAmount, upcomingCount } = useMemo(() => {
+    if (isSalaryHr) {
+      return { totalIncentiveAmount: 0, upcomingIncentiveAmount: 0, upcomingCount: 0 };
+    }
     let totalIncentive = 0;
     let upcomingIncentive = 0;
     let upCount = 0;
@@ -415,7 +419,7 @@ export default function HrOverviewScreen({ currentUser, onNavigateTab }) {
       upcomingIncentiveAmount: upcomingIncentive,
       upcomingCount: upCount,
     };
-  }, [applications, jobsList, currentUser?.role]);
+  }, [applications, jobsList, currentUser?.role, isSalaryHr]);
 
   // Recent 5 applicants (reversed order of creation)
   const recentApplicants = useMemo(
@@ -1029,38 +1033,40 @@ export default function HrOverviewScreen({ currentUser, onNavigateTab }) {
               </TouchableOpacity>
             </View>
 
-            {/* Row 4: Total Incentive & Upcoming Incentives */}
-            <View style={styles.kpiRow}>
-              <TouchableOpacity
-                style={[styles.kpiCard, { borderLeftColor: '#8b5cf6', backgroundColor: '#f5f3ff' }]}
-                onPress={() => onNavigateTab && onNavigateTab('incentives')}
-                activeOpacity={0.7}
-              >
-                <View style={[styles.kpiIconCircle, { backgroundColor: '#ddd6fe' }]}>
-                  <Text style={{ fontSize: 18 }}>🎁</Text>
-                </View>
-                <View style={styles.kpiTextContainer}>
-                  <Text style={styles.kpiVal}>₹{totalIncentiveAmount.toLocaleString('en-IN')}</Text>
-                  <Text style={styles.kpiLabel}>Total Incentive</Text>
-                </View>
-              </TouchableOpacity>
+            {/* Row 4: Total Incentive & Upcoming Incentives (Hidden for Salary HRs) */}
+            {!isSalaryHr ? (
+              <View style={styles.kpiRow}>
+                <TouchableOpacity
+                  style={[styles.kpiCard, { borderLeftColor: '#8b5cf6', backgroundColor: '#f5f3ff' }]}
+                  onPress={() => onNavigateTab && onNavigateTab('incentives')}
+                  activeOpacity={0.7}
+                >
+                  <View style={[styles.kpiIconCircle, { backgroundColor: '#ddd6fe' }]}>
+                    <Text style={{ fontSize: 18 }}>🎁</Text>
+                  </View>
+                  <View style={styles.kpiTextContainer}>
+                    <Text style={styles.kpiVal}>₹{totalIncentiveAmount.toLocaleString('en-IN')}</Text>
+                    <Text style={styles.kpiLabel}>Total Incentive</Text>
+                  </View>
+                </TouchableOpacity>
 
-              <TouchableOpacity
-                style={[styles.kpiCard, { borderLeftColor: '#f97316', backgroundColor: '#fff7ed' }]}
-                onPress={() => onNavigateTab && onNavigateTab('applied', 'Processing')}
-                activeOpacity={0.7}
-              >
-                <View style={[styles.kpiIconCircle, { backgroundColor: '#ffedd5' }]}>
-                  <Text style={{ fontSize: 18 }}>📈</Text>
-                </View>
-                <View style={styles.kpiTextContainer}>
-                  <Text style={styles.kpiVal}>₹{upcomingIncentiveAmount.toLocaleString('en-IN')}</Text>
-                  <Text style={styles.kpiLabel} numberOfLines={2}>
-                    Upcoming ({upcomingCount} Candidates) Incentives
-                  </Text>
-                </View>
-              </TouchableOpacity>
-            </View>
+                <TouchableOpacity
+                  style={[styles.kpiCard, { borderLeftColor: '#f97316', backgroundColor: '#fff7ed' }]}
+                  onPress={() => onNavigateTab && onNavigateTab('applied', 'Processing')}
+                  activeOpacity={0.7}
+                >
+                  <View style={[styles.kpiIconCircle, { backgroundColor: '#ffedd5' }]}>
+                    <Text style={{ fontSize: 18 }}>📈</Text>
+                  </View>
+                  <View style={styles.kpiTextContainer}>
+                    <Text style={styles.kpiVal}>₹{upcomingIncentiveAmount.toLocaleString('en-IN')}</Text>
+                    <Text style={styles.kpiLabel} numberOfLines={2}>
+                      Upcoming ({upcomingCount} Candidates) Incentives
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+              </View>
+            ) : null}
           </View>
 
           {/* 2. 🚀 Top Applications Received */}

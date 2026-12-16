@@ -26,6 +26,7 @@ export default function AdminHrScreen({ onNavigateTab, initialHr = null, initial
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [payTypeFilter, setPayTypeFilter] = useState('all'); // 'all' | 'training' | 'salary'
   const [viewMode, setViewMode] = useState('table'); // 'table' or 'card'
 
   // Modals
@@ -112,18 +113,38 @@ export default function AdminHrScreen({ onNavigateTab, initialHr = null, initial
     );
   };
 
-  // Filtered HRs based on search query
+  const handleTogglePayType = async (hr) => {
+    const currentMode = hr?.hrPayType === 'salary' ? 'salary' : 'training';
+    const nextMode = currentMode === 'salary' ? 'training' : 'salary';
+    try {
+      const targetId = hr.id || hr._id;
+      const updated = await hrService.updateHr(targetId, { hrPayType: nextMode });
+      setHrs((prev) =>
+        prev.map((h) =>
+          (h.id || h._id) === targetId
+            ? { ...h, hrPayType: updated?.hrPayType || nextMode, salaryModeChangedAt: updated?.salaryModeChangedAt || null }
+            : h
+        )
+      );
+    } catch (err) {
+      Alert.alert('Error', err.message || 'Failed to update HR pay mode');
+    }
+  };
+
+  // Filtered HRs based on pay mode + search query
   const filteredHrs = useMemo(() => {
-    if (!searchQuery.trim()) return hrs;
-    const q = searchQuery.toLowerCase();
+    const q = searchQuery.trim().toLowerCase();
     return hrs.filter((hr) => {
+      const mode = hr.hrPayType === 'salary' ? 'salary' : 'training';
+      if (payTypeFilter !== 'all' && mode !== payTypeFilter) return false;
+      if (!q) return true;
       return (
         (hr.name && hr.name.toLowerCase().includes(q)) ||
         (hr.email && hr.email.toLowerCase().includes(q)) ||
         (hr.referralCode && hr.referralCode.toLowerCase().includes(q))
       );
     });
-  }, [hrs, searchQuery]);
+  }, [hrs, searchQuery, payTypeFilter]);
 
   const validApplications = useMemo(() => getValidApplications(applications), [applications]);
 
@@ -594,6 +615,47 @@ return (
             </TouchableOpacity>
           </View>
         </View>
+
+        <View style={{ flexDirection: 'row', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
+          {[
+            { id: 'all', label: `All (${hrs.length})` },
+            { id: 'training', label: `🎓 Training (${hrs.filter((h) => (h.hrPayType || 'training') !== 'salary').length})` },
+            { id: 'salary', label: `💰 Salary (${hrs.filter((h) => h.hrPayType === 'salary').length})` },
+          ].map((opt) => {
+            const active = payTypeFilter === opt.id;
+            return (
+              <TouchableOpacity
+                key={opt.id}
+                onPress={() => setPayTypeFilter(opt.id)}
+                activeOpacity={0.75}
+                style={{
+                  paddingHorizontal: 10,
+                  paddingVertical: 5,
+                  borderRadius: 16,
+                  backgroundColor: active
+                    ? opt.id === 'salary'
+                      ? '#047857'
+                      : opt.id === 'training'
+                      ? '#0284c7'
+                      : '#0f172a'
+                    : '#f1f5f9',
+                  borderWidth: 1,
+                  borderColor: active ? 'transparent' : '#cbd5e1',
+                }}
+              >
+                <Text
+                  style={{
+                    fontSize: 11.5,
+                    fontWeight: '800',
+                    color: active ? '#ffffff' : '#334155',
+                  }}
+                >
+                  {opt.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
       </View>
 
       {/* Main Content */}
@@ -673,6 +735,30 @@ return (
                             📍 {hr.branch}
                           </Text>
                         ) : null}
+                        <TouchableOpacity
+                          onPress={() => handleTogglePayType(hr)}
+                          activeOpacity={0.75}
+                          style={{
+                            alignSelf: 'flex-start',
+                            marginTop: 3,
+                            paddingHorizontal: 7,
+                            paddingVertical: 2,
+                            borderRadius: 10,
+                            backgroundColor: hr.hrPayType === 'salary' ? '#ecfdf5' : '#e0f2fe',
+                            borderWidth: 1,
+                            borderColor: hr.hrPayType === 'salary' ? '#6ee7b7' : '#7dd3fc',
+                          }}
+                        >
+                          <Text
+                            style={{
+                              fontSize: 9.5,
+                              fontWeight: '800',
+                              color: hr.hrPayType === 'salary' ? '#047857' : '#0369a1',
+                            }}
+                          >
+                            {hr.hrPayType === 'salary' ? '💰 Salary HR' : '🎓 Training HR'}
+                          </Text>
+                        </TouchableOpacity>
                       </View>
 
                       {/* Email */}
@@ -793,9 +879,28 @@ return (
                   <View style={{ flex: 1, marginLeft: 12 }}>
                     <View style={styles.cardNameRow}>
                       <Text style={styles.cardHrName}>{hr.name}</Text>
-                      <View style={styles.statusBadge}>
-                        <Text style={styles.statusBadgeText}>Active</Text>
-                      </View>
+                      <TouchableOpacity
+                        onPress={() => handleTogglePayType(hr)}
+                        activeOpacity={0.75}
+                        style={{
+                          paddingHorizontal: 8,
+                          paddingVertical: 3,
+                          borderRadius: 12,
+                          backgroundColor: hr.hrPayType === 'salary' ? '#ecfdf5' : '#e0f2fe',
+                          borderWidth: 1,
+                          borderColor: hr.hrPayType === 'salary' ? '#6ee7b7' : '#7dd3fc',
+                        }}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 10.5,
+                            fontWeight: '800',
+                            color: hr.hrPayType === 'salary' ? '#047857' : '#0369a1',
+                          }}
+                        >
+                          {hr.hrPayType === 'salary' ? '💰 Salary HR' : '🎓 Training HR'}
+                        </Text>
+                      </TouchableOpacity>
                     </View>
                     <Text style={styles.cardHrEmail}>{hr.email}</Text>
                     {hr.branch ? (

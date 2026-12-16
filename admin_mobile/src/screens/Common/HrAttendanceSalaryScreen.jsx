@@ -627,7 +627,9 @@ export default function HrAttendanceSalaryScreen({
                       <Text style={[styles.lineVal, { color: '#1d4ed8' }]}>₹{mySalary.proratedBaseSalary.toLocaleString('en-IN')}</Text>
                     </View>
                     <View style={styles.lineItem}>
-                      <Text style={styles.lineLabel}>Earned Incentives ({mySalary.closedAppsCount} Closed)</Text>
+                      <Text style={styles.lineLabel}>
+                        Earned Incentives ({mySalary.closedAppsCount} Closed){mySalary.hrPayType === 'salary' ? ' • Salary Mode' : ''}
+                      </Text>
                       <Text style={[styles.lineVal, { color: '#059669' }]}>+ ₹{mySalary.earnedIncentives.toLocaleString('en-IN')}</Text>
                     </View>
                     <View style={styles.lineItem}>
@@ -793,7 +795,9 @@ export default function HrAttendanceSalaryScreen({
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.rowTitle}>#{i + 1} • {r.hrName}</Text>
-                      <Text style={styles.rowSub}>{r.referralCode} • {r.branch || 'N/A'}</Text>
+                      <Text style={styles.rowSub}>
+                        {r.referralCode} • {r.branch || 'N/A'} {r.hrPayType === 'salary' ? '• 💰 Salary' : '• 🎓 Training'}
+                      </Text>
                     </View>
                     {renderBadge(r.status)}
                   </View>

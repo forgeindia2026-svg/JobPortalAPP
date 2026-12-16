@@ -492,11 +492,15 @@ export default function AppNavigator() {
   const [hrTab, setHrTab] = useState('home');
   const [hrMenuOpen, setHrMenuOpen] = useState(false);
   const [hrAppliedFilter, setHrAppliedFilter] = useState('All');
+  const [liveHrPayType, setLiveHrPayType] = useState('training');
 
   const checkSession = async () => {
     try {
       const user = await authService.getCurrentUser();
       setCurrentUser(user);
+      if (user) {
+        setLiveHrPayType(user.hrPayType === 'salary' ? 'salary' : 'training');
+      }
     } catch {
       setCurrentUser(null);
     } finally {
@@ -534,6 +538,15 @@ export default function AppNavigator() {
         companies: Array.isArray(comps) ? comps.length : 0,
         clients: Array.isArray(clientsList) ? clientsList.length : 0,
       });
+      if (Array.isArray(hrs) && currentUser) {
+        const myRef = String(currentUser.referralCode || '').trim().toLowerCase();
+        const me = hrs.find(
+          (h) => (currentUser.id && h.id === currentUser.id) || (myRef && String(h.referralCode || '').trim().toLowerCase() === myRef)
+        );
+        if (me) {
+          setLiveHrPayType(me.hrPayType === 'salary' ? 'salary' : 'training');
+        }
+      }
     } catch (e) {
       console.warn('Error fetching navigation counts:', e);
     }
@@ -573,6 +586,35 @@ export default function AppNavigator() {
     }
   }, [currentUser, loadAdminNotifications, showAdminLiveBanner]);
 
+  useEffect(() => {
+    if (currentUser?.role === 'hr' || currentUser?.role === 'wfh_hr') {
+      const myRef = String(currentUser?.referralCode || '').trim().toLowerCase();
+      const syncPayMode = async () => {
+        try {
+          const hrsList = await hrService.getHrs();
+          const me = (Array.isArray(hrsList) ? hrsList : []).find(
+            (h) => (currentUser?.id && h.id === currentUser.id) || (myRef && String(h.referralCode || '').trim().toLowerCase() === myRef)
+          );
+          if (me) {
+            setLiveHrPayType(me.hrPayType === 'salary' ? 'salary' : 'training');
+          }
+        } catch {}
+      };
+      const poll = setInterval(syncPayMode, 30000);
+      return () => clearInterval(poll);
+    }
+  }, [currentUser]);
+
+  const isSalaryHrUser =
+    ['hr', 'wfh_hr'].includes(currentUser?.role) &&
+    (liveHrPayType === 'salary' || currentUser?.hrPayType === 'salary');
+
+  useEffect(() => {
+    if (isSalaryHrUser && ['incentives', 'incentive_slot', 'wallet'].includes(hrTab)) {
+      setHrTab('home');
+    }
+  }, [isSalaryHrUser, hrTab]);
+
   const handleOpenMenu = () => {
     loadCounts();
     setMenuOpen(true);
@@ -580,6 +622,7 @@ export default function AppNavigator() {
 
   const handleLoginSuccess = (user) => {
     setCurrentUser(user);
+    setLiveHrPayType(user?.hrPayType === 'salary' ? 'salary' : 'training');
     setAdminTab('dashboard');
     setHrTab('home');
   };
@@ -1203,6 +1246,7 @@ export default function AppNavigator() {
           content: (
             <HrOverviewScreen
               currentUser={currentUser}
+              isSalaryHr={isSalaryHrUser}
               onNavigateTab={(tab, filter) => {
                 setHrTab(tab);
                 if (filter) setHrAppliedFilter(filter);
@@ -1226,12 +1270,12 @@ export default function AppNavigator() {
       case 'applied':
         return {
           title: 'Candidate Applications',
-          content: <HrAppliedScreen currentUser={currentUser} initialFilter={hrAppliedFilter} regularOnly={true} onNavigateToOfferLetters={() => setHrTab('offer_letters')} />,
+          content: <HrAppliedScreen currentUser={currentUser} isSalaryHr={isSalaryHrUser} initialFilter={hrAppliedFilter} regularOnly={true} onNavigateToOfferLetters={() => setHrTab('offer_letters')} />,
         };
       case 'paid_applied':
         return {
           title: 'Paid Applied (₹1,499)',
-          content: <HrAppliedScreen currentUser={currentUser} initialFilter="All" paidOnly={true} onNavigateToOfferLetters={() => setHrTab('offer_letters')} />,
+          content: <HrAppliedScreen currentUser={currentUser} isSalaryHr={isSalaryHrUser} initialFilter="All" paidOnly={true} onNavigateToOfferLetters={() => setHrTab('offer_letters')} />,
         };
       case 'enquiries':
         return {
@@ -1282,16 +1326,19 @@ export default function AppNavigator() {
           content: <HrPartnersScreen currentUser={currentUser} />,
         };
       case 'incentive_slot':
+        if (isSalaryHrUser) return { title: 'HR Dashboard', content: <HrOverviewScreen currentUser={currentUser} isSalaryHr={true} onNavigateTab={(tab, filter) => { setHrTab(tab); if (filter) setHrAppliedFilter(filter); }} onOpenMenu={() => setHrMenuOpen(true)} /> };
         return {
           title: 'Incentive Slots',
           content: <HrIncentiveSlotScreen currentUser={currentUser} />,
         };
       case 'incentives':
+        if (isSalaryHrUser) return { title: 'HR Dashboard', content: <HrOverviewScreen currentUser={currentUser} isSalaryHr={true} onNavigateTab={(tab, filter) => { setHrTab(tab); if (filter) setHrAppliedFilter(filter); }} onOpenMenu={() => setHrMenuOpen(true)} /> };
         return {
           title: 'Incentives & Rewards',
           content: <HrIncentivesScreen currentUser={currentUser} />,
         };
       case 'wallet':
+        if (isSalaryHrUser) return { title: 'HR Dashboard', content: <HrOverviewScreen currentUser={currentUser} isSalaryHr={true} onNavigateTab={(tab, filter) => { setHrTab(tab); if (filter) setHrAppliedFilter(filter); }} onOpenMenu={() => setHrMenuOpen(true)} /> };
         return {
           title: 'Commission Wallet',
           content: <PartnerWalletScreen currentUser={currentUser} />,
@@ -1395,7 +1442,7 @@ export default function AppNavigator() {
           { key: 'home', label: 'Home' },
           { key: 'applied', label: 'Applied' },
           { key: 'interviews', label: 'Interview' },
-          { key: 'incentives', label: 'Incentives' },
+          ...(!isSalaryHrUser ? [{ key: 'incentives', label: 'Incentives' }] : []),
           { key: 'more', label: 'More' },
         ].map((item) => {
           const isActive =
@@ -1505,9 +1552,11 @@ export default function AppNavigator() {
                 ...(currentUser?.role !== 'agent' ? [
                   { key: 'partners', label: 'Partners', icon: '🤝' },
                 ] : []),
-                { key: 'incentive_slot', label: 'Incentive Slot', icon: '💼' },
-                { key: 'incentives', label: 'Incentives', icon: '🎁' },
-                { key: 'wallet', label: 'My Wallet 💼', icon: '💰' },
+                ...(!isSalaryHrUser ? [
+                  { key: 'incentive_slot', label: 'Incentive Slot', icon: '💼' },
+                  { key: 'incentives', label: 'Incentives', icon: '🎁' },
+                  { key: 'wallet', label: 'My Wallet 💼', icon: '💰' },
+                ] : []),
                 ...(currentUser?.role !== 'agent' ? [
                   { key: 'attendance', label: 'Login / Attendance ⏰', icon: '⏰' },
                   { key: 'salary', label: 'Salary Calculation 💰', icon: '💵' },
