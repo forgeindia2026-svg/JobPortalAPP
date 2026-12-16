@@ -738,70 +738,115 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
         if (j.id) jobMap.set(String(j.id).toLowerCase(), j);
       });
 
-      const sections = new Map();
-      filteredApplications.forEach((app) => {
-        const refLow = String(app.referredBy || '').trim().toLowerCase();
-        const hr = refLow ? hrMap.get(refLow) : null;
-        const ag = refLow ? agentMap.get(refLow) : null;
-        const isAg = refLow.startsWith('ag-') || Boolean(ag);
-        let brLabel = isAg
-          ? 'Agent / Partners'
-          : String(hr?.branch || hr?.teamLeaderBranch || app.candidateLocation || 'Other Branch').trim();
-        const brLow = brLabel.toLowerCase();
-        if (brLow === 'bangalore' || brLow === 'bengaluru') brLabel = 'Bengaluru branch';
-        else if (!isAg && !brLow.endsWith('branch')) brLabel = `${brLabel} branch`;
+      const buildSheetText = (targetTag, keepBranch, useHrName) => {
+        const sections = new Map();
+        filteredApplications.forEach((app) => {
+          const refLow = String(app.referredBy || '').trim().toLowerCase();
+          const hr = refLow ? hrMap.get(refLow) : null;
+          const ag = refLow ? agentMap.get(refLow) : null;
+          const isAg = refLow.startsWith('ag-') || Boolean(ag);
+          let brLabel = isAg
+            ? 'Agent / Partners'
+            : String(hr?.branch || hr?.teamLeaderBranch || app.candidateLocation || 'Other Branch').trim();
+          const brLow = brLabel.toLowerCase();
+          if (brLow === 'bangalore' || brLow === 'bengaluru') brLabel = 'Bengaluru branch';
+          else if (!isAg && !brLow.endsWith('branch')) brLabel = `${brLabel} branch`;
 
-        const matchedJob = app.jobId ? jobMap.get(String(app.jobId).toLowerCase()) : null;
-        const rawTag = String(matchedJob?.adminProcessTag || app.adminProcessTag || '').trim();
-        const tag =
-          rawTag.toLowerCase() === 'manipal'
-            ? 'Manipal'
-            : rawTag.toLowerCase() === 'cracket' || rawTag.toLowerCase() === 'crackit'
-            ? 'Cracket'
-            : '';
-        if (tagFilter === 'Manipal' && tag !== 'Manipal') return;
-        if (tagFilter === 'Cracket' && tag !== 'Cracket') return;
+          const matchedJob = app.jobId ? jobMap.get(String(app.jobId).toLowerCase()) : null;
+          const rawTag = String(matchedJob?.adminProcessTag || app.adminProcessTag || '').trim();
+          const tag =
+            rawTag.toLowerCase() === 'manipal'
+              ? 'Manipal'
+              : rawTag.toLowerCase() === 'cracket' || rawTag.toLowerCase() === 'crackit'
+              ? 'Cracket'
+              : '';
+          if (targetTag === 'Manipal' && tag !== 'Manipal') return;
+          if (targetTag === 'Cracket' && tag !== 'Cracket') return;
+          if (targetTag === 'other' && tag) return;
 
-        const secTitle = tag ? `${brLabel} (${tag})` : brLabel;
-        const bankTitle = getNormalizedBankName(app.companyName || matchedJob?.companyName || 'Other Bank');
+          const secTitle = (!keepBranch && (targetTag === 'Manipal' || targetTag === 'Cracket'))
+            ? targetTag
+            : (tag ? `${brLabel} (${tag})` : brLabel);
+          const bankTitle = getNormalizedBankName(app.companyName || matchedJob?.companyName || 'Other Bank');
+          const hrName = hr?.name
+            ? (hr.referralCode ? `${hr.name} (${hr.referralCode})` : hr.name)
+            : ag?.name
+            ? (ag.referralCode ? `${ag.name} (${ag.referralCode})` : ag.name)
+            : (app.referredBy || 'Direct');
 
-        if (!sections.has(secTitle)) sections.set(secTitle, new Map());
-        const bankMap = sections.get(secTitle);
-        if (!bankMap.has(bankTitle)) bankMap.set(bankTitle, []);
-        bankMap.get(bankTitle).push({
-          name: app.candidateName || app.candidateDetails?.name || 'N/A',
-          mobile: app.candidateMobile || app.candidateDetails?.mobile || 'N/A',
-          jobTitle: app.jobTitle || matchedJob?.title || 'N/A',
+          if (!sections.has(secTitle)) sections.set(secTitle, new Map());
+          const bankMap = sections.get(secTitle);
+          if (!bankMap.has(bankTitle)) bankMap.set(bankTitle, []);
+          bankMap.get(bankTitle).push({
+            name: app.candidateName || app.candidateDetails?.name || 'N/A',
+            mobile: app.candidateMobile || app.candidateDetails?.mobile || 'N/A',
+            jobTitle: app.jobTitle || matchedJob?.title || 'N/A',
+            hrName,
+          });
         });
-      });
 
-      if (sections.size === 0) {
+        if (sections.size === 0) return null;
+
+        const lines = [];
+        const omitAppNo = Boolean(!useHrName && !keepBranch && targetTag === 'Cracket');
+        const fifthColHeader = useHrName ? 'HR Name' : 'Application No';
+        const padCols = omitAppNo ? ',,' : ',,,';
+        const spacerLine = omitAppNo ? ',,,,' : ',,,,,';
+        Array.from(sections.entries())
+          .sort((a, b) => a[0].localeCompare(b[0]))
+          .forEach(([secTitle, bankMap]) => {
+            lines.push(`,,${secTitle}${padCols}`);
+            Array.from(bankMap.entries())
+              .sort((a, b) => a[0].localeCompare(b[0]))
+              .forEach(([bankTitle, rows]) => {
+                lines.push(`,,${bankTitle}${padCols}`);
+                lines.push(omitAppNo ? 'S.NO,Name,Mobile,Job Title,Status' : `S.NO,Name,Mobile,Job Title,${fifthColHeader},Status`);
+                rows.forEach((r, idx) => {
+                  const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+                  if (omitAppNo) {
+                    lines.push(`${idx + 1},${esc(r.name)},${esc(r.mobile)},${esc(r.jobTitle)},""`);
+                  } else {
+                    const fifthVal = useHrName ? esc(r.hrName) : '""';
+                    lines.push(`${idx + 1},${esc(r.name)},${esc(r.mobile)},${esc(r.jobTitle)},${fifthVal},""`);
+                  }
+                });
+                lines.push(spacerLine);
+              });
+          });
+
+        return lines.join('\n');
+      };
+
+      if (tagFilter === 'all') {
+        const targets = ['Manipal', 'Cracket', 'other']
+          .map((t) => ({ tag: t, label: t === 'other' ? 'Other' : t, message: buildSheetText(t, true, true) }))
+          .filter((item) => Boolean(item.message));
+
+        if (!targets.length) {
+          Alert.alert('Grouped Sheet Export', 'No candidates in current filter.');
+          return;
+        }
+
+        for (const item of targets) {
+          await Share.share({
+            title: `Branch-Wise ${item.label} Sheet (HR Name / Status)`,
+            message: item.message,
+          });
+        }
+        return;
+      }
+
+      const msg = buildSheetText(tagFilter, false, false);
+      if (!msg) {
         Alert.alert('Grouped Sheet Export', `No ${tagFilter} candidates in current filter.`);
         return;
       }
 
-      const lines = [];
-      Array.from(sections.entries())
-        .sort((a, b) => a[0].localeCompare(b[0]))
-        .forEach(([secTitle, bankMap]) => {
-          lines.push(`,,${secTitle},,,`);
-          Array.from(bankMap.entries())
-            .sort((a, b) => a[0].localeCompare(b[0]))
-            .forEach(([bankTitle, rows]) => {
-              lines.push(`,,${bankTitle},,,`);
-              lines.push('S.NO,Name,Mobile,Job Title,Application No,Status');
-              rows.forEach((r, idx) => {
-                const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-                lines.push(`${idx + 1},${esc(r.name)},${esc(r.mobile)},${esc(r.jobTitle)},"",""`);
-              });
-              lines.push(',,,,,');
-            });
-        });
-
-      const titleLabel = tagFilter === 'all' ? 'Grouped Sheet' : `${tagFilter} Sheet`;
       await Share.share({
-        title: `${titleLabel} (Branch / Bank / Application No / Status)`,
-        message: lines.join('\n'),
+        title: tagFilter === 'Cracket'
+          ? 'Cracket Sheet (Bank / Status)'
+          : `${tagFilter} Sheet (Bank / Application No / Status)`,
+        message: msg,
       });
     } catch (err) {
       Alert.alert('Export Error', err.message || 'Could not export grouped sheet');
@@ -2150,12 +2195,12 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
           <View style={styles.pickerModalContent}>
             <Text style={styles.pickerTitle}>Choose Grouped Sheet</Text>
             <Text style={{ fontSize: 11.5, color: '#64748b', marginBottom: 10 }}>
-              Columns: S.NO • Name • Mobile • Job Title • Application No • Status (Empty)
+              Manipal: App No • Status | Cracket: Status only | Branch-Wise: HR Name • Status
             </Text>
             {[
               { id: 'Manipal', label: '🏛️ Manipal Only Sheet' },
               { id: 'Cracket', label: '⚡ Cracket Only Sheet' },
-              { id: 'all', label: '📋 All Combined (Manipal + Cracket)' },
+              { id: 'all', label: '🏢 Branch-Wise (Manipal & Cracket Separate)' },
             ].map((opt) => (
               <TouchableOpacity
                 key={opt.id}
