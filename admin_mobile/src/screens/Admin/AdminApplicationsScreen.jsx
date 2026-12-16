@@ -784,23 +784,23 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
       Array.from(sections.entries())
         .sort((a, b) => a[0].localeCompare(b[0]))
         .forEach(([secTitle, bankMap]) => {
-          lines.push(`,,${secTitle},,`);
+          lines.push(`,,${secTitle},,,`);
           Array.from(bankMap.entries())
             .sort((a, b) => a[0].localeCompare(b[0]))
             .forEach(([bankTitle, rows]) => {
-              lines.push(`,,${bankTitle},,`);
-              lines.push('S.NO,Name,Mobile,Job Title,Application No');
+              lines.push(`,,${bankTitle},,,`);
+              lines.push('S.NO,Name,Mobile,Job Title,Application No,Status');
               rows.forEach((r, idx) => {
                 const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-                lines.push(`${idx + 1},${esc(r.name)},${esc(r.mobile)},${esc(r.jobTitle)},""`);
+                lines.push(`${idx + 1},${esc(r.name)},${esc(r.mobile)},${esc(r.jobTitle)},"",""`);
               });
-              lines.push(',,,,');
+              lines.push(',,,,,');
             });
         });
 
       const titleLabel = tagFilter === 'all' ? 'Grouped Sheet' : `${tagFilter} Sheet`;
       await Share.share({
-        title: `${titleLabel} (Branch / Bank / Application No)`,
+        title: `${titleLabel} (Branch / Bank / Application No / Status)`,
         message: lines.join('\n'),
       });
     } catch (err) {
@@ -2150,7 +2150,7 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
           <View style={styles.pickerModalContent}>
             <Text style={styles.pickerTitle}>Choose Grouped Sheet</Text>
             <Text style={{ fontSize: 11.5, color: '#64748b', marginBottom: 10 }}>
-              Columns: S.NO • Name • Mobile • Job Title • Application No (Empty)
+              Columns: S.NO • Name • Mobile • Job Title • Application No • Status (Empty)
             </Text>
             {[
               { id: 'Manipal', label: '🏛️ Manipal Only Sheet' },
