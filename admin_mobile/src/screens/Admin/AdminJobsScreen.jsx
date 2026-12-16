@@ -10,6 +10,7 @@ import {
   Alert,
   TextInput,
   Modal,
+  ScrollView,
 } from 'react-native';
 import { theme } from '../../styles/theme';
 import StatusBadge from '../../components/common/StatusBadge';
@@ -25,6 +26,7 @@ export default function AdminJobsScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
+  const [jobTagFilter, setJobTagFilter] = useState('all'); // 'all' | 'Manipal' | 'Cracket' | 'unset'
 
   // Modal
   const [jobModalVisible, setJobModalVisible] = useState(false);
@@ -79,8 +81,27 @@ export default function AdminJobsScreen() {
     loadData();
   };
 
+  const handleUpdateJobTag = async (job, nextTag) => {
+    if (!job) return;
+    try {
+      setUpdatingStatusId(job.id);
+      setJobs(prev => prev.map(j => j.id === job.id ? { ...j, adminProcessTag: nextTag } : j));
+      await jobService.updateJob(job.id, { ...job, adminProcessTag: nextTag });
+    } catch (err) {
+      console.error('Error updating job tag:', err);
+      Alert.alert('Error', err.message || 'Failed to update job tag');
+      loadData();
+    } finally {
+      setUpdatingStatusId(null);
+    }
+  };
+
   const filteredJobs = useMemo(() => {
     return jobs.filter((j) => {
+      const tagLower = String(j.adminProcessTag || '').trim().toLowerCase();
+      if (jobTagFilter === 'Manipal' && tagLower !== 'manipal') return false;
+      if (jobTagFilter === 'Cracket' && tagLower !== 'cracket' && tagLower !== 'crackit') return false;
+      if (jobTagFilter === 'unset' && Boolean(tagLower)) return false;
       const q = searchTerm.toLowerCase();
       return (
         !searchTerm ||
@@ -90,7 +111,7 @@ export default function AdminJobsScreen() {
         (j.programName && j.programName.toLowerCase().includes(q))
       );
     });
-  }, [jobs, searchTerm]);
+  }, [jobs, searchTerm, jobTagFilter]);
 
   const handleDeleteJob = (job) => {
     Alert.alert(
@@ -198,6 +219,37 @@ export default function AdminJobsScreen() {
           </View>
         ) : null}
 
+        {/* Admin-only Internal Tag (Hidden Outside Admin) */}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10, flexWrap: 'wrap' }}>
+          <Text style={{ fontSize: 11, fontWeight: '800', color: '#475569' }}>🔒 Admin Tag:</Text>
+          {[
+            { val: 'Manipal', label: '🏛️ Manipal', bg: '#eff6ff', activeBg: '#1d4ed8', border: '#bfdbfe', color: '#1d4ed8' },
+            { val: 'Cracket', label: '⚡ Cracket', bg: '#f5f3ff', activeBg: '#7c3aed', border: '#ddd6fe', color: '#6d28d9' },
+            { val: '', label: 'None', bg: '#f8fafc', activeBg: '#475569', border: '#cbd5e1', color: '#64748b' },
+          ].map((opt) => {
+            const active = String(job.adminProcessTag || '').toLowerCase() === opt.val.toLowerCase();
+            return (
+              <TouchableOpacity
+                key={opt.val || 'none'}
+                onPress={() => handleUpdateJobTag(job, opt.val)}
+                activeOpacity={0.75}
+                style={{
+                  paddingHorizontal: 9,
+                  paddingVertical: 4,
+                  borderRadius: 12,
+                  backgroundColor: active ? opt.activeBg : opt.bg,
+                  borderWidth: 1,
+                  borderColor: active ? opt.activeBg : opt.border,
+                }}
+              >
+                <Text style={{ fontSize: 11, fontWeight: '800', color: active ? '#ffffff' : opt.color }}>
+                  {opt.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+
         {/* Action Buttons */}
         <View style={styles.actionRow}>
           <TouchableOpacity
@@ -246,6 +298,39 @@ export default function AdminJobsScreen() {
         >
           <Text style={styles.createBtnText}>+ New Job</Text>
         </TouchableOpacity>
+      </View>
+
+      {/* Admin-Only Manipal / Cracket Filter Bar */}
+      <View style={{ backgroundColor: '#ffffff', borderBottomWidth: 1, borderBottomColor: '#e2e8f0', paddingHorizontal: 12, paddingVertical: 8 }}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, alignItems: 'center' }}>
+          {[
+            { id: 'all', label: `All (${jobs.length})`, activeBg: '#0f172a' },
+            { id: 'Manipal', label: `🏛️ Manipal (${jobs.filter(j => String(j.adminProcessTag || '').toLowerCase() === 'manipal').length})`, activeBg: '#1d4ed8' },
+            { id: 'Cracket', label: `⚡ Cracket (${jobs.filter(j => ['cracket', 'crackit'].includes(String(j.adminProcessTag || '').toLowerCase())).length})`, activeBg: '#7c3aed' },
+            { id: 'unset', label: `Not Set (${jobs.filter(j => !j.adminProcessTag).length})`, activeBg: '#475569' },
+          ].map((opt) => {
+            const active = jobTagFilter === opt.id;
+            return (
+              <TouchableOpacity
+                key={opt.id}
+                onPress={() => setJobTagFilter(opt.id)}
+                activeOpacity={0.75}
+                style={{
+                  paddingHorizontal: 12,
+                  paddingVertical: 5,
+                  borderRadius: 16,
+                  backgroundColor: active ? opt.activeBg : '#f1f5f9',
+                  borderWidth: 1,
+                  borderColor: active ? opt.activeBg : '#cbd5e1',
+                }}
+              >
+                <Text style={{ fontSize: 12, fontWeight: '800', color: active ? '#ffffff' : '#334155' }}>
+                  {opt.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
       </View>
 
       {loading && !refreshing ? (

@@ -24,6 +24,7 @@ export default function JobFormModal({
   const [companyId, setCompanyId] = useState('');
   const [title, setTitle] = useState('');
   const [programName, setProgramName] = useState('');
+  const [adminProcessTag, setAdminProcessTag] = useState('');
   const [jobType, setJobType] = useState('Full Time');
   const [location, setLocation] = useState('');
   const [experience, setExperience] = useState('');
@@ -69,6 +70,7 @@ export default function JobFormModal({
         setCompanyId(jobToEdit.companyId || (companies[0]?.id || ''));
         setTitle(jobToEdit.title || '');
         setProgramName(jobToEdit.programName || '');
+        setAdminProcessTag(jobToEdit.adminProcessTag || '');
         setJobType(jobToEdit.jobType || 'Full Time');
         setLocation(jobToEdit.location || '');
         setExperience(jobToEdit.experience || '');
@@ -110,6 +112,7 @@ export default function JobFormModal({
         setCompanyId(companies[0]?.id || '');
         setTitle('');
         setProgramName('');
+        setAdminProcessTag('');
         setJobType('Full Time');
         setLocation('');
         setExperience('');
@@ -243,6 +246,7 @@ export default function JobFormModal({
         interviewSteps: interviewSteps.filter((s) => s.title.trim() !== ''),
         documentsRequired: documentsRequired.filter((d) => d.trim() !== ''),
         lastDate,
+        adminProcessTag,
         status,
       };
 
@@ -337,6 +341,43 @@ export default function JobFormModal({
               value={programName}
               onChangeText={setProgramName}
             />
+
+            <Text style={[styles.label, { marginTop: 10 }]}>Admin Tag 🔒 (Internal Only)</Text>
+            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 4 }}>
+              {[
+                { val: '', label: 'None', bg: '#f8fafc', activeBg: '#334155', border: '#cbd5e1', color: '#475569' },
+                { val: 'Manipal', label: '🏛️ Manipal', bg: '#eff6ff', activeBg: '#1d4ed8', border: '#bfdbfe', color: '#1d4ed8' },
+                { val: 'Cracket', label: '⚡ Cracket', bg: '#f5f3ff', activeBg: '#7c3aed', border: '#ddd6fe', color: '#6d28d9' },
+              ].map((opt) => {
+                const isSelected = (adminProcessTag || '') === opt.val;
+                return (
+                  <TouchableOpacity
+                    key={opt.val || 'none'}
+                    onPress={() => setAdminProcessTag(opt.val)}
+                    activeOpacity={0.8}
+                    style={{
+                      flex: 1,
+                      paddingVertical: 8,
+                      borderRadius: 8,
+                      alignItems: 'center',
+                      borderWidth: isSelected ? 2 : 1,
+                      borderColor: isSelected ? opt.activeBg : opt.border,
+                      backgroundColor: isSelected ? opt.activeBg : opt.bg,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        fontWeight: '800',
+                        color: isSelected ? '#ffffff' : opt.color,
+                      }}
+                    >
+                      {opt.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
 
             <View style={styles.row}>
               <View style={[styles.col, { marginRight: 8 }]}>
