@@ -29,6 +29,8 @@ export const APPLICATION_STATUSES = [
   'Joined in Manipal Training',
   'Joined in Cracket Training',
   'Loan Process Finished',
+  'Loan Process Dropped',
+  'Training Dropped',
   'Closed',
   'Joined Manipal',
   'Rejected',
@@ -43,6 +45,8 @@ export const HR_PIPELINE_STATUSES = [
   'Document Submission',
   'Enrollment',
   'Selected',
+  'Loan Process Dropped',
+  'Training Dropped',
   'Rejected',
 ];
 

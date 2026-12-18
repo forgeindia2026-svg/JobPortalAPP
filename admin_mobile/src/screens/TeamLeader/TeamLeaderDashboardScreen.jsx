@@ -1041,6 +1041,8 @@ export default function TeamLeaderDashboardScreen({ currentUser, onLogout }) {
                 'Joined in Manipal Training',
                 'Joined in Cracket Training',
                 'Loan Process Finished',
+                'Loan Process Dropped',
+                'Training Dropped',
                 'Closed',
                 'Joined Manipal',
                 'Rejected',

@@ -29,6 +29,10 @@ export default function StatusBadge({ status, size = 'normal', app }) {
     bgColor = '#fff7ed';
     textColor = '#ea580c';
     symbol = '●';
+  } else if (s.includes('drop')) {
+    bgColor = '#fff7ed';
+    textColor = '#c2410c';
+    symbol = '⚠';
   } else if (s === 'rejected' || s === 'inactive') {
     bgColor = theme.colors.statusRejectedBg;
     textColor = theme.colors.statusRejected;

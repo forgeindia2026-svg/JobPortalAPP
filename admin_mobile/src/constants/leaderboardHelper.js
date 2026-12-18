@@ -31,7 +31,7 @@ export function getValidApplications(applications = []) {
 export function isApplicationClosed(app) {
   if (!app) return false;
   const s = String(app.status || '').toLowerCase().trim();
-  if (['payment pending', 'unpaid', 'rejected', 'not interested', 'cancelled', 'dropped'].includes(s)) {
+  if (['payment pending', 'unpaid', 'rejected', 'not interested', 'cancelled', 'dropped'].includes(s) || s.includes('drop') || s.includes('reject') || s.includes('cancel')) {
     return false;
   }
   if (s.includes('l1') || s.includes('l2')) return false;
