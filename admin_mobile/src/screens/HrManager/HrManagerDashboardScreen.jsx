@@ -221,6 +221,8 @@ export default function HrManagerDashboardScreen({ currentUser, onLogout }) {
       setUpdatingStatus(true);
       const body = {
         status: newStatus,
+        updatedBy: currentUser?.id || currentUser?._id || '',
+        updatedByRole: currentUser?.role || 'hr_manager',
         updatedByName: currentUser?.name || 'HR Manager',
       };
       if (isRejected) {
@@ -1754,8 +1756,6 @@ export default function HrManagerDashboardScreen({ currentUser, onLogout }) {
                 'Document Submission',
                 'Enrollment',
                 'Selected',
-                'Closed',
-                'Joined Manipal',
                 'Rejected',
               ].map((s) => (
                 <TouchableOpacity

@@ -1,4 +1,5 @@
 import apiClient from './api';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 let memoryCache = null;
 let cacheTime = 0;
@@ -51,6 +52,17 @@ export const applicationService = {
     }
     if (adminNotes !== undefined && adminNotes !== null && adminNotes !== '') payload.adminNotes = adminNotes;
     if (paymentId) payload.paymentId = paymentId;
+    if (!payload.updatedBy || !payload.updatedByRole) {
+      try {
+        const userStr = await AsyncStorage.getItem('@admin_user');
+        const loggedUser = userStr ? JSON.parse(userStr) : null;
+        if (loggedUser) {
+          if (!payload.updatedBy) payload.updatedBy = loggedUser.id || loggedUser._id || '';
+          if (!payload.updatedByRole) payload.updatedByRole = loggedUser.role || '';
+          if (!payload.updatedByName) payload.updatedByName = loggedUser.name || '';
+        }
+      } catch {}
+    }
     const response = await apiClient.put('/api/applications/' + id + '/status', payload);
     return response.data;
   },

@@ -6,6 +6,10 @@ export const CANONICAL_CLOSED_STATUSES = [
   'closed',
   'joined',
   'joined manipal',
+  'joined in manipal training',
+  'joined in cracket training',
+  'joined in cracked training',
+  'loan process finished',
   'converted',
   'hired',
   'enrollment',
@@ -33,6 +37,7 @@ export function isApplicationClosed(app) {
   if (s.includes('l1') || s.includes('l2')) return false;
   return (
     CANONICAL_CLOSED_STATUSES.includes(s) ||
+    s.includes('process finished') ||
     s.includes('select') ||
     s.includes('closed') ||
     s.includes('joined') ||

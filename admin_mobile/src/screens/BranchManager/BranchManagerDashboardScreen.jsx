@@ -288,6 +288,9 @@ export default function BranchManagerDashboardScreen({ currentUser, onLogout }) 
       await apiClient.put(`/api/applications/${selectedApp.id}/status`, {
         status: newStatus,
         notes: statusNotes,
+        updatedBy: currentUser?.id || currentUser?._id || '',
+        updatedByRole: currentUser?.role || 'branch_manager',
+        updatedByName: currentUser?.name || 'Branch Manager',
         interviewDate: newStatus.toLowerCase().includes('interview') ? interviewDate : undefined,
       });
       Alert.alert('Success', `Status updated to "${newStatus}"!`);
@@ -1985,6 +1988,9 @@ export default function BranchManagerDashboardScreen({ currentUser, onLogout }) 
                 'Document Submission',
                 'Enrollment',
                 'Selected',
+                'Joined in Manipal Training',
+                'Joined in Cracket Training',
+                'Loan Process Finished',
                 'Closed',
                 'Joined Manipal',
                 'Rejected',

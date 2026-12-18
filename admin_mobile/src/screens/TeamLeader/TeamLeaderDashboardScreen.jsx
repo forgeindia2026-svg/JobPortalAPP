@@ -196,6 +196,8 @@ export default function TeamLeaderDashboardScreen({ currentUser, onLogout }) {
         notes: statusNotes,
         adminNotes: isRejected ? `Rejected: ${cleanReason}` : statusNotes,
         rejectionReason: isRejected ? cleanReason : '',
+        updatedBy: currentUser?.id || currentUser?._id || '',
+        updatedByRole: currentUser?.role || 'team_leader',
         updatedByName: currentUser?.name || 'Team Leader',
         interviewDate: newStatus.toLowerCase().includes('interview') ? interviewDate : undefined,
       });
@@ -1036,6 +1038,9 @@ export default function TeamLeaderDashboardScreen({ currentUser, onLogout }) {
                 'Document Submission',
                 'Enrollment',
                 'Selected',
+                'Joined in Manipal Training',
+                'Joined in Cracket Training',
+                'Loan Process Finished',
                 'Closed',
                 'Joined Manipal',
                 'Rejected',

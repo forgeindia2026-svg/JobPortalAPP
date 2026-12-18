@@ -5,7 +5,15 @@ export const isCandidateSelected = (status) => {
   if (!status) return false;
   const s = String(status).toLowerCase().trim();
   if (s.includes('l1') || s.includes('l2')) return false;
-  return s.includes('select') || s.includes('closed') || s.includes('joined') || s.includes('hired') || s.includes('convert');
+  return (
+    s.includes('select') ||
+    s.includes('closed') ||
+    s.includes('joined') ||
+    s.includes('hired') ||
+    s.includes('convert') ||
+    s.includes('loan process finished') ||
+    s.includes('process finished')
+  );
 };
 
 export const formatSelectedDate = (app) => {

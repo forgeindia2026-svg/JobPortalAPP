@@ -12,7 +12,8 @@ import {
   Linking,
 } from 'react-native';
 import { theme } from '../../styles/theme';
-import { APPLICATION_STATUSES } from '../../constants/config';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { APPLICATION_STATUSES, HR_PIPELINE_STATUSES, WALLET_APPROVER_ROLES } from '../../constants/config';
 import applicationService from '../../services/applicationService';
 import apiClient from '../../services/api';
 
@@ -22,6 +23,7 @@ export default function UpdateStatusModal({
   application,
   onUpdateStatus,
   onSuccess,
+  userRole,
 }) {
   const [selectedStatus, setSelectedStatus] = useState('');
   const [adminNotes, setAdminNotes] = useState('');
@@ -32,6 +34,23 @@ export default function UpdateStatusModal({
   const [joiningDate, setJoiningDate] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [resolvedRole, setResolvedRole] = useState(userRole || '');
+
+  useEffect(() => {
+    if (userRole) {
+      setResolvedRole(String(userRole).toLowerCase().trim());
+      return;
+    }
+    AsyncStorage.getItem('@admin_user')
+      .then((raw) => {
+        const u = raw ? JSON.parse(raw) : null;
+        if (u?.role) setResolvedRole(String(u.role).toLowerCase().trim());
+      })
+      .catch(() => {});
+  }, [userRole, visible]);
+
+  const canApproveWallet = WALLET_APPROVER_ROLES.includes(resolvedRole);
+  const availableStatuses = canApproveWallet ? APPLICATION_STATUSES : HR_PIPELINE_STATUSES;
 
   useEffect(() => {
     if (application) {
@@ -70,7 +89,8 @@ export default function UpdateStatusModal({
   const isSelectedOrClosed =
     String(selectedStatus || '').toLowerCase().includes('select') ||
     String(selectedStatus || '').toLowerCase().includes('closed') ||
-    String(selectedStatus || '').toLowerCase().includes('join');
+    String(selectedStatus || '').toLowerCase().includes('join') ||
+    String(selectedStatus || '').toLowerCase().includes('process finished');
 
   const isRejectedStatus = String(selectedStatus || '').toLowerCase().trim() === 'rejected';
 
@@ -174,7 +194,7 @@ export default function UpdateStatusModal({
 
             <Text style={styles.label}>Application Status *</Text>
             <View style={styles.statusChipsGrid}>
-              {APPLICATION_STATUSES.map((st) => {
+              {availableStatuses.map((st) => {
                 const isSelected = selectedStatus === st;
                 return (
                   <TouchableOpacity
@@ -190,6 +210,11 @@ export default function UpdateStatusModal({
                 );
               })}
             </View>
+            {!canApproveWallet && (
+              <Text style={{ fontSize: 11, color: '#64748b', marginTop: 4, marginBottom: 6 }}>
+                Note: Joined in Manipal/Cracket Training & Loan Process Finished are approved by Admin / BM / TL.
+              </Text>
+            )}
 
             {/* Rejection Reason (Mandatory when Rejected) */}
             {isRejectedStatus && (

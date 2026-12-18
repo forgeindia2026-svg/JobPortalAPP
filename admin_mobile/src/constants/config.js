@@ -15,6 +15,8 @@ export const APP_CONFIG = {
   VERSION: '1.0.0',
 };
 
+export const WALLET_APPROVER_ROLES = ['admin', 'branch_manager', 'team_leader', 'tl'];
+
 export const APPLICATION_STATUSES = [
   'Applied',
   'Under Review',
@@ -24,8 +26,23 @@ export const APPLICATION_STATUSES = [
   'Document Submission',
   'Enrollment',
   'Selected',
+  'Joined in Manipal Training',
+  'Joined in Cracket Training',
+  'Loan Process Finished',
   'Closed',
   'Joined Manipal',
+  'Rejected',
+];
+
+export const HR_PIPELINE_STATUSES = [
+  'Applied',
+  'Under Review',
+  'Shortlisted',
+  'HR Screening',
+  'Interview Scheduled',
+  'Document Submission',
+  'Enrollment',
+  'Selected',
   'Rejected',
 ];
 

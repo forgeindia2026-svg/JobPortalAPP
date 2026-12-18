@@ -316,7 +316,30 @@ export default function HrAttendanceSalaryScreen({
   };
 
   const handleCheckIn = () => runPunchWithGpsCamera('in');
-  const handleCheckOut = () => runPunchWithGpsCamera('out');
+  const handleCheckOut = async () => {
+    if (myStatus?.reportRequired && !myStatus?.todayReportSubmitted) {
+      const hrLookupId = currentUser?.id || currentUser?._id || currentUser?.referralCode;
+      try {
+        const freshRes = await apiClient.get(`/api/hr-ops/attendance/status?hrId=${encodeURIComponent(hrLookupId)}&month=${selectedMonth}`);
+        const freshData = freshRes.data || {};
+        setMyStatus(freshData);
+        if (freshData.reportRequired && !freshData.todayReportSubmitted) {
+          Alert.alert(
+            'Daily Report Required 📋',
+            `Submit today's ${freshData.requiredReportType || 'Daily Report'} first before checking out.`
+          );
+          return;
+        }
+      } catch {
+        Alert.alert(
+          'Daily Report Required 📋',
+          `Submit today's ${myStatus?.requiredReportType || 'Daily Report'} first before checking out.`
+        );
+        return;
+      }
+    }
+    runPunchWithGpsCamera('out');
+  };
 
   const handleSaveManualAtt = async () => {
     if (!manualModal) return;
@@ -518,13 +541,33 @@ export default function HrAttendanceSalaryScreen({
                 <TouchableOpacity
                   disabled={actionLoading}
                   onPress={myStatus?.checkedIn ? handleCheckOut : handleCheckIn}
-                  style={[styles.punchBtn, { backgroundColor: myStatus?.checkedIn ? '#ef4444' : '#22c55e' }]}
+                  style={[
+                    styles.punchBtn,
+                    {
+                      backgroundColor: myStatus?.checkedIn
+                        ? ((myStatus?.reportRequired && !myStatus?.todayReportSubmitted) ? '#fffbeb' : '#ef4444')
+                        : '#22c55e',
+                      borderWidth: (myStatus?.checkedIn && myStatus?.reportRequired && !myStatus?.todayReportSubmitted) ? 1.5 : 0,
+                      borderColor: '#f59e0b',
+                    },
+                  ]}
                 >
-                  <Text style={[styles.punchBtnText, { color: myStatus?.checkedIn ? '#fff' : '#052e16' }]}>
+                  <Text
+                    style={[
+                      styles.punchBtnText,
+                      {
+                        color: myStatus?.checkedIn
+                          ? ((myStatus?.reportRequired && !myStatus?.todayReportSubmitted) ? '#b45309' : '#fff')
+                          : '#052e16',
+                      },
+                    ]}
+                  >
                     {actionLoading
                       ? 'Please wait...'
                       : myStatus?.checkedIn
-                        ? '🔴 Logout / Check Out Now'
+                        ? ((myStatus?.reportRequired && !myStatus?.todayReportSubmitted)
+                          ? `🔒 Submit ${myStatus?.requiredReportType || 'Daily Report'} to Check Out`
+                          : '🔴 Logout / Check Out Now')
                         : myStatus?.todayRecord?.checkOutAt
                           ? '🟢 Re-Login / Check In'
                           : '🟢 Login / Check In Now'}
