@@ -381,10 +381,12 @@ export default function HrOverviewScreen({ currentUser, onNavigateTab, isSalaryH
   );
 
   const selectedCount = useMemo(
-    () =>
-      applications.filter((a) =>
-        ['Selected', 'Converted', 'Hired'].includes(a.status)
-      ).length,
+    () => applications.filter(isApplicationSelected).length,
+    [applications]
+  );
+
+  const closedCount = useMemo(
+    () => applications.filter(isApplicationClosed).length,
     [applications]
   );
 
@@ -1025,7 +1027,7 @@ export default function HrOverviewScreen({ currentUser, onNavigateTab, isSalaryH
               </TouchableOpacity>
             </View>
 
-            {/* Row 3: Selected & Rejected */}
+            {/* Row 3: Selected & Closed */}
             <View style={styles.kpiRow}>
               <TouchableOpacity
                 style={[styles.kpiCard, { borderLeftColor: '#059669', backgroundColor: '#ecfdf5' }]}
@@ -1042,16 +1044,16 @@ export default function HrOverviewScreen({ currentUser, onNavigateTab, isSalaryH
               </TouchableOpacity>
 
               <TouchableOpacity
-                style={[styles.kpiCard, { borderLeftColor: '#ef4444', backgroundColor: '#fef2f2' }]}
-                onPress={() => onNavigateTab && onNavigateTab('applied', 'Rejected')}
+                style={[styles.kpiCard, { borderLeftColor: '#4f46e5', backgroundColor: '#eef2ff' }]}
+                onPress={() => onNavigateTab && onNavigateTab('applied', 'Closed')}
                 activeOpacity={0.7}
               >
-                <View style={[styles.kpiIconCircle, { backgroundColor: '#fecaca' }]}>
-                  <Text style={{ fontSize: 17, color: '#b91c1c', fontWeight: '900' }}>✕</Text>
+                <View style={[styles.kpiIconCircle, { backgroundColor: '#e0e7ff' }]}>
+                  <Text style={{ fontSize: 17 }}>🤝</Text>
                 </View>
                 <View style={styles.kpiTextContainer}>
-                  <Text style={styles.kpiVal}>{rejectedCount}</Text>
-                  <Text style={styles.kpiLabel}>Rejected</Text>
+                  <Text style={styles.kpiVal}>{closedCount}</Text>
+                  <Text style={styles.kpiLabel}>Closed</Text>
                 </View>
               </TouchableOpacity>
             </View>
@@ -1126,7 +1128,7 @@ export default function HrOverviewScreen({ currentUser, onNavigateTab, isSalaryH
               </TouchableOpacity>
             </View>
 
-            {/* Row 3d: Training Dropped */}
+            {/* Row 3d: Training Dropped & Rejected */}
             <View style={styles.kpiRow}>
               <TouchableOpacity
                 style={[styles.kpiCard, { borderLeftColor: '#d97706', backgroundColor: '#fffbeb' }]}
@@ -1141,6 +1143,20 @@ export default function HrOverviewScreen({ currentUser, onNavigateTab, isSalaryH
                     {applications.filter((a) => String(a.status || '').toLowerCase().trim() === 'training dropped').length}
                   </Text>
                   <Text style={styles.kpiLabel} numberOfLines={2}>Training Dropped</Text>
+                </View>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.kpiCard, { borderLeftColor: '#ef4444', backgroundColor: '#fef2f2' }]}
+                onPress={() => onNavigateTab && onNavigateTab('applied', 'Rejected')}
+                activeOpacity={0.7}
+              >
+                <View style={[styles.kpiIconCircle, { backgroundColor: '#fecaca' }]}>
+                  <Text style={{ fontSize: 17, color: '#b91c1c', fontWeight: '900' }}>✕</Text>
+                </View>
+                <View style={styles.kpiTextContainer}>
+                  <Text style={styles.kpiVal}>{rejectedCount}</Text>
+                  <Text style={styles.kpiLabel}>Rejected</Text>
                 </View>
               </TouchableOpacity>
             </View>

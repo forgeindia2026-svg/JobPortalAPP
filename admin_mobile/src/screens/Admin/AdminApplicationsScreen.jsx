@@ -18,6 +18,7 @@ import {
 } from 'react-native';
 import StatusBadge from '../../components/common/StatusBadge';
 import FicClosedSeal, { isCandidateSelected } from '../../components/common/FicClosedSeal';
+import { isApplicationSelected, isApplicationClosed } from '../../constants/leaderboardHelper';
 import UpdateStatusModal from '../../components/modals/UpdateStatusModal';
 import ChangeJobModal from '../../components/modals/ChangeJobModal';
 import ScheduleInterviewModal from '../../components/modals/ScheduleInterviewModal';
@@ -637,8 +638,9 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
           const procStatuses = ['applied', 'shortlisted', 'follow up', 'under review', 'hr screening', 'processing', 'pending'];
           if (!procStatuses.includes(s) || s.includes('interview') || s.includes('document')) return false;
         } else if (f === 'selected') {
-          const selStatuses = ['selected', 'converted'];
-          if (!selStatuses.includes(s)) return false;
+          if (!isApplicationSelected(app)) return false;
+        } else if (f === 'closed') {
+          if (!isApplicationClosed(app)) return false;
         } else if (f === 'document submission' || f === 'document') {
           const TERMINAL = ['rejected', 'not interested', 'cancelled', 'loan process dropped', 'training dropped', 'selected', 'closed', 'joined', 'joined manipal', 'converted', 'hired', 'enrollment'];
           if (TERMINAL.includes(s) || s.includes('reject') || s.includes('drop') || s.includes('select') || s.includes('close') || s.includes('join')) return false;

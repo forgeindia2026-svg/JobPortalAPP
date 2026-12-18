@@ -18,6 +18,7 @@ import hrService from '../../services/hrService';
 import applicationService from '../../services/applicationService';
 import { extractOffer } from '../OffersTargets/OfferLettersScreen';
 import FicClosedSeal, { isCandidateSelected } from '../../components/common/FicClosedSeal';
+import { isApplicationSelected, isApplicationClosed } from '../../constants/leaderboardHelper';
 
 const STATUS_OPTIONS = [
   'All',
@@ -209,7 +210,13 @@ export default function HrAppliedScreen({ currentUser, initialFilter = 'All', pa
       if (statusFilter && statusFilter.toLowerCase() !== 'all') {
         const s = String(app.status || '').toLowerCase().trim();
         const f = statusFilter.toLowerCase().trim();
-        if (s !== f && !s.includes(f)) return false;
+        if (f === 'selected') {
+          if (!isApplicationSelected(app)) return false;
+        } else if (f === 'closed') {
+          if (!isApplicationClosed(app)) return false;
+        } else if (s !== f && !s.includes(f)) {
+          return false;
+        }
       }
 
       // 3. Search query

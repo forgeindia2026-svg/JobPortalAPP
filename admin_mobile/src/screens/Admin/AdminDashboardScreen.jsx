@@ -364,10 +364,7 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab, curren
 
   // Selected Count
   const selectedCount = useMemo(() => {
-    return validApplications.filter((a) => {
-      const s = String(a.status || '').toLowerCase().trim();
-      return !s.includes('l1') && !s.includes('l2') && ['selected', 'converted', 'final selected'].includes(s);
-    }).length;
+    return validApplications.filter(isApplicationSelected).length;
   }, [validApplications]);
 
   // Rejected Count
@@ -1078,6 +1075,18 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab, curren
       valueColor: '#064e3b',
       labelColor: '#064e3b',
       onPress: () => onNavigateTab && onNavigateTab('applications', 'Selected'),
+    },
+    {
+      id: 'closed',
+      iconText: '🤝',
+      value: validApplications.filter(isApplicationClosed).length,
+      label: 'Closed',
+      bg: '#eef2ff',
+      border: '#a5b4fc',
+      iconBg: '#e0e7ff',
+      valueColor: '#312e81',
+      labelColor: '#312e81',
+      onPress: () => onNavigateTab && onNavigateTab('applications', 'Closed'),
     },
     {
       id: 'rejected',

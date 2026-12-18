@@ -32,6 +32,8 @@ import {
   getRecentMonthOptions,
   getActiveDateRangeSubtext,
   computeBranchLeaderboardStats,
+  isApplicationSelected,
+  isApplicationClosed,
 } from '../../constants/leaderboardHelper';
 
 const BANK_BRAND_STYLES = {
@@ -328,7 +330,9 @@ export default function HrManagerDashboardScreen({ currentUser, onLogout }) {
         const isDoc = s.includes('document') || ['under review', 'offer released', 'onboarding'].includes(s);
         const isRej = ['rejected', 'not interested', 'cancelled'].includes(s);
         if (f === 'selected') {
-          if (!isSel) return false;
+          if (!isApplicationSelected(app)) return false;
+        } else if (f === 'closed') {
+          if (!isApplicationClosed(app)) return false;
         } else if (f === 'interview') {
           if (!isInt) return false;
         } else if (f === 'processing' || f === 'in_screening') {
@@ -691,8 +695,24 @@ export default function HrManagerDashboardScreen({ currentUser, onLogout }) {
                   activeOpacity={0.8}
                 >
                   <Text style={[styles.kpiLabel, { color: '#166534' }]}>Selected</Text>
-                  <Text style={[styles.kpiValue, { color: '#14532d' }]}>{kpis.selectedCandidates || 0}</Text>
-                  <Text style={styles.kpiSub}>Hired candidates</Text>
+                  <Text style={[styles.kpiValue, { color: '#14532d' }]}>{applications.filter(isApplicationSelected).length}</Text>
+                  <Text style={styles.kpiSub}>Selected candidates</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.kpiCard, { backgroundColor: '#eef2ff', borderColor: '#c7d2fe', borderTopColor: '#4f46e5', borderTopWidth: 4 }]}
+                  onPress={() => {
+                    setBranchFilter('all');
+                    setStatusFilter('closed');
+                    setDateFilter('all');
+                    setAppSearch('');
+                    setActiveTab('applied');
+                  }}
+                  activeOpacity={0.8}
+                >
+                  <Text style={[styles.kpiLabel, { color: '#312e81' }]}>Closed</Text>
+                  <Text style={[styles.kpiValue, { color: '#312e81' }]}>{applications.filter(isApplicationClosed).length}</Text>
+                  <Text style={styles.kpiSub}>Joined Manipal / Cracket</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
@@ -1255,7 +1275,8 @@ export default function HrManagerDashboardScreen({ currentUser, onLogout }) {
                     { key: 'applied', label: 'Applied' },
                     { key: 'shortlisted', label: 'Shortlisted' },
                     { key: 'interview', label: 'Interview Scheduled' },
-                    { key: 'selected', label: 'Selected / Placed' },
+                    { key: 'selected', label: 'Selected' },
+                    { key: 'closed', label: 'Closed' },
                     { key: 'rejected', label: 'Rejected' },
                   ].map((s) => (
                     <TouchableOpacity
