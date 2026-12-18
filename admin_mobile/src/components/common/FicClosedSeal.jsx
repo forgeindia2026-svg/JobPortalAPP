@@ -5,7 +5,7 @@ export const isCandidateSelectedOnly = (status) => {
   if (!status) return false;
   const s = String(status).toLowerCase().trim();
   if (s.includes('l1') || s.includes('l2') || s.includes('drop') || s.includes('reject') || s.includes('cancel')) return false;
-  return ['selected', 'final selected'].includes(s) || s.includes('select');
+  return ['selected', 'final selected', 'loan process finished'].includes(s) || s.includes('select');
 };
 
 export const isCandidateClosed = (status) => {
