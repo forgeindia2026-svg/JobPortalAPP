@@ -514,7 +514,7 @@ export default function HrAttendanceSalaryScreen({
                   <Text style={styles.heroTimeText}>Hrs: {formatDuration(myStatus?.todayRecord?.totalMinutes)}</Text>
                 </View>
 
-                {!myStatus?.checkedIn && (
+                {!myStatus?.checkedIn && !myStatus?.checkedOut && !myStatus?.todayRecord?.checkOutAt && (
                   <View style={styles.modeRow}>
                     {['Office', 'Work From Home'].map((mode) => (
                       <TouchableOpacity
@@ -538,41 +538,52 @@ export default function HrAttendanceSalaryScreen({
                   onChangeText={setPunchNote}
                 />
 
-                <TouchableOpacity
-                  disabled={actionLoading}
-                  onPress={myStatus?.checkedIn ? handleCheckOut : handleCheckIn}
-                  style={[
-                    styles.punchBtn,
-                    {
-                      backgroundColor: myStatus?.checkedIn
-                        ? ((myStatus?.reportRequired && !myStatus?.todayReportSubmitted) ? '#fffbeb' : '#ef4444')
-                        : '#22c55e',
-                      borderWidth: (myStatus?.checkedIn && myStatus?.reportRequired && !myStatus?.todayReportSubmitted) ? 1.5 : 0,
-                      borderColor: '#f59e0b',
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.punchBtnText,
-                      {
-                        color: myStatus?.checkedIn
-                          ? ((myStatus?.reportRequired && !myStatus?.todayReportSubmitted) ? '#b45309' : '#fff')
-                          : '#052e16',
-                      },
-                    ]}
-                  >
-                    {actionLoading
-                      ? 'Please wait...'
-                      : myStatus?.checkedIn
-                        ? ((myStatus?.reportRequired && !myStatus?.todayReportSubmitted)
-                          ? `🔒 Submit ${myStatus?.requiredReportType || 'Daily Report'} to Check Out`
-                          : '🔴 Logout / Check Out Now')
-                        : myStatus?.todayRecord?.checkOutAt
-                          ? '🟢 Re-Login / Check In'
-                          : '🟢 Login / Check In Now'}
-                  </Text>
-                </TouchableOpacity>
+                {(() => {
+                  const isCheckedOutToday = !myStatus?.checkedIn && Boolean(myStatus?.checkedOut || myStatus?.todayRecord?.checkOutAt);
+                  return (
+                    <TouchableOpacity
+                      disabled={actionLoading || isCheckedOutToday}
+                      onPress={myStatus?.checkedIn ? handleCheckOut : handleCheckIn}
+                      style={[
+                        styles.punchBtn,
+                        {
+                          backgroundColor: isCheckedOutToday
+                            ? 'rgba(255, 255, 255, 0.14)'
+                            : myStatus?.checkedIn
+                              ? ((myStatus?.reportRequired && !myStatus?.todayReportSubmitted) ? '#fffbeb' : '#ef4444')
+                              : '#22c55e',
+                          borderWidth: isCheckedOutToday
+                            ? 1
+                            : (myStatus?.checkedIn && myStatus?.reportRequired && !myStatus?.todayReportSubmitted) ? 1.5 : 0,
+                          borderColor: isCheckedOutToday ? 'rgba(148, 163, 184, 0.45)' : '#f59e0b',
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.punchBtnText,
+                          {
+                            color: isCheckedOutToday
+                              ? '#cbd5e1'
+                              : myStatus?.checkedIn
+                                ? ((myStatus?.reportRequired && !myStatus?.todayReportSubmitted) ? '#b45309' : '#fff')
+                                : '#052e16',
+                          },
+                        ]}
+                      >
+                        {actionLoading
+                          ? 'Please wait...'
+                          : isCheckedOutToday
+                            ? '✓ Checked Out for Today'
+                            : myStatus?.checkedIn
+                              ? ((myStatus?.reportRequired && !myStatus?.todayReportSubmitted)
+                                ? `🔒 Submit ${myStatus?.requiredReportType || 'Daily Report'} to Check Out`
+                                : '🔴 Logout / Check Out Now')
+                              : '🟢 Login / Check In Now'}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })()}
               </View>
 
               {/* Monthly Stats */}

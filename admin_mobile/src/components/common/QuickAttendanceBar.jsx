@@ -266,13 +266,13 @@ export default function QuickAttendanceBar({ currentUser, onOpenFullAttendance }
         </View>
 
         <TouchableOpacity
-          disabled={checkedIn}
+          disabled={checkedIn || checkedOut}
           onPress={() => setWorkMode((m) => (m === 'Office' ? 'Work From Home' : 'Office'))}
           style={[styles.pillMode, isWfh ? styles.pillWfh : styles.pillOffice]}
           activeOpacity={0.75}
         >
           <Text style={[styles.pillModeText, isWfh ? { color: '#1d4ed8' } : { color: '#047857' }]}>
-            {isWfh ? '🏠 WFH' : '🏢 OFFICE'}{!checkedIn ? ' ⇄' : ''}
+            {isWfh ? '🏠 WFH' : '🏢 OFFICE'}{!checkedIn && !checkedOut ? ' ⇄' : ''}
           </Text>
         </TouchableOpacity>
 
@@ -292,13 +292,13 @@ export default function QuickAttendanceBar({ currentUser, onOpenFullAttendance }
       {/* Main Split IN / CHECK OUT Row */}
       <View style={styles.splitBar}>
         <TouchableOpacity
-          disabled={checkedIn || actionLoading}
+          disabled={checkedIn || checkedOut || actionLoading}
           onPress={() => runPunchWithGpsCamera('in')}
-          style={[styles.inBtn, checkedIn ? styles.inBtnDisabled : styles.inBtnActive]}
+          style={[styles.inBtn, (checkedIn || checkedOut) ? styles.inBtnDisabled : styles.inBtnActive]}
           activeOpacity={0.85}
         >
-          <Text style={[styles.inBtnText, checkedIn && { color: '#94a3b8' }]}>
-            ✓ {checkedOut ? 'RE-IN' : 'IN'}
+          <Text style={[styles.inBtnText, (checkedIn || checkedOut) && { color: '#94a3b8' }]}>
+            ✓ {checkedOut ? 'CHECKED OUT' : 'IN'}
           </Text>
         </TouchableOpacity>
 
