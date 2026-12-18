@@ -1,18 +1,15 @@
 // Canonical calculation of HR leaderboard stats across all roles & screens
 // Eliminates data discrepancies between Admin, HR, HR Manager, TL, and Branch Manager
 
-export const CANONICAL_CLOSED_STATUSES = [
+export const CANONICAL_SELECTED_STATUSES = [
   'selected',
-  'closed',
-  'joined',
-  'joined manipal',
+  'final selected',
+];
+
+export const CANONICAL_CLOSED_STATUSES = [
   'joined in manipal training',
   'joined in cracket training',
   'joined in cracked training',
-  'loan process finished',
-  'converted',
-  'hired',
-  'enrollment',
 ];
 
 /**
@@ -26,32 +23,34 @@ export function getValidApplications(applications = []) {
 }
 
 /**
- * Check if an application status indicates selected / closed
+ * Check if an application status is strictly Selected (not L1/L2 and not yet Closed/Joined)
+ */
+export function isApplicationSelected(app) {
+  if (!app) return false;
+  const s = String(app.status || '').toLowerCase().trim();
+  if (!s || s.includes('l1') || s.includes('l2') || s.includes('drop') || s.includes('reject') || s.includes('cancel') || s.includes('not interested')) {
+    return false;
+  }
+  return CANONICAL_SELECTED_STATUSES.includes(s) || s.includes('select');
+}
+
+/**
+ * Check if an application status indicates actual Closure (Joined in Manipal Training or Joined in Cracket Training only)
  */
 export function isApplicationClosed(app) {
   if (!app) return false;
   const s = String(app.status || '').toLowerCase().trim();
-  if (['payment pending', 'unpaid', 'rejected', 'not interested', 'cancelled', 'dropped'].includes(s) || s.includes('drop') || s.includes('reject') || s.includes('cancel')) {
+  if (!s || s.includes('drop') || s.includes('reject') || s.includes('cancel') || s.includes('not interested')) {
     return false;
   }
-  if (s.includes('l1') || s.includes('l2')) return false;
-  return (
-    CANONICAL_CLOSED_STATUSES.includes(s) ||
-    s.includes('process finished') ||
-    s.includes('select') ||
-    s.includes('closed') ||
-    s.includes('joined') ||
-    s.includes('hired') ||
-    s.includes('convert') ||
-    s.includes('enroll')
-  );
+  return CANONICAL_CLOSED_STATUSES.includes(s);
 }
 
 /**
  * Compute HR Leaderboard Stats (Sourced & Closed) consistently
  * Counts HR's direct candidate applications only (partner applications are counted separately on Partner Leaderboard)
  */
-export function computeHrLeaderboardStats(hrs = [], applications = [], closedApplications = null) {
+export function computeHrLeaderboardStats(hrs = [], applications = [], closedApplications = null, allAgents = []) {
   const validApps = getValidApplications(applications);
   const validClosedApps = closedApplications ? getValidApplications(closedApplications) : validApps;
 
@@ -62,25 +61,47 @@ export function computeHrLeaderboardStats(hrs = [], applications = [], closedApp
 
   return cleanHrs.map((hr) => {
     const hrCode = String(hr.referralCode || '').toLowerCase().trim();
-    const matchCodes = [hrCode].filter(Boolean);
+    const hrId = String(hr.id || hr._id || '').trim();
+    const fromHr = Array.isArray(hr.agentCodes) ? hr.agentCodes.map((c) => String(c).toLowerCase().trim()) : [];
+    const fromAll = (allAgents || [])
+      .filter((ag) => hrId && String(ag.parentHrId || '').trim() === hrId && ag.referralCode)
+      .map((ag) => String(ag.referralCode).toLowerCase().trim());
+    const agentCodeSet = new Set([...fromHr, ...fromAll].filter((c) => c && c !== hrCode));
 
     const hrApps = validApps.filter((a) => {
       const ref = String(a.referredBy || '').toLowerCase().trim();
-      return matchCodes.includes(ref);
+      return (hrCode && ref === hrCode) || agentCodeSet.has(ref);
     });
 
-    const hrClosed = validClosedApps.filter((a) => {
-      const ref = String(a.referredBy || '').toLowerCase().trim();
-      return matchCodes.includes(ref);
-    });
+    const directSelectedApps = validClosedApps.filter(
+      (a) => hrCode && String(a.referredBy || '').toLowerCase().trim() === hrCode && isApplicationSelected(a)
+    );
+    const agentSelectedApps = validClosedApps.filter(
+      (a) => agentCodeSet.has(String(a.referredBy || '').toLowerCase().trim()) && isApplicationSelected(a)
+    );
+    const selectedApps = [...directSelectedApps, ...agentSelectedApps];
 
-    const closedApps = hrClosed.filter(isApplicationClosed);
+    const directClosedApps = validClosedApps.filter(
+      (a) => hrCode && String(a.referredBy || '').toLowerCase().trim() === hrCode && isApplicationClosed(a)
+    );
+    const agentClosedApps = validClosedApps.filter(
+      (a) => agentCodeSet.has(String(a.referredBy || '').toLowerCase().trim()) && isApplicationClosed(a)
+    );
+    const closedApps = [...directClosedApps, ...agentClosedApps];
 
     let earliestSourcedTime = Infinity;
     hrApps.forEach((a) => {
       const d = getApplicationDate(a);
       if (d && d.getTime() < earliestSourcedTime) {
         earliestSourcedTime = d.getTime();
+      }
+    });
+
+    let earliestSelectedTime = Infinity;
+    selectedApps.forEach((a) => {
+      const d = getApplicationSelectedDate(a);
+      if (d && d.getTime() < earliestSelectedTime) {
+        earliestSelectedTime = d.getTime();
       }
     });
 
@@ -96,10 +117,17 @@ export function computeHrLeaderboardStats(hrs = [], applications = [], closedApp
       ...hr,
       name: hr.name || hr.hrName || 'Executive HR',
       totalSourced: hrApps.length,
+      directSelected: directSelectedApps.length,
+      agentSelected: agentSelectedApps.length,
+      totalSelected: selectedApps.length,
+      directClosed: directClosedApps.length,
+      agentClosed: agentClosedApps.length,
       totalClosed: closedApps.length,
       applications: hrApps,
+      selectedApplications: selectedApps,
       closedApplications: closedApps,
       earliestSourcedTime,
+      earliestSelectedTime,
       earliestClosedTime,
     };
   });
@@ -131,14 +159,17 @@ export function computePartnerLeaderboardStats(partners = [], applications = [],
       return (pCode && ref === pCode) || (pCode && agentCode === pCode);
     });
 
+    const selectedApps = partnerClosed.filter(isApplicationSelected);
     const closedApps = partnerClosed.filter(isApplicationClosed);
 
     return {
       ...partner,
       name: partner.name || 'Partner',
       totalSourced: partnerApps.length,
+      totalSelected: selectedApps.length,
       totalClosed: closedApps.length,
       applications: partnerApps,
+      selectedApplications: selectedApps,
       closedApplications: closedApps,
     };
   });
@@ -162,9 +193,17 @@ export function getApplicationDate(app) {
   return isNaN(d.getTime()) ? null : d;
 }
 
+export function getApplicationSelectedDate(app) {
+  if (!app) return null;
+  const raw = app.selectedAt || app.statusUpdatedAt || app.updatedAt || app.appliedAt || app.createdAt;
+  if (!raw) return null;
+  const d = new Date(raw);
+  return isNaN(d.getTime()) ? null : d;
+}
+
 export function getApplicationClosedDate(app) {
   if (!app) return null;
-  const raw = app.selectedAt || app.closedAt || app.joinedAt || app.statusUpdatedAt || app.updatedAt || app.appliedAt || app.createdAt;
+  const raw = app.closedAt || app.selectedAt || app.joinedAt || app.statusUpdatedAt || app.updatedAt || app.appliedAt || app.createdAt;
   if (!raw) return null;
   const d = new Date(raw);
   return isNaN(d.getTime()) ? null : d;
@@ -237,6 +276,48 @@ export function filterClosedApplicationsByDate(applications = [], filterId = 'ov
 
   return applications.filter((app) => {
     const appDate = getApplicationClosedDate(app);
+    if (!appDate) return filterId === 'overall';
+
+    switch (filterId) {
+      case 'today':
+        return appDate >= startOfToday && appDate <= endOfToday;
+      case 'yesterday':
+        return appDate >= startOfYesterday && appDate <= endOfYesterday;
+      case 'last_7_days':
+        return appDate >= startOf7Days && appDate <= endOfToday;
+      case 'this_month':
+        return appDate >= startOfThisMonth && appDate <= endOfThisMonth;
+      case 'last_month':
+        return appDate >= startOfLastMonth && appDate <= endOfLastMonth;
+      case 'month_wise': {
+        if (!selectedMonthYear) return true;
+        const [targetYear, targetMonth] = selectedMonthYear.split('-').map(Number);
+        if (!targetYear || !targetMonth) return true;
+        return appDate.getFullYear() === targetYear && (appDate.getMonth() + 1) === targetMonth;
+      }
+      default:
+        return true;
+    }
+  });
+}
+
+export function filterSelectedApplicationsByDate(applications = [], filterId = 'overall', selectedMonthYear = '') {
+  if (!Array.isArray(applications) || applications.length === 0) return [];
+  if (!filterId || filterId === 'overall') return applications;
+
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+  const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+  const startOfYesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 0, 0, 0, 0);
+  const endOfYesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 23, 59, 59, 999);
+  const startOf7Days = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6, 0, 0, 0, 0);
+  const startOfThisMonth = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
+  const endOfThisMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
+  const startOfLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1, 0, 0, 0, 0);
+  const endOfLastMonth = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999);
+
+  return applications.filter((app) => {
+    const appDate = getApplicationSelectedDate(app);
     if (!appDate) return filterId === 'overall';
 
     switch (filterId) {

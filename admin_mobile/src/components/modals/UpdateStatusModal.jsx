@@ -61,6 +61,15 @@ export default function UpdateStatusModal({
       let oCtc = application.offeredCtc || '';
       let oDate = application.offerJoiningDate || '';
       let oSelected = application.selectedDate || application.selectionDate || '';
+      if (!oSelected && (application.selectedAt || application.closedAt)) {
+        const sd = new Date(application.selectedAt || application.closedAt);
+        if (!isNaN(sd.getTime())) {
+          const sy = sd.getFullYear();
+          const sm = String(sd.getMonth() + 1).padStart(2, '0');
+          const sday = String(sd.getDate()).padStart(2, '0');
+          oSelected = `${sy}-${sm}-${sday}`;
+        }
+      }
 
       const notesStr = application.adminNotes || '';
       if (typeof notesStr === 'string') {

@@ -27,12 +27,15 @@ import {
   computeHrLeaderboardStats,
   LEADERBOARD_DATE_FILTERS,
   filterApplicationsByDate,
+  filterSelectedApplicationsByDate,
   filterClosedApplicationsByDate,
   getRecentMonthOptions,
   getActiveDateRangeSubtext,
   computeBranchLeaderboardStats,
   filterApplicationsByProcess,
   isTrainingProcessApp,
+  isApplicationSelected,
+  isApplicationClosed,
 } from '../../constants/leaderboardHelper';
 
 const avatarGradients = [
@@ -190,6 +193,11 @@ export default function HrOverviewScreen({ currentUser, onNavigateTab, isSalaryH
     return filterApplicationsByProcess(dateFilteredLeaderboardApps, leaderboardProcessFilter);
   }, [dateFilteredLeaderboardApps, leaderboardProcessFilter]);
 
+  const filteredSelectedApps = useMemo(() => {
+    const byDate = filterSelectedApplicationsByDate(allApps, leaderboardDateFilter, leaderboardCustomMonth);
+    return filterApplicationsByProcess(byDate, leaderboardProcessFilter);
+  }, [allApps, leaderboardDateFilter, leaderboardCustomMonth, leaderboardProcessFilter]);
+
   const filteredClosedApps = useMemo(() => {
     const byDate = filterClosedApplicationsByDate(allApps, leaderboardDateFilter, leaderboardCustomMonth);
     return filterApplicationsByProcess(byDate, leaderboardProcessFilter);
@@ -198,15 +206,19 @@ export default function HrOverviewScreen({ currentUser, onNavigateTab, isSalaryH
   const hrStatsList = useMemo(() => {
     if (isPartner) return []; // Partners don't need HR leaderboard data
     const list = leaderboardHrs.length > 0 ? leaderboardHrs : (currentUser ? [currentUser] : []);
-    return computeHrLeaderboardStats(
-      list.filter(h => h.name !== '__FOLLOW_UP_HR_MARKER__' && !String(h.email || '').startsWith('fu_')),
-      filteredLeaderboardApps,
-      filteredClosedApps
-    );
-  }, [leaderboardHrs, filteredLeaderboardApps, filteredClosedApps, currentUser, isPartner]);
+    const cleanList = list.filter(h => h.name !== '__FOLLOW_UP_HR_MARKER__' && !String(h.email || '').startsWith('fu_'));
+    const base = computeHrLeaderboardStats(cleanList, filteredLeaderboardApps, filteredClosedApps);
+    const selStats = computeHrLeaderboardStats(cleanList, filteredLeaderboardApps, filteredSelectedApps);
+    const selMap = new Map(selStats.map((s) => [s.id || s.referralCode, s.totalSelected || 0]));
+    return base.map((b) => ({ ...b, totalSelected: selMap.get(b.id || b.referralCode) ?? 0 }));
+  }, [leaderboardHrs, filteredLeaderboardApps, filteredClosedApps, filteredSelectedApps, currentUser, isPartner]);
 
   const hrTopSourcers = useMemo(() => {
     return [...hrStatsList].sort((a, b) => b.totalSourced - a.totalSourced);
+  }, [hrStatsList]);
+
+  const hrTopSelected = useMemo(() => {
+    return [...hrStatsList].sort((a, b) => b.totalSelected - a.totalSelected);
   }, [hrStatsList]);
 
   const hrTopClosers = useMemo(() => {
@@ -268,6 +280,10 @@ export default function HrOverviewScreen({ currentUser, onNavigateTab, isSalaryH
       const s = String(app.status || '').toLowerCase().trim();
       return s !== 'payment pending' && s !== 'unpaid';
     });
+    const validSelectedApps = (filteredSelectedApps || []).filter(app => {
+      const s = String(app.status || '').toLowerCase().trim();
+      return s !== 'payment pending' && s !== 'unpaid';
+    });
     const validClosedApps = (filteredClosedApps || []).filter(app => {
       const s = String(app.status || '').toLowerCase().trim();
       return s !== 'payment pending' && s !== 'unpaid';
@@ -280,28 +296,34 @@ export default function HrOverviewScreen({ currentUser, onNavigateTab, isSalaryH
         const candRef = String(app.candidateDetails?.referredBy || '').toLowerCase().trim();
         return code && (ref === code || candRef === code);
       });
+      const agentSelectedApps = validSelectedApps.filter(app => {
+        const ref = String(app.referredBy || '').toLowerCase().trim();
+        const candRef = String(app.candidateDetails?.referredBy || '').toLowerCase().trim();
+        return code && (ref === code || candRef === code);
+      });
       const agentClosedApps = validClosedApps.filter(app => {
         const ref = String(app.referredBy || '').toLowerCase().trim();
         const candRef = String(app.candidateDetails?.referredBy || '').toLowerCase().trim();
         return code && (ref === code || candRef === code);
       });
-      const closedApps = agentClosedApps.filter(app => {
-        const s = String(app.status || '').toLowerCase().trim();
-        if (['payment pending', 'unpaid', 'rejected', 'not interested', 'cancelled', 'dropped'].includes(s)) return false;
-        if (s.includes('l1') || s.includes('l2')) return false;
-        return s.includes('select') || s.includes('closed') || s.includes('joined') || s.includes('hired') || s.includes('convert') || s.includes('enroll');
-      });
+      const selectedApps = agentSelectedApps.filter(isApplicationSelected);
+      const closedApps = agentClosedApps.filter(isApplicationClosed);
       return {
         ...agent,
         name: agent.name || 'Partner Executive',
         totalSourced: agentApps.length,
+        totalSelected: selectedApps.length,
         totalClosed: closedApps.length
       };
     });
-  }, [isPartner, leaderboardAgents, filteredLeaderboardApps, filteredClosedApps, currentUser]);
+  }, [isPartner, leaderboardAgents, filteredLeaderboardApps, filteredSelectedApps, filteredClosedApps, currentUser]);
 
   const partnerTopSourcers = useMemo(() => {
     return [...partnerStatsList].sort((a, b) => b.totalSourced - a.totalSourced);
+  }, [partnerStatsList]);
+
+  const partnerTopSelected = useMemo(() => {
+    return [...partnerStatsList].sort((a, b) => b.totalSelected - a.totalSelected);
   }, [partnerStatsList]);
 
   const partnerTopClosers = useMemo(() => {
@@ -309,6 +331,7 @@ export default function HrOverviewScreen({ currentUser, onNavigateTab, isSalaryH
   }, [partnerStatsList]);
 
   const activeTopSourcers = isPartner ? partnerTopSourcers : hrTopSourcers;
+  const activeTopSelected = isPartner ? partnerTopSelected : hrTopSelected;
   const activeTopClosers = isPartner ? partnerTopClosers : hrTopClosers;
   const entityLabel = isPartner ? 'Partners' : isWfhUser ? 'WFH HRs' : 'HRs';
 
@@ -882,64 +905,64 @@ export default function HrOverviewScreen({ currentUser, onNavigateTab, isSalaryH
 
           {/* 1. 🏢 Branch Top Applications Received */}
           {(!isWfhUser || branchLeaderboardStats.length > 0) && (
-          <View style={styles.webBoardCard}>
-            <View style={styles.webBoardHeader}>
-              <Text style={styles.webBoardTitle}>
-                🏢 Branch Top Applications{' '}
-                <Text style={styles.webBoardCountPill}>({branchLeaderboardStats.length} Branches)</Text>
-              </Text>
-              <Text style={styles.webBoardSub}>{activeRangeSubtext} • Ranked by applications received across branches</Text>
-            </View>
+            <View style={styles.webBoardCard}>
+              <View style={styles.webBoardHeader}>
+                <Text style={styles.webBoardTitle}>
+                  🏢 Branch Top Applications{' '}
+                  <Text style={styles.webBoardCountPill}>({branchLeaderboardStats.length} Branches)</Text>
+                </Text>
+                <Text style={styles.webBoardSub}>{activeRangeSubtext} • Ranked by applications received across branches</Text>
+              </View>
 
-            {branchLeaderboardStats.map((branch, idx) => {
-              const isScored = Number(branch.totalSourced || 0) > 0;
-              const borderCol = idx === 0 ? '#d946ef' : idx === 1 ? '#6366f1' : '#8b5cf6';
-              const avatarBg = idx === 0 ? '#f5d0fe' : idx === 1 ? '#e0e7ff' : '#ede9fe';
+              {branchLeaderboardStats.map((branch, idx) => {
+                const isScored = Number(branch.totalSourced || 0) > 0;
+                const borderCol = idx === 0 ? '#d946ef' : idx === 1 ? '#6366f1' : '#8b5cf6';
+                const avatarBg = idx === 0 ? '#f5d0fe' : idx === 1 ? '#e0e7ff' : '#ede9fe';
 
-              return (
-                <View key={branch.branch || idx} style={[
-                  styles.webBoardRow,
-                  {
-                    backgroundColor: idx === 0 ? '#16a34a' : idx === 1 ? '#dc2626' : '#ea580c',
-                    borderColor: 'rgba(255, 255, 255, 0.25)',
-                    borderWidth: 1,
-                    borderRadius: 16,
-                    shadowColor: idx === 0 ? '#16a34a' : '#dc2626',
-                    shadowOffset: { width: 0, height: 4 },
-                    shadowOpacity: 0.25,
-                    shadowRadius: 8,
-                    elevation: 4,
-                  }
-                ]}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
-                    <View style={{ position: 'relative', marginRight: 12 }}>
-                      <View style={[styles.webAvatarCircle, { backgroundColor: isScored ? avatarBg : '#f1f5f9', borderColor: isScored ? borderCol : '#e2e8f0' }]}>
-                        <Image source={require('../../assets/images/logos/fic_branch_logo.png')} style={{ width: 28, height: 28, resizeMode: 'contain' }} />
-                      </View>
-                      {idx < 3 && isScored && (
-                        <View style={[styles.webRankBadge, { backgroundColor: borderCol }]}>
-                          <Text style={styles.webRankBadgeText}>{idx + 1}</Text>
+                return (
+                  <View key={branch.branch || idx} style={[
+                    styles.webBoardRow,
+                    {
+                      backgroundColor: idx === 0 ? '#16a34a' : idx === 1 ? '#dc2626' : '#ea580c',
+                      borderColor: 'rgba(255, 255, 255, 0.25)',
+                      borderWidth: 1,
+                      borderRadius: 16,
+                      shadowColor: idx === 0 ? '#16a34a' : '#dc2626',
+                      shadowOffset: { width: 0, height: 4 },
+                      shadowOpacity: 0.25,
+                      shadowRadius: 8,
+                      elevation: 4,
+                    }
+                  ]}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+                      <View style={{ position: 'relative', marginRight: 12 }}>
+                        <View style={[styles.webAvatarCircle, { backgroundColor: isScored ? avatarBg : '#f1f5f9', borderColor: isScored ? borderCol : '#e2e8f0' }]}>
+                          <Image source={require('../../assets/images/logos/fic_branch_logo.png')} style={{ width: 28, height: 28, resizeMode: 'contain' }} />
                         </View>
-                      )}
-                    </View>
+                        {idx < 3 && isScored && (
+                          <View style={[styles.webRankBadge, { backgroundColor: borderCol }]}>
+                            <Text style={styles.webRankBadgeText}>{idx + 1}</Text>
+                          </View>
+                        )}
+                      </View>
 
-                    <View style={{ flex: 1 }}>
-                      <Text style={[styles.webHrName, { color: "#ffffff", fontWeight: "800" }]}>{String(branch.branch || '').replace(/\s*branch\s*$/i, '')}</Text>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
-                        <Text style={{ fontSize: 10, color: "rgba(255, 255, 255, 0.9)", fontWeight: "600" }}>👥 {branch.hrCount} {isWfhUser ? 'WFH HRs' : 'HRs'}</Text>
-                        <Text style={{ fontSize: 10, color: "#ffffff", fontWeight: "800" }}>• 🏆 {branch.totalClosed} Closed</Text>
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.webHrName, { color: "#ffffff", fontWeight: "800" }]}>{String(branch.branch || '').replace(/\s*branch\s*$/i, '')}</Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
+                          <Text style={{ fontSize: 10, color: "rgba(255, 255, 255, 0.9)", fontWeight: "600" }}>👥 {branch.hrCount} {isWfhUser ? 'WFH HRs' : 'HRs'}</Text>
+                          <Text style={{ fontSize: 10, color: "#ffffff", fontWeight: "800" }}>• 🏆 {branch.totalClosed} Closed</Text>
+                        </View>
                       </View>
                     </View>
-                  </View>
 
-                  <View style={[styles.webScoreBox, { backgroundColor: "rgba(255, 255, 255, 0.22)", borderColor: "rgba(255, 255, 255, 0.35)", borderWidth: 1 }]}>
-                    <Text style={[styles.webScoreVal, { color: "#ffffff", fontWeight: "900" }]}>{branch.totalSourced}</Text>
-                    <Text style={[styles.webScoreLbl, { color: "rgba(255, 255, 255, 0.9)" }]}>Applied</Text>
+                    <View style={[styles.webScoreBox, { backgroundColor: "rgba(255, 255, 255, 0.22)", borderColor: "rgba(255, 255, 255, 0.35)", borderWidth: 1 }]}>
+                      <Text style={[styles.webScoreVal, { color: "#ffffff", fontWeight: "900" }]}>{branch.totalSourced}</Text>
+                      <Text style={[styles.webScoreLbl, { color: "rgba(255, 255, 255, 0.9)" }]}>Applied</Text>
+                    </View>
                   </View>
-                </View>
-              );
-            })}
-          </View>
+                );
+              })}
+            </View>
           )}
 
           {/* 3. 8 KPI Cards in 2-Column Grid (Matching Website Screenshot) */}
@@ -1033,6 +1056,95 @@ export default function HrOverviewScreen({ currentUser, onNavigateTab, isSalaryH
               </TouchableOpacity>
             </View>
 
+            {/* Row 3b: Joined in Manipal Training & Joined in Cracket Training */}
+            <View style={styles.kpiRow}>
+              <TouchableOpacity
+                style={[styles.kpiCard, { borderLeftColor: '#2563eb', backgroundColor: '#eff6ff' }]}
+                onPress={() => onNavigateTab && onNavigateTab('applied', 'Joined in Manipal Training')}
+                activeOpacity={0.7}
+              >
+                <View style={[styles.kpiIconCircle, { backgroundColor: '#dbeafe' }]}>
+                  <Text style={{ fontSize: 17 }}>🎓</Text>
+                </View>
+                <View style={styles.kpiTextContainer}>
+                  <Text style={styles.kpiVal}>
+                    {applications.filter((a) => String(a.status || '').toLowerCase().trim() === 'joined in manipal training').length}
+                  </Text>
+                  <Text style={styles.kpiLabel} numberOfLines={2}>Joined in Manipal Training</Text>
+                </View>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.kpiCard, { borderLeftColor: '#7c3aed', backgroundColor: '#f5f3ff' }]}
+                onPress={() => onNavigateTab && onNavigateTab('applied', 'Joined in Cracket Training')}
+                activeOpacity={0.7}
+              >
+                <View style={[styles.kpiIconCircle, { backgroundColor: '#ede9fe' }]}>
+                  <Text style={{ fontSize: 17 }}>⚡</Text>
+                </View>
+                <View style={styles.kpiTextContainer}>
+                  <Text style={styles.kpiVal}>
+                    {applications.filter((a) => ['joined in cracket training', 'joined in cracked training'].includes(String(a.status || '').toLowerCase().trim())).length}
+                  </Text>
+                  <Text style={styles.kpiLabel} numberOfLines={2}>Joined in Cracket Training</Text>
+                </View>
+              </TouchableOpacity>
+            </View>
+
+            {/* Row 3c: Loan Process Finished & Loan Process Dropped */}
+            <View style={styles.kpiRow}>
+              <TouchableOpacity
+                style={[styles.kpiCard, { borderLeftColor: '#059669', backgroundColor: '#ecfdf5' }]}
+                onPress={() => onNavigateTab && onNavigateTab('applied', 'Loan Process Finished')}
+                activeOpacity={0.7}
+              >
+                <View style={[styles.kpiIconCircle, { backgroundColor: '#d1fae5' }]}>
+                  <Text style={{ fontSize: 17 }}>✅</Text>
+                </View>
+                <View style={styles.kpiTextContainer}>
+                  <Text style={styles.kpiVal}>
+                    {applications.filter((a) => String(a.status || '').toLowerCase().trim() === 'loan process finished').length}
+                  </Text>
+                  <Text style={styles.kpiLabel} numberOfLines={2}>Loan Process Finished</Text>
+                </View>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.kpiCard, { borderLeftColor: '#ea580c', backgroundColor: '#fff7ed' }]}
+                onPress={() => onNavigateTab && onNavigateTab('applied', 'Loan Process Dropped')}
+                activeOpacity={0.7}
+              >
+                <View style={[styles.kpiIconCircle, { backgroundColor: '#ffedd5' }]}>
+                  <Text style={{ fontSize: 17 }}>⚠️</Text>
+                </View>
+                <View style={styles.kpiTextContainer}>
+                  <Text style={styles.kpiVal}>
+                    {applications.filter((a) => String(a.status || '').toLowerCase().trim() === 'loan process dropped').length}
+                  </Text>
+                  <Text style={styles.kpiLabel} numberOfLines={2}>Loan Process Dropped</Text>
+                </View>
+              </TouchableOpacity>
+            </View>
+
+            {/* Row 3d: Training Dropped */}
+            <View style={styles.kpiRow}>
+              <TouchableOpacity
+                style={[styles.kpiCard, { borderLeftColor: '#d97706', backgroundColor: '#fffbeb' }]}
+                onPress={() => onNavigateTab && onNavigateTab('applied', 'Training Dropped')}
+                activeOpacity={0.7}
+              >
+                <View style={[styles.kpiIconCircle, { backgroundColor: '#fef3c7' }]}>
+                  <Text style={{ fontSize: 17 }}>🚫</Text>
+                </View>
+                <View style={styles.kpiTextContainer}>
+                  <Text style={styles.kpiVal}>
+                    {applications.filter((a) => String(a.status || '').toLowerCase().trim() === 'training dropped').length}
+                  </Text>
+                  <Text style={styles.kpiLabel} numberOfLines={2}>Training Dropped</Text>
+                </View>
+              </TouchableOpacity>
+            </View>
+
             {/* Row 4: Total Incentive & Upcoming Incentives (Hidden for Salary HRs) */}
             {!isSalaryHr ? (
               <View style={styles.kpiRow}>
@@ -1080,94 +1192,136 @@ export default function HrOverviewScreen({ currentUser, onNavigateTab, isSalaryH
             </View>
 
             <ScrollView style={{ maxHeight: 335 }} nestedScrollEnabled={true} showsVerticalScrollIndicator={true}>
-            {activeTopSourcers.map((item, idx) => {
-              const isScored = Number(item.totalSourced || 0) > 0;
-              const initial = (item.name || (isPartner ? 'Partner' : 'HR')).substring(0, 2).toUpperCase();
-              const avatarBg = idx === 0 ? '#fef08a' : idx === 1 ? '#e2e8f0' : idx === 2 ? '#fed7aa' : '#f1f5f9';
-              const avatarColor = idx === 0 ? '#a16207' : idx === 1 ? '#475569' : idx === 2 ? '#9a3412' : '#64748b';
-              const borderCol = idx === 0 ? '#eab308' : idx === 1 ? '#94a3b8' : idx === 2 ? '#f97316' : '#e2e8f0';
+              {activeTopSourcers.map((item, idx) => {
+                const isScored = Number(item.totalSourced || 0) > 0;
+                const initial = (item.name || (isPartner ? 'Partner' : 'HR')).substring(0, 2).toUpperCase();
+                const avatarBg = idx === 0 ? '#fef08a' : idx === 1 ? '#e2e8f0' : idx === 2 ? '#fed7aa' : '#f1f5f9';
+                const avatarColor = idx === 0 ? '#a16207' : idx === 1 ? '#475569' : idx === 2 ? '#9a3412' : '#64748b';
+                const borderCol = idx === 0 ? '#eab308' : idx === 1 ? '#94a3b8' : idx === 2 ? '#f97316' : '#e2e8f0';
 
-              return (
-                <View key={item.id || item._id || idx} style={styles.webBoardRow}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
-                    <View style={{ position: 'relative', marginRight: 12 }}>
-                      <View style={[styles.webAvatarCircle, { backgroundColor: avatarBg, borderColor: borderCol }]}>
-                        <Text style={[styles.webAvatarText, { color: avatarColor }]}>{initial}</Text>
-                      </View>
-                      {idx < 3 && (
-                        <View style={[styles.webRankBadge, { backgroundColor: borderCol }]}>
-                          <Text style={styles.webRankBadgeText}>{idx + 1}</Text>
+                return (
+                  <View key={item.id || item._id || idx} style={styles.webBoardRow}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+                      <View style={{ position: 'relative', marginRight: 12 }}>
+                        <View style={[styles.webAvatarCircle, { backgroundColor: avatarBg, borderColor: borderCol }]}>
+                          <Text style={[styles.webAvatarText, { color: avatarColor }]}>{initial}</Text>
                         </View>
-                      )}
+                        {idx < 3 && (
+                          <View style={[styles.webRankBadge, { backgroundColor: borderCol }]}>
+                            <Text style={styles.webRankBadgeText}>{idx + 1}</Text>
+                          </View>
+                        )}
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                          <Text style={styles.webHrName}>{item.name}</Text>
+                          {idx === 0 && <Text style={{ fontSize: 13 }}>👑</Text>}
+                        </View>
+                        <View style={styles.webCodeBox}>
+                          <Text style={styles.webCodeText}>{item.referralCode || 'N/A'}</Text>
+                        </View>
+                      </View>
                     </View>
-                    <View style={{ flex: 1 }}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                        <Text style={styles.webHrName}>{item.name}</Text>
-                        {idx === 0 && <Text style={{ fontSize: 13 }}>👑</Text>}
-                      </View>
-                      <View style={styles.webCodeBox}>
-                        <Text style={styles.webCodeText}>{item.referralCode || 'N/A'}</Text>
-                      </View>
+                    <View style={styles.webScoreBox}>
+                      <Text style={styles.webScoreVal}>{item.totalSourced}</Text>
+                      <Text style={styles.webScoreLbl}>Applied</Text>
                     </View>
                   </View>
-                  <View style={styles.webScoreBox}>
-                    <Text style={styles.webScoreVal}>{item.totalSourced}</Text>
-                    <Text style={styles.webScoreLbl}>Applied</Text>
-                  </View>
-                </View>
-              );
-            })}
+                );
+              })}
             </ScrollView>
           </View>
 
-          {/* 2. 🏆 Top Closers */}
+          {/* 2. 🏆 Top Selected (Selected Only) */}
           <View style={styles.webBoardCard}>
             <View style={styles.webBoardHeader}>
               <Text style={styles.webBoardTitle}>
-                🏆 Top Closers{' '}
-                <Text style={styles.webBoardCountPill}>({activeTopClosers.length} {entityLabel} - Selected & Closed)</Text>
+                🏆 Top Selected{' '}
+                <Text style={styles.webBoardCountPill}>({activeTopSelected.length} {entityLabel} - Selected Only)</Text>
               </Text>
-              <Text style={styles.webBoardSub}>{activeRangeSubtext} • Ranked by selected & closed candidates</Text>
+              <Text style={styles.webBoardSub}>{activeRangeSubtext} • Ranked by Selected candidates only</Text>
             </View>
 
             <ScrollView style={{ maxHeight: 335 }} nestedScrollEnabled={true} showsVerticalScrollIndicator={true}>
-            {activeTopClosers.map((item, idx) => {
-              const isScored = Number(item.totalClosed || 0) > 0;
-              const initial = (item.name || (isPartner ? 'Partner' : 'HR')).substring(0, 2).toUpperCase();
-              const avatarBg = idx === 0 ? '#fef08a' : idx === 1 ? '#e2e8f0' : idx === 2 ? '#fed7aa' : '#f1f5f9';
-              const avatarColor = idx === 0 ? '#a16207' : idx === 1 ? '#475569' : idx === 2 ? '#9a3412' : '#64748b';
-              const borderCol = idx === 0 ? '#eab308' : idx === 1 ? '#94a3b8' : idx === 2 ? '#f97316' : '#e2e8f0';
-
-              return (
-                <View key={item.id || item._id || idx} style={styles.webBoardRow}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
-                    <View style={{ position: 'relative', marginRight: 12 }}>
-                      <View style={[styles.webAvatarCircle, { backgroundColor: avatarBg, borderColor: borderCol }]}>
-                        <Text style={[styles.webAvatarText, { color: avatarColor }]}>{initial}</Text>
+              {activeTopSelected.map((item, idx) => {
+                const isScored = Number(item.totalSelected || 0) > 0;
+                const initial = (item.name || (isPartner ? 'Partner' : 'HR')).substring(0, 2).toUpperCase();
+                return (
+                  <View key={`sel-${item.id || item._id || idx}`} style={styles.webBoardRow}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+                      <View style={[styles.webAvatarCircle, { backgroundColor: isScored ? '#dbeafe' : '#f1f5f9', borderColor: isScored ? '#93c5fd' : '#e2e8f0', marginRight: 12 }]}>
+                        <Text style={[styles.webAvatarText, { color: isScored ? '#1d4ed8' : '#64748b' }]}>{initial}</Text>
                       </View>
-                      {idx < 3 && (
-                        <View style={[styles.webRankBadge, { backgroundColor: borderCol }]}>
-                          <Text style={styles.webRankBadgeText}>{idx + 1}</Text>
-                        </View>
-                      )}
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                      <View style={{ flex: 1 }}>
                         <Text style={styles.webHrName}>{item.name}</Text>
-                        {isScored && idx === 0 && <Text style={{ fontSize: 13 }}>⭐</Text>}
-                      </View>
-                      <View style={styles.webCodeBox}>
-                        <Text style={styles.webCodeText}>{item.referralCode || 'N/A'}</Text>
+                        <View style={styles.webCodeBox}>
+                          <Text style={styles.webCodeText}>{item.referralCode || 'N/A'}</Text>
+                        </View>
                       </View>
                     </View>
+                    <View style={[styles.webScoreBox, { backgroundColor: isScored ? '#dbeafe' : '#f1f5f9' }]}>
+                      <Text style={[styles.webScoreVal, { color: isScored ? '#1d4ed8' : '#94a3b8' }]}>{item.totalSelected || 0}</Text>
+                      <Text style={[styles.webScoreLbl, { color: isScored ? '#1e40af' : '#64748b' }]}>Selected</Text>
+                    </View>
                   </View>
-                  <View style={[styles.webScoreBox, { backgroundColor: isScored ? '#dcfce7' : '#f1f5f9' }]}>
-                    <Text style={[styles.webScoreVal, { color: isScored ? '#15803d' : '#94a3b8' }]}>{item.totalClosed}</Text>
-                    <Text style={[styles.webScoreLbl, { color: isScored ? '#166534' : '#64748b' }]}>Closed</Text>
+                );
+              })}
+            </ScrollView>
+          </View>
+
+          {/* 3. 🤝 Top Closers (Joined & Closed Only) */}
+          <View style={styles.webBoardCard}>
+            <View style={styles.webBoardHeader}>
+              <Text style={styles.webBoardTitle}>
+                🤝 Top Closers{' '}
+                <Text style={styles.webBoardCountPill}>({activeTopClosers.length} {entityLabel} - Joined & Closed)</Text>
+              </Text>
+              <Text style={styles.webBoardSub}>{activeRangeSubtext} • Ranked by Joined / Closed candidates</Text>
+            </View>
+
+            <ScrollView style={{ maxHeight: 335 }} nestedScrollEnabled={true} showsVerticalScrollIndicator={true}>
+              {activeTopClosers.map((item, idx) => {
+                const isScored = Number(item.totalClosed || 0) > 0;
+                const initial = (item.name || (isPartner ? 'Partner' : 'HR')).substring(0, 2).toUpperCase();
+                const avatarBg = idx === 0 ? '#fef08a' : idx === 1 ? '#e2e8f0' : idx === 2 ? '#fed7aa' : '#f1f5f9';
+                const avatarColor = idx === 0 ? '#a16207' : idx === 1 ? '#475569' : idx === 2 ? '#9a3412' : '#64748b';
+                const borderCol = idx === 0 ? '#eab308' : idx === 1 ? '#94a3b8' : idx === 2 ? '#f97316' : '#e2e8f0';
+
+                return (
+                  <View key={item.id || item._id || idx} style={styles.webBoardRow}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+                      <View style={{ position: 'relative', marginRight: 12 }}>
+                        <View style={[styles.webAvatarCircle, { backgroundColor: avatarBg, borderColor: borderCol }]}>
+                          <Text style={[styles.webAvatarText, { color: avatarColor }]}>{initial}</Text>
+                        </View>
+                        {idx < 3 && (
+                          <View style={[styles.webRankBadge, { backgroundColor: borderCol }]}>
+                            <Text style={styles.webRankBadgeText}>{idx + 1}</Text>
+                          </View>
+                        )}
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                          <Text style={styles.webHrName}>{item.name}</Text>
+                          {isScored && idx === 0 && <Text style={{ fontSize: 13 }}>⭐</Text>}
+                        </View>
+                        <View style={styles.webCodeBox}>
+                          <Text style={styles.webCodeText}>{item.referralCode || 'N/A'}</Text>
+                        </View>
+                        {!isPartner && Number(item.agentClosed || 0) > 0 && (
+                          <Text style={{ fontSize: 10, fontWeight: '700', color: '#7c3aed', marginTop: 2 }}>
+                            🤝 Direct: {item.directClosed || 0} • Agent: {item.agentClosed} • Total: {item.totalClosed}
+                          </Text>
+                        )}
+                      </View>
+                    </View>
+                    <View style={[styles.webScoreBox, { backgroundColor: isScored ? '#dcfce7' : '#f1f5f9' }]}>
+                      <Text style={[styles.webScoreVal, { color: isScored ? '#15803d' : '#94a3b8' }]}>{item.totalClosed}</Text>
+                      <Text style={[styles.webScoreLbl, { color: isScored ? '#166534' : '#64748b' }]}>Closed</Text>
+                    </View>
                   </View>
-                </View>
-              );
-            })}
+                );
+              })}
             </ScrollView>
           </View>
 

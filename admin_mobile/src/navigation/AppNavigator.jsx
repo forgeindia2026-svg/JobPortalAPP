@@ -500,6 +500,15 @@ export default function AppNavigator() {
       setCurrentUser(user);
       if (user) {
         setLiveHrPayType(user.hrPayType === 'salary' ? 'salary' : 'training');
+        const uid = user.id || user._id;
+        if (uid && uid !== 'admin_fixed') {
+          authService.refreshCurrentUser(uid).then((fresh) => {
+            if (fresh) {
+              setCurrentUser(fresh);
+              setLiveHrPayType(fresh.hrPayType === 'salary' ? 'salary' : 'training');
+            }
+          });
+        }
       }
     } catch {
       setCurrentUser(null);

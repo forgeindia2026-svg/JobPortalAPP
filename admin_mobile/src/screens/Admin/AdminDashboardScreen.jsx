@@ -27,12 +27,15 @@ import apiClient from '../../services/api';
 import {
   LEADERBOARD_DATE_FILTERS,
   filterApplicationsByDate,
+  filterSelectedApplicationsByDate,
   filterClosedApplicationsByDate,
   getRecentMonthOptions,
   getActiveDateRangeSubtext,
   computeBranchLeaderboardStats,
   filterApplicationsByProcess,
   isTrainingProcessApp,
+  isApplicationSelected,
+  isApplicationClosed,
 } from '../../constants/leaderboardHelper';
 import AdminTlReportsScreen from './AdminTlReportsScreen';
 import AdminWfhScreen from './AdminWfhScreen';
@@ -512,12 +515,17 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab, curren
     return filterApplicationsByProcess(dateFilteredLeaderboardApps, leaderboardProcessFilter);
   }, [dateFilteredLeaderboardApps, leaderboardProcessFilter]);
 
+  const filteredSelectedApps = useMemo(() => {
+    const byDate = filterSelectedApplicationsByDate(validApplications, leaderboardDateFilter, leaderboardCustomMonth);
+    return filterApplicationsByProcess(byDate, leaderboardProcessFilter);
+  }, [validApplications, leaderboardDateFilter, leaderboardCustomMonth, leaderboardProcessFilter]);
+
   const filteredClosedApps = useMemo(() => {
     const byDate = filterClosedApplicationsByDate(validApplications, leaderboardDateFilter, leaderboardCustomMonth);
     return filterApplicationsByProcess(byDate, leaderboardProcessFilter);
   }, [validApplications, leaderboardDateFilter, leaderboardCustomMonth, leaderboardProcessFilter]);
 
-  // Leaderboard Stats: Top Sourced & Top Closers per HR
+  // Leaderboard Stats: Top Sourced, Top Selected & Top Closers per HR
   const hrLeaderboardStats = useMemo(() => {
     return hrs
       .filter((hr) => hr.name !== '__FOLLOW_UP_HR_MARKER__' && !String(hr.email || '').startsWith('fu_'))
@@ -527,32 +535,46 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab, curren
       })
       .map((hr) => {
         const hrCode = String(hr.referralCode || '').toLowerCase().trim();
+        const hrId = String(hr.id || hr._id || '').trim();
+        const fromHrAgents = Array.isArray(hr.agentCodes) ? hr.agentCodes.map((c) => String(c).toLowerCase().trim()) : [];
+        const fromAllAgents = (allAgents || [])
+          .filter((ag) => hrId && String(ag.parentHrId || '').trim() === hrId && ag.referralCode)
+          .map((ag) => String(ag.referralCode).toLowerCase().trim());
+        const agentCodeSet = new Set([...fromHrAgents, ...fromAllAgents].filter((c) => c && c !== hrCode));
 
-        // Direct candidate applications referred by this HR (matching Web exactly!)
-        const hrApps = filteredLeaderboardApps.filter(
-          (a) => String(a.referredBy || '').toLowerCase().trim() === hrCode
-        );
-
-        const hrClosedApps = filteredClosedApps.filter(
-          (a) => String(a.referredBy || '').toLowerCase().trim() === hrCode
-        );
-
-        const closed = hrClosedApps.filter((app) => {
-          const s = String(app.status || '').toLowerCase().trim();
-          if (['payment pending', 'unpaid', 'rejected', 'not interested', 'cancelled'].includes(s)) return false;
-          if (s.includes('l1') || s.includes('l2')) return false;
-          const isSel = ['selected', 'final selected'].includes(s) || (s.includes('select') && !s.includes('l1') && !s.includes('l2'));
-          const isClo = ['closed', 'joined', 'converted', 'hired', 'enrollment', 'joined manipal'].includes(s) || s.includes('closed') || s.includes('joined') || s.includes('hired');
-          return isSel || isClo;
+        const hrApps = filteredLeaderboardApps.filter((a) => {
+          const ref = String(a.referredBy || '').toLowerCase().trim();
+          return ref === hrCode || agentCodeSet.has(ref);
         });
+
+        const directSelApps = filteredSelectedApps.filter(
+          (a) => String(a.referredBy || '').toLowerCase().trim() === hrCode && isApplicationSelected(a)
+        );
+        const agentSelApps = filteredSelectedApps.filter(
+          (a) => agentCodeSet.has(String(a.referredBy || '').toLowerCase().trim()) && isApplicationSelected(a)
+        );
+        const selectedApps = [...directSelApps, ...agentSelApps];
+
+        const directCloApps = filteredClosedApps.filter(
+          (a) => String(a.referredBy || '').toLowerCase().trim() === hrCode && isApplicationClosed(a)
+        );
+        const agentCloApps = filteredClosedApps.filter(
+          (a) => agentCodeSet.has(String(a.referredBy || '').toLowerCase().trim()) && isApplicationClosed(a)
+        );
+        const closedApps = [...directCloApps, ...agentCloApps];
 
         return {
           ...hr,
           totalSourced: hrApps.length,
-          totalClosed: closed.length,
+          directSelected: directSelApps.length,
+          agentSelected: agentSelApps.length,
+          totalSelected: selectedApps.length,
+          directClosed: directCloApps.length,
+          agentClosed: agentCloApps.length,
+          totalClosed: closedApps.length,
         };
       });
-  }, [hrs, filteredLeaderboardApps, filteredClosedApps, leaderboardProcessFilter]);
+  }, [hrs, allAgents, filteredLeaderboardApps, filteredSelectedApps, filteredClosedApps, leaderboardProcessFilter]);
 
   // Branch Leaderboard Stats
   const branchLeaderboardStats = useMemo(() => {
@@ -693,6 +715,16 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab, curren
           return b.totalSourced - a.totalSourced;
         }
         return (a.earliestSourcedTime || Infinity) - (b.earliestSourcedTime || Infinity);
+      });
+  }, [hrLeaderboardStats]);
+
+  const topSelected = useMemo(() => {
+    return [...hrLeaderboardStats]
+      .sort((a, b) => {
+        if (b.totalSelected !== a.totalSelected) {
+          return b.totalSelected - a.totalSelected;
+        }
+        return (a.earliestSelectedTime || Infinity) - (b.earliestSelectedTime || Infinity);
       });
   }, [hrLeaderboardStats]);
 
@@ -1058,6 +1090,66 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab, curren
       valueColor: '#7f1d1d',
       labelColor: '#7f1d1d',
       onPress: () => onNavigateTab && onNavigateTab('applications', 'Rejected'),
+    },
+    {
+      id: 'joined_manipal_training',
+      iconText: '🎓',
+      value: validApplications.filter(a => String(a.status || '').toLowerCase().trim() === 'joined in manipal training').length,
+      label: 'Joined in Manipal Training',
+      bg: '#eff6ff',
+      border: '#93c5fd',
+      iconBg: '#dbeafe',
+      valueColor: '#1e3a8a',
+      labelColor: '#1e3a8a',
+      onPress: () => onNavigateTab && onNavigateTab('applications', 'Joined in Manipal Training'),
+    },
+    {
+      id: 'joined_cracket_training',
+      iconText: '⚡',
+      value: validApplications.filter(a => ['joined in cracket training', 'joined in cracked training'].includes(String(a.status || '').toLowerCase().trim())).length,
+      label: 'Joined in Cracket Training',
+      bg: '#f5f3ff',
+      border: '#c4b5fd',
+      iconBg: '#ede9fe',
+      valueColor: '#4c1d95',
+      labelColor: '#4c1d95',
+      onPress: () => onNavigateTab && onNavigateTab('applications', 'Joined in Cracket Training'),
+    },
+    {
+      id: 'loan_finished',
+      iconText: '✅',
+      value: validApplications.filter(a => String(a.status || '').toLowerCase().trim() === 'loan process finished').length,
+      label: 'Loan Process Finished',
+      bg: '#ecfdf5',
+      border: '#6ee7b7',
+      iconBg: '#d1fae5',
+      valueColor: '#065f46',
+      labelColor: '#065f46',
+      onPress: () => onNavigateTab && onNavigateTab('applications', 'Loan Process Finished'),
+    },
+    {
+      id: 'loan_dropped',
+      iconText: '⚠️',
+      value: validApplications.filter(a => String(a.status || '').toLowerCase().trim() === 'loan process dropped').length,
+      label: 'Loan Process Dropped',
+      bg: '#fff7ed',
+      border: '#fdba74',
+      iconBg: '#ffedd5',
+      valueColor: '#9a3412',
+      labelColor: '#9a3412',
+      onPress: () => onNavigateTab && onNavigateTab('applications', 'Loan Process Dropped'),
+    },
+    {
+      id: 'training_dropped',
+      iconText: '🚫',
+      value: validApplications.filter(a => String(a.status || '').toLowerCase().trim() === 'training dropped').length,
+      label: 'Training Dropped',
+      bg: '#fffbeb',
+      border: '#fcd34d',
+      iconBg: '#fef3c7',
+      valueColor: '#92400e',
+      labelColor: '#92400e',
+      onPress: () => onNavigateTab && onNavigateTab('applications', 'Training Dropped'),
     },
     {
       id: 'jobs',
@@ -2448,30 +2540,30 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab, curren
           </ScrollView>
         </View>
 
-        {/* SECTION 2: 🏆 Top Closers (Hired/Selected/Joined) */}
+        {/* SECTION 2A: 🏆 Top Selected (Selected Only) */}
         <View style={styles.leaderboardCard}>
           <View style={styles.leaderboardHeader}>
             <Text style={styles.leaderboardTitle}>
-              🏆 Top Closers{' '}
-              <Text style={styles.leaderboardSub}>({topClosers.length} HRs - Selected & Closed)</Text>
+              🏆 Top Selected{' '}
+              <Text style={styles.leaderboardSub}>({topSelected.length} HRs - Selected Only)</Text>
             </Text>
             <Text style={styles.leaderboardHint}>
-              {activeRangeSubtext} • Click on any HR to view candidates
+              {activeRangeSubtext} • Click on any HR to view selected candidates
             </Text>
           </View>
 
           <ScrollView style={{ maxHeight: 335 }} nestedScrollEnabled={true} showsVerticalScrollIndicator={true}>
             <View style={styles.leaderboardList}>
-              {topClosers.map((hr, idx) => {
-                const hasCount = Number(hr.totalClosed || 0) > 0;
+              {topSelected.map((hr, idx) => {
+                const hasCount = Number(hr.totalSelected || 0) > 0;
                 const rankStyle = getRankBadgeStyle(idx);
                 const initial = (hr.name || 'HR').trim().charAt(0).toUpperCase();
 
                 return (
                   <TouchableOpacity
-                    key={hr.id || hr.referralCode || idx}
+                    key={`sel-${hr.id || hr.referralCode || idx}`}
                     style={styles.leaderboardRow}
-                    onPress={() => onNavigateTab && onNavigateTab('employees', 'selected_closed', hr)}
+                    onPress={() => onNavigateTab && onNavigateTab('employees', 'selected', hr)}
                     activeOpacity={0.75}
                   >
                     <View style={styles.leaderboardLeft}>
@@ -2518,6 +2610,104 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab, curren
                           {hr.name}
                         </Text>
                         <Text style={styles.hrCode}>{hr.referralCode}</Text>
+                        {Number(hr.agentSelected || 0) > 0 && (
+                          <Text style={{ fontSize: 10, fontWeight: '700', color: '#1d4ed8', marginTop: 2 }}>
+                            Direct: {hr.directSelected || 0} • Agent: {hr.agentSelected} • Total: {hr.totalSelected}
+                          </Text>
+                        )}
+                      </View>
+                    </View>
+
+                    <Text
+                      style={[
+                        styles.leaderboardScore,
+                        { color: hasCount ? '#2563eb' : '#94a3b8' },
+                      ]}
+                    >
+                      {hr.totalSelected || 0}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </ScrollView>
+        </View>
+
+        {/* SECTION 2B: 🤝 Top Closers (Joined & Closed Only) */}
+        <View style={styles.leaderboardCard}>
+          <View style={styles.leaderboardHeader}>
+            <Text style={styles.leaderboardTitle}>
+              🤝 Top Closers{' '}
+              <Text style={styles.leaderboardSub}>({topClosers.length} HRs - Joined & Closed)</Text>
+            </Text>
+            <Text style={styles.leaderboardHint}>
+              {activeRangeSubtext} • Click on any HR to view closed candidates
+            </Text>
+          </View>
+
+          <ScrollView style={{ maxHeight: 335 }} nestedScrollEnabled={true} showsVerticalScrollIndicator={true}>
+            <View style={styles.leaderboardList}>
+              {topClosers.map((hr, idx) => {
+                const hasCount = Number(hr.totalClosed || 0) > 0;
+                const rankStyle = getRankBadgeStyle(idx);
+                const initial = (hr.name || 'HR').trim().charAt(0).toUpperCase();
+
+                return (
+                  <TouchableOpacity
+                    key={hr.id || hr.referralCode || idx}
+                    style={styles.leaderboardRow}
+                    onPress={() => onNavigateTab && onNavigateTab('employees', 'closed', hr)}
+                    activeOpacity={0.75}
+                  >
+                    <View style={styles.leaderboardLeft}>
+                      <View style={styles.avatarWrapper}>
+                        <View
+                          style={[
+                            styles.avatarCircle,
+                            {
+                              borderColor: hasCount ? rankStyle.avatarBorder : '#e2e8f0',
+                              backgroundColor: hr.profilePhoto
+                                ? '#f8fafc'
+                                : hasCount
+                                  ? rankStyle.avatarBg
+                                  : '#f1f5f9',
+                            },
+                          ]}
+                        >
+                          {hr.profilePhoto ? (
+                            <Image
+                              source={{ uri: hr.profilePhoto }}
+                              style={styles.avatarImage}
+                              resizeMode="cover"
+                            />
+                          ) : (
+                            <Text
+                              style={[
+                                styles.avatarInitial,
+                                { color: hasCount ? rankStyle.avatarText : '#64748b' },
+                              ]}
+                            >
+                              {initial}
+                            </Text>
+                          )}
+                        </View>
+                        {hasCount && (
+                          <View style={[styles.rankBadge, { backgroundColor: rankStyle.badgeBg }]}>
+                            <Text style={styles.rankBadgeText}>#{idx + 1}</Text>
+                          </View>
+                        )}
+                      </View>
+
+                      <View style={styles.hrInfoCol}>
+                        <Text style={styles.hrName} numberOfLines={1}>
+                          {hr.name}
+                        </Text>
+                        <Text style={styles.hrCode}>{hr.referralCode}</Text>
+                        {Number(hr.agentClosed || 0) > 0 && (
+                          <Text style={{ fontSize: 10, fontWeight: '700', color: '#7c3aed', marginTop: 2 }}>
+                            🤝 Direct: {hr.directClosed || 0} • Agent: {hr.agentClosed} • Total: {hr.totalClosed}
+                          </Text>
+                        )}
                       </View>
                     </View>
 

@@ -20,6 +20,7 @@ import {
   computeHrLeaderboardStats,
   LEADERBOARD_DATE_FILTERS,
   filterApplicationsByDate,
+  filterSelectedApplicationsByDate,
   filterClosedApplicationsByDate,
   getRecentMonthOptions,
   getActiveDateRangeSubtext,
@@ -286,17 +287,28 @@ export default function TeamLeaderDashboardScreen({ currentUser, onLogout }) {
     return filterApplicationsByDate(applications, leaderboardDateFilter, leaderboardCustomMonth);
   }, [applications, leaderboardDateFilter, leaderboardCustomMonth]);
 
+  const filteredSelectedApps = useMemo(() => {
+    return filterSelectedApplicationsByDate(applications, leaderboardDateFilter, leaderboardCustomMonth);
+  }, [applications, leaderboardDateFilter, leaderboardCustomMonth]);
+
   const filteredClosedApps = useMemo(() => {
     return filterClosedApplicationsByDate(applications, leaderboardDateFilter, leaderboardCustomMonth);
   }, [applications, leaderboardDateFilter, leaderboardCustomMonth]);
 
   // Calculate HR rankings for Leaderboards
   const hrRankings = useMemo(() => {
-    return computeHrLeaderboardStats(hrs, filteredLeaderboardApps, filteredClosedApps);
-  }, [hrs, filteredLeaderboardApps, filteredClosedApps]);
+    const base = computeHrLeaderboardStats(hrs, filteredLeaderboardApps, filteredClosedApps);
+    const selStats = computeHrLeaderboardStats(hrs, filteredLeaderboardApps, filteredSelectedApps);
+    const selMap = new Map(selStats.map((s) => [s.id || s.referralCode, s.totalSelected || 0]));
+    return base.map((b) => ({ ...b, totalSelected: selMap.get(b.id || b.referralCode) ?? 0 }));
+  }, [hrs, filteredLeaderboardApps, filteredClosedApps, filteredSelectedApps]);
 
   const topSourcers = useMemo(() => {
     return [...hrRankings].sort((a, b) => b.totalSourced - a.totalSourced);
+  }, [hrRankings]);
+
+  const topSelected = useMemo(() => {
+    return [...hrRankings].sort((a, b) => b.totalSelected - a.totalSelected);
   }, [hrRankings]);
 
   const topClosers = useMemo(() => {
@@ -377,642 +389,698 @@ export default function TeamLeaderDashboardScreen({ currentUser, onLogout }) {
       {activeTab === 'hr_daily_reports' ? (
         <HrDailyReportScreen currentUser={currentUser} userRole="team_leader" />
       ) : (
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={['#0284c7']} />}
-      >
-        {/* ===================== TAB 1: OVERVIEW ===================== */}
-        {activeTab === 'overview' && (
-          <View style={styles.tabContent}>
-            {/* 4 KPI Cards Grid */}
-            <View style={styles.kpiGrid}>
-              <TouchableOpacity
-                style={[styles.kpiCard, { borderTopColor: '#0284c7', borderTopWidth: 4 }]}
-                onPress={() => setActiveTab('team_hrs')}
-                activeOpacity={0.8}
-              >
-                <Text style={styles.kpiLabel}>Assigned HRs</Text>
-                <Text style={[styles.kpiValue, { color: '#0284c7' }]}>{kpis.totalHrs || hrs.length}</Text>
-                <Text style={styles.kpiSub}>Active in team</Text>
-              </TouchableOpacity>
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={['#0284c7']} />}
+        >
+          {/* ===================== TAB 1: OVERVIEW ===================== */}
+          {activeTab === 'overview' && (
+            <View style={styles.tabContent}>
+              {/* 4 KPI Cards Grid */}
+              <View style={styles.kpiGrid}>
+                <TouchableOpacity
+                  style={[styles.kpiCard, { borderTopColor: '#0284c7', borderTopWidth: 4 }]}
+                  onPress={() => setActiveTab('team_hrs')}
+                  activeOpacity={0.8}
+                >
+                  <Text style={styles.kpiLabel}>Assigned HRs</Text>
+                  <Text style={[styles.kpiValue, { color: '#0284c7' }]}>{kpis.totalHrs || hrs.length}</Text>
+                  <Text style={styles.kpiSub}>Active in team</Text>
+                </TouchableOpacity>
 
-              <TouchableOpacity
-                style={[styles.kpiCard, { borderTopColor: '#3b82f6', borderTopWidth: 4 }]}
-                onPress={() => setActiveTab('applications')}
-                activeOpacity={0.8}
-              >
-                <Text style={styles.kpiLabel}>Candidates</Text>
-                <Text style={[styles.kpiValue, { color: '#3b82f6' }]}>{validApplications.length}</Text>
-                <Text style={styles.kpiSub}>Total applications</Text>
-              </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.kpiCard, { borderTopColor: '#3b82f6', borderTopWidth: 4 }]}
+                  onPress={() => setActiveTab('applications')}
+                  activeOpacity={0.8}
+                >
+                  <Text style={styles.kpiLabel}>Candidates</Text>
+                  <Text style={[styles.kpiValue, { color: '#3b82f6' }]}>{validApplications.length}</Text>
+                  <Text style={styles.kpiSub}>Total applications</Text>
+                </TouchableOpacity>
 
-              <TouchableOpacity
-                style={[styles.kpiCard, { borderTopColor: '#10b981', borderTopWidth: 4 }]}
-                onPress={() => setActiveTab('incentives')}
-                activeOpacity={0.8}
-              >
-                <Text style={styles.kpiLabel}>Expected Pool</Text>
-                <Text style={[styles.kpiValue, { color: '#10b981' }]}>
-                  ₹{(kpis.totalAmount || 0).toLocaleString()}
-                </Text>
-                <Text style={styles.kpiSub}>Upcoming incentives</Text>
-              </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.kpiCard, { borderTopColor: '#10b981', borderTopWidth: 4 }]}
+                  onPress={() => setActiveTab('incentives')}
+                  activeOpacity={0.8}
+                >
+                  <Text style={styles.kpiLabel}>Expected Pool</Text>
+                  <Text style={[styles.kpiValue, { color: '#10b981' }]}>
+                    ₹{(kpis.totalAmount || 0).toLocaleString()}
+                  </Text>
+                  <Text style={styles.kpiSub}>Upcoming incentives</Text>
+                </TouchableOpacity>
 
-              <TouchableOpacity
-                style={[styles.kpiCard, { borderTopColor: '#f59e0b', borderTopWidth: 4 }]}
-                onPress={() => setActiveTab('applications')}
-                activeOpacity={0.8}
-              >
-                <Text style={styles.kpiLabel}>Selected / Placed</Text>
-                <Text style={[styles.kpiValue, { color: '#f59e0b' }]}>{kpis.selectedCount || 0}</Text>
-                <Text style={styles.kpiSub}>Successful hires</Text>
-              </TouchableOpacity>
-            </View>
-
-            {/* Quick Action Banner */}
-            <View style={styles.quickActionBox}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.quickActionTitle}>Team Recruitment Squad</Text>
-                <Text style={styles.quickActionSub}>
-                  Manage HR executives and track candidate submissions.
-                </Text>
+                <TouchableOpacity
+                  style={[styles.kpiCard, { borderTopColor: '#f59e0b', borderTopWidth: 4 }]}
+                  onPress={() => setActiveTab('applications')}
+                  activeOpacity={0.8}
+                >
+                  <Text style={styles.kpiLabel}>Selected / Placed</Text>
+                  <Text style={[styles.kpiValue, { color: '#f59e0b' }]}>{kpis.selectedCount || 0}</Text>
+                  <Text style={styles.kpiSub}>Successful hires</Text>
+                </TouchableOpacity>
               </View>
-              <TouchableOpacity
-                style={styles.addHrActionBtn}
-                onPress={() => setHrModalOpen(true)}
-                activeOpacity={0.8}
-              >
-                <Text style={styles.addHrActionText}>+ Add HR</Text>
-              </TouchableOpacity>
-            </View>
 
-            {/* 📅 Period Filter Chips Bar for Leaderboards */}
-            <View style={styles.leaderboardFilterWrap}>
-              <View style={styles.leaderboardFilterHeader}>
-                <Text style={styles.leaderboardFilterTitle}>📅 Filter Leaderboards</Text>
-                <Text style={styles.leaderboardFilterSubtext}>({activeRangeSubtext})</Text>
+              {/* Quick Action Banner */}
+              <View style={styles.quickActionBox}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.quickActionTitle}>Team Recruitment Squad</Text>
+                  <Text style={styles.quickActionSub}>
+                    Manage HR executives and track candidate submissions.
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  style={styles.addHrActionBtn}
+                  onPress={() => setHrModalOpen(true)}
+                  activeOpacity={0.8}
+                >
+                  <Text style={styles.addHrActionText}>+ Add HR</Text>
+                </TouchableOpacity>
               </View>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.leaderboardChipsContainer}
-              >
-                {LEADERBOARD_DATE_FILTERS.map((f) => {
-                  const isSelected = leaderboardDateFilter === f.id;
-                  return (
-                    <TouchableOpacity
-                      key={f.id}
-                      style={[styles.leaderboardChip, isSelected && styles.leaderboardChipActive]}
-                      onPress={() => setLeaderboardDateFilter(f.id)}
-                      activeOpacity={0.7}
-                    >
-                      <Text style={[styles.leaderboardChipText, isSelected && styles.leaderboardChipTextActive]}>
-                        {f.label}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
 
-              {leaderboardDateFilter === 'month_wise' && (
+              {/* 📅 Period Filter Chips Bar for Leaderboards */}
+              <View style={styles.leaderboardFilterWrap}>
+                <View style={styles.leaderboardFilterHeader}>
+                  <Text style={styles.leaderboardFilterTitle}>📅 Filter Leaderboards</Text>
+                  <Text style={styles.leaderboardFilterSubtext}>({activeRangeSubtext})</Text>
+                </View>
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.monthChipsContainer}
+                  contentContainerStyle={styles.leaderboardChipsContainer}
                 >
-                  {monthOptions.map((m) => {
-                    const isMonthActive = leaderboardCustomMonth === m.value;
+                  {LEADERBOARD_DATE_FILTERS.map((f) => {
+                    const isSelected = leaderboardDateFilter === f.id;
                     return (
                       <TouchableOpacity
-                        key={m.value}
-                        style={[styles.monthChip, isMonthActive && styles.monthChipActive]}
-                        onPress={() => setLeaderboardCustomMonth(m.value)}
+                        key={f.id}
+                        style={[styles.leaderboardChip, isSelected && styles.leaderboardChipActive]}
+                        onPress={() => setLeaderboardDateFilter(f.id)}
                         activeOpacity={0.7}
                       >
-                        <Text style={[styles.monthChipText, isMonthActive && styles.monthChipTextActive]}>
-                          {m.label}
+                        <Text style={[styles.leaderboardChipText, isSelected && styles.leaderboardChipTextActive]}>
+                          {f.label}
                         </Text>
                       </TouchableOpacity>
                     );
                   })}
                 </ScrollView>
-              )}
-            </View>
 
-            {/* LEADERBOARD 1: Top Applications Received */}
-            <View style={styles.leaderboardCard}>
-              <View style={styles.leaderboardHeader}>
-                <View>
-                  <Text style={styles.leaderboardTitle}>🚀 Top Applications Received</Text>
-                  <Text style={styles.leaderboardSub}>
-                    {activeRangeSubtext} • Ranked by candidates sourced from your team
-                  </Text>
-                </View>
-                <View style={styles.countPill}>
-                  <Text style={styles.countPillText}>{topSourcers.length} HRs</Text>
-                </View>
-              </View>
-
-              {topSourcers.length === 0 ? (
-                <Text style={styles.emptyText}>No HRs assigned to your team yet.</Text>
-              ) : (
-                topSourcers.map((hr, idx) => {
-                  const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `${idx + 1}.`;
-                  return (
-                    <TouchableOpacity
-                      key={hr.id || idx}
-                      style={styles.leaderboardRow}
-                      onPress={() => {
-                        setSelectedHr(hr);
-                        setActiveTab('team_hrs');
-                      }}
-                      activeOpacity={0.7}
-                    >
-                      <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
-                        <Text style={styles.medalText}>{medal}</Text>
-                        <View style={styles.avatarCircle}>
-                          <Text style={styles.avatarText}>{(hr.name || 'H')[0].toUpperCase()}</Text>
-                        </View>
-                        <View style={{ marginLeft: 10, flex: 1 }}>
-                          <Text style={styles.hrNameText}>{hr.name}</Text>
-                          <Text style={styles.hrCodeText}>Code: {hr.referralCode || 'N/A'}</Text>
-                        </View>
-                      </View>
-                      <View style={styles.sourcedBadge}>
-                        <Text style={styles.sourcedVal}>{hr.totalSourced}</Text>
-                        <Text style={styles.sourcedSub}>Sourced</Text>
-                      </View>
-                    </TouchableOpacity>
-                  );
-                })
-              )}
-            </View>
-
-            {/* LEADERBOARD 2: Top Closers */}
-            <View style={styles.leaderboardCard}>
-              <View style={styles.leaderboardHeader}>
-                <View>
-                  <Text style={styles.leaderboardTitle}>🏆 Top Closers</Text>
-                  <Text style={styles.leaderboardSub}>
-                    {activeRangeSubtext} • Ranked by placed and hired candidates
-                  </Text>
-                </View>
-                <View style={[styles.countPill, { backgroundColor: '#fef3c7' }]}>
-                  <Text style={[styles.countPillText, { color: '#b45309' }]}>Hired</Text>
-                </View>
-              </View>
-
-              {topClosers.length === 0 ? (
-                <Text style={styles.emptyText}>No HRs assigned to your team yet.</Text>
-              ) : (
-                topClosers.map((hr, idx) => {
-                  const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `${idx + 1}.`;
-                  return (
-                    <TouchableOpacity
-                      key={hr.id || idx}
-                      style={styles.leaderboardRow}
-                      onPress={() => {
-                        setSelectedHr(hr);
-                        setActiveTab('team_hrs');
-                      }}
-                      activeOpacity={0.7}
-                    >
-                      <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
-                        <Text style={styles.medalText}>{medal}</Text>
-                        <View style={[styles.avatarCircle, { backgroundColor: '#fef3c7' }]}>
-                          <Text style={[styles.avatarText, { color: '#b45309' }]}>
-                            {(hr.name || 'H')[0].toUpperCase()}
+                {leaderboardDateFilter === 'month_wise' && (
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.monthChipsContainer}
+                  >
+                    {monthOptions.map((m) => {
+                      const isMonthActive = leaderboardCustomMonth === m.value;
+                      return (
+                        <TouchableOpacity
+                          key={m.value}
+                          style={[styles.monthChip, isMonthActive && styles.monthChipActive]}
+                          onPress={() => setLeaderboardCustomMonth(m.value)}
+                          activeOpacity={0.7}
+                        >
+                          <Text style={[styles.monthChipText, isMonthActive && styles.monthChipTextActive]}>
+                            {m.label}
                           </Text>
-                        </View>
-                        <View style={{ marginLeft: 10, flex: 1 }}>
-                          <Text style={styles.hrNameText}>{hr.name}</Text>
-                          <Text style={styles.hrCodeText}>Code: {hr.referralCode || 'N/A'}</Text>
-                        </View>
-                      </View>
-                      <View style={[styles.sourcedBadge, { backgroundColor: '#dcfce7' }]}>
-                        <Text style={[styles.sourcedVal, { color: '#15803d' }]}>{hr.totalClosed}</Text>
-                        <Text style={[styles.sourcedSub, { color: '#16a34a' }]}>Placed</Text>
-                      </View>
-                    </TouchableOpacity>
-                  );
-                })
-              )}
-            </View>
-          </View>
-        )}
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </ScrollView>
+                )}
+              </View>
 
-        {/* ===================== TAB 2: TEAM HRS ===================== */}
-        {activeTab === 'team_hrs' && (
-          <View style={styles.tabContent}>
-            {selectedHr ? (
-              /* DRILLDOWN: Candidates for Selected HR */
-              <View>
-                <TouchableOpacity
-                  style={styles.backBtn}
-                  onPress={() => setSelectedHr(null)}
-                  activeOpacity={0.7}
-                >
-                  <Text style={styles.backBtnText}>← Back to All HRs</Text>
-                </TouchableOpacity>
-
-                <View style={styles.hrBannerCard}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.hrBannerName}>{selectedHr.name}</Text>
-                    <Text style={styles.hrBannerMeta}>
-                      📧 {selectedHr.email} {selectedHr.mobile ? `• 📱 ${selectedHr.mobile}` : ''}
+              {/* LEADERBOARD 1: Top Applications Received */}
+              <View style={styles.leaderboardCard}>
+                <View style={styles.leaderboardHeader}>
+                  <View>
+                    <Text style={styles.leaderboardTitle}>🚀 Top Applications Received</Text>
+                    <Text style={styles.leaderboardSub}>
+                      {activeRangeSubtext} • Ranked by candidates sourced from your team
                     </Text>
-                    <View style={styles.referralPill}>
-                      <Text style={styles.referralPillText}>Referral Code: {selectedHr.referralCode}</Text>
-                    </View>
                   </View>
-                  <View style={{ alignItems: 'flex-end' }}>
-                    <Text style={styles.hrBannerAmount}>
-                      ₹{(selectedHr.totalAmount || 0).toLocaleString()}
-                    </Text>
-                    <Text style={styles.hrBannerSub}>Expected Pool</Text>
+                  <View style={styles.countPill}>
+                    <Text style={styles.countPillText}>{topSourcers.length} HRs</Text>
                   </View>
                 </View>
 
-                <Text style={styles.sectionHeading}>
-                  Candidates ({selectedHr.applications?.length || 0})
-                </Text>
-
-                {(selectedHr.applications || []).length === 0 ? (
-                  <View style={styles.emptyCard}>
-                    <Text style={styles.emptyTitle}>No candidates submitted yet</Text>
-                    <Text style={styles.emptySub}>
-                      Applications submitted with referral code "{selectedHr.referralCode}" will appear here.
-                    </Text>
-                  </View>
+                {topSourcers.length === 0 ? (
+                  <Text style={styles.emptyText}>No HRs assigned to your team yet.</Text>
                 ) : (
-                  (selectedHr.applications || []).map((app, idx) => {
-                    const badge = getStatusBadge(app.status);
-                    const bankColor = getBankBrandColor(app.companyName, app.jobTitle);
+                  topSourcers.map((hr, idx) => {
+                    const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `${idx + 1}.`;
                     return (
-                      <View key={app.id || idx} style={styles.appCard}>
-                        <View style={[styles.bankTopStrip, { backgroundColor: bankColor }]} />
-                        <View style={styles.appCardBody}>
-                          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                            <View style={{ flex: 1 }}>
-                              <Text style={styles.appName}>{app.candidateName || 'Applicant'}</Text>
-                              <Text style={styles.appMeta}>
-                                {app.candidateEmail} {app.candidateMobile ? `• ${app.candidateMobile}` : ''}
-                              </Text>
-                            </View>
-                            <View style={[styles.statusBadge, { backgroundColor: badge.bg }]}>
-                              <Text style={[styles.statusBadgeText, { color: badge.text }]}>
-                                {badge.label}
-                              </Text>
-                            </View>
+                      <TouchableOpacity
+                        key={hr.id || idx}
+                        style={styles.leaderboardRow}
+                        onPress={() => {
+                          setSelectedHr(hr);
+                          setActiveTab('team_hrs');
+                        }}
+                        activeOpacity={0.7}
+                      >
+                        <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+                          <Text style={styles.medalText}>{medal}</Text>
+                          <View style={styles.avatarCircle}>
+                            <Text style={styles.avatarText}>{(hr.name || 'H')[0].toUpperCase()}</Text>
                           </View>
-
-                          <View style={styles.jobBox}>
-                            <Text style={styles.jobTitleText}>{app.jobTitle || 'Job Role'}</Text>
-                            <Text style={styles.jobCompanyText}>{app.companyName || 'Corporate Partner'}</Text>
-                          </View>
-
-                          <View style={styles.cardDivider} />
-
-                          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <Text style={{ fontSize: 12, color: '#64748b' }}>
-                              Incentive: <Text style={{ fontWeight: '800', color: '#16a34a' }}>₹{(Number(app.incentiveAmount) || 0).toLocaleString()}</Text>
-                            </Text>
-                            <TouchableOpacity
-                              style={styles.updateStatusBtn}
-                              onPress={() => handleOpenStatusModal(app)}
-                            >
-                              <Text style={styles.updateStatusText}>Update Status</Text>
-                            </TouchableOpacity>
+                          <View style={{ marginLeft: 10, flex: 1 }}>
+                            <Text style={styles.hrNameText}>{hr.name}</Text>
+                            <Text style={styles.hrCodeText}>Code: {hr.referralCode || 'N/A'}</Text>
                           </View>
                         </View>
-                      </View>
+                        <View style={styles.sourcedBadge}>
+                          <Text style={styles.sourcedVal}>{hr.totalSourced}</Text>
+                          <Text style={styles.sourcedSub}>Sourced</Text>
+                        </View>
+                      </TouchableOpacity>
                     );
                   })
                 )}
               </View>
-            ) : (
-              /* HRs List */
-              <View>
-                <View style={styles.tabHeaderRow}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.sectionHeading}>Team HR Members ({hrs.length})</Text>
-                    <Text style={styles.sectionSub}>Executives reporting to you</Text>
+
+              {/* LEADERBOARD 2: Top Selected (Selected Only) */}
+              <View style={styles.leaderboardCard}>
+                <View style={styles.leaderboardHeader}>
+                  <View>
+                    <Text style={styles.leaderboardTitle}>🏆 Top Selected</Text>
+                    <Text style={styles.leaderboardSub}>
+                      {activeRangeSubtext} • Ranked by Selected candidates only
+                    </Text>
                   </View>
-                  <TouchableOpacity
-                    style={styles.smallAddBtn}
-                    onPress={() => setHrModalOpen(true)}
-                    activeOpacity={0.8}
-                  >
-                    <Text style={styles.smallAddBtnText}>+ Add HR</Text>
-                  </TouchableOpacity>
+                  <View style={[styles.countPill, { backgroundColor: '#eff6ff' }]}>
+                    <Text style={[styles.countPillText, { color: '#1d4ed8' }]}>Selected</Text>
+                  </View>
                 </View>
 
-                <TextInput
-                  style={styles.searchInput}
-                  placeholder="Search HR by name, email, code..."
-                  placeholderTextColor="#94a3b8"
-                  value={hrSearch}
-                  onChangeText={setHrSearch}
-                />
-
-                {filteredHrs.length === 0 ? (
-                  <View style={styles.emptyCard}>
-                    <Text style={styles.emptyTitle}>No HR executives found</Text>
-                    <Text style={styles.emptySub}>Tap "+ Add HR" to create an executive under your team.</Text>
-                  </View>
+                {topSelected.length === 0 ? (
+                  <Text style={styles.emptyText}>No HRs assigned to your team yet.</Text>
                 ) : (
-                  filteredHrs.map((hr, idx) => (
-                    <View key={hr.id || idx} style={styles.hrCard}>
-                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                        <View style={{ flex: 1 }}>
-                          <Text style={styles.hrCardName}>{hr.name}</Text>
-                          <Text style={styles.hrCardMeta}>📧 {hr.email}</Text>
-                          {hr.mobile ? <Text style={styles.hrCardMeta}>📱 {hr.mobile}</Text> : null}
+                  topSelected.map((hr, idx) => {
+                    const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `${idx + 1}.`;
+                    return (
+                      <TouchableOpacity
+                        key={`sel-${hr.id || idx}`}
+                        style={styles.leaderboardRow}
+                        onPress={() => {
+                          setSelectedHr(hr);
+                          setActiveTab('team_hrs');
+                        }}
+                        activeOpacity={0.7}
+                      >
+                        <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+                          <Text style={styles.medalText}>{medal}</Text>
+                          <View style={[styles.avatarCircle, { backgroundColor: '#dbeafe' }]}>
+                            <Text style={[styles.avatarText, { color: '#1d4ed8' }]}>
+                              {(hr.name || 'H')[0].toUpperCase()}
+                            </Text>
+                          </View>
+                          <View style={{ marginLeft: 10, flex: 1 }}>
+                            <Text style={styles.hrNameText}>{hr.name}</Text>
+                            <Text style={styles.hrCodeText}>Code: {hr.referralCode || 'N/A'}</Text>
+                          </View>
                         </View>
-                        <View style={styles.referralCodeBadge}>
-                          <Text style={styles.referralCodeText}>{hr.referralCode || 'HR CODE'}</Text>
+                        <View style={[styles.sourcedBadge, { backgroundColor: '#eff6ff' }]}>
+                          <Text style={[styles.sourcedVal, { color: '#1d4ed8' }]}>{hr.totalSelected || 0}</Text>
+                          <Text style={[styles.sourcedSub, { color: '#2563eb' }]}>Selected</Text>
                         </View>
-                      </View>
-
-                      <View style={styles.cardDivider} />
-
-                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <View>
-                          <Text style={{ fontSize: 11, color: '#64748b' }}>Candidates Sourced</Text>
-                          <Text style={{ fontSize: 14, fontWeight: '800', color: '#0f172a' }}>
-                            {hr.candidatesCount || hr.candidatesApplied || 0}
-                          </Text>
-                        </View>
-                        <View style={{ alignItems: 'flex-end' }}>
-                          <Text style={{ fontSize: 11, color: '#64748b' }}>Upcoming Pool</Text>
-                          <Text style={{ fontSize: 14, fontWeight: '800', color: '#16a34a' }}>
-                            ₹{(hr.totalAmount || 0).toLocaleString()}
-                          </Text>
-                        </View>
-                      </View>
-
-                      <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
-                        <TouchableOpacity
-                          style={styles.viewCandidatesBtn}
-                          onPress={() => setSelectedHr(hr)}
-                          activeOpacity={0.8}
-                        >
-                          <Text style={styles.viewCandidatesBtnText}>View Candidates →</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                          style={styles.deleteHrBtn}
-                          onPress={() => handleDeleteHr(hr)}
-                          activeOpacity={0.8}
-                        >
-                          <Text style={styles.deleteHrText}>🗑️</Text>
-                        </TouchableOpacity>
-                      </View>
-                    </View>
-                  ))
+                      </TouchableOpacity>
+                    );
+                  })
                 )}
               </View>
-            )}
-          </View>
-        )}
 
-        {/* ===================== TAB 3: APPLICATIONS ===================== */}
-        {activeTab === 'applications' && (
-          <View style={styles.tabContent}>
-            <View style={styles.tabHeaderRow}>
-              <View>
-                <Text style={styles.sectionHeading}>Candidate Applications</Text>
-                <Text style={styles.sectionSub}>All candidates referred by your team HRs</Text>
-              </View>
-            </View>
-
-            {/* Quick Date Filters */}
-            <View style={styles.dateFilterRow}>
-              {[
-                { key: 'all', label: 'All' },
-                { key: 'today', label: 'Today' },
-                { key: 'yesterday', label: 'Yesterday 🟡' },
-                { key: 'last7', label: 'Last 7D' },
-              ].map((d) => (
-                <TouchableOpacity
-                  key={d.key}
-                  style={[styles.dateFilterBtn, dateFilter === d.key && styles.dateFilterBtnActive]}
-                  onPress={() => setDateFilter(d.key)}
-                >
-                  <Text style={[styles.dateFilterText, dateFilter === d.key && styles.dateFilterTextActive]}>
-                    {d.label}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-
-            {/* Search Input */}
-            <TextInput
-              style={styles.searchInput}
-              placeholder="Search candidate, company, role, HR..."
-              placeholderTextColor="#94a3b8"
-              value={appSearch}
-              onChangeText={setAppSearch}
-            />
-
-            {/* Status Pills */}
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 14 }}>
-              {['all', 'applied', 'shortlisted', 'interview', 'selected', 'rejected'].map((st) => (
-                <TouchableOpacity
-                  key={st}
-                  style={[styles.statusPill, appStatusFilter === st && styles.statusPillActive]}
-                  onPress={() => setAppStatusFilter(st)}
-                >
-                  <Text style={[styles.statusPillText, appStatusFilter === st && styles.statusPillTextActive]}>
-                    {st.charAt(0).toUpperCase() + st.slice(1)}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
-
-            {filteredApps.length === 0 ? (
-              <View style={styles.emptyCard}>
-                <Text style={styles.emptyTitle}>No applications found</Text>
-                <Text style={styles.emptySub}>No candidate applications match your current filters.</Text>
-              </View>
-            ) : (
-              filteredApps.map((app, idx) => {
-                const badge = getStatusBadge(app.status);
-                const bankColor = getBankBrandColor(app.companyName, app.jobTitle);
-                return (
-                  <View key={app.id || idx} style={styles.appCard}>
-                    <View style={[styles.bankTopStrip, { backgroundColor: bankColor }]} />
-                    <View style={styles.appCardBody}>
-                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                        <View style={{ flex: 1, paddingRight: 8 }}>
-                          <Text style={styles.appName}>{app.candidateName || 'Applicant'}</Text>
-                          <Text style={styles.appMeta}>
-                            {app.candidateEmail} {app.candidateMobile ? `• ${app.candidateMobile}` : ''}
-                          </Text>
-                        </View>
-                        <View style={[styles.statusBadge, { backgroundColor: badge.bg }]}>
-                          <Text style={[styles.statusBadgeText, { color: badge.text }]}>
-                            {badge.label}
-                          </Text>
-                        </View>
-                      </View>
-
-                      <View style={styles.jobBox}>
-                        <Text style={styles.jobTitleText}>{app.jobTitle || 'Job Role'}</Text>
-                        <Text style={styles.jobCompanyText}>{app.companyName || 'Corporate Partner'}</Text>
-                      </View>
-
-                      <View style={styles.cardDivider} />
-
-                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <View style={{ flex: 1 }}>
-                          <Text style={{ fontSize: 11, color: '#0284c7', fontWeight: '700' }}>
-                            HR: {app.referringHrName || 'Team HR'} ({app.referredBy || 'Direct'})
-                          </Text>
-                          {app.appliedAt ? (
-                            <Text style={{ fontSize: 10, color: '#94a3b8', marginTop: 2 }}>
-                              Applied: {new Date(app.appliedAt).toLocaleDateString()}
-                            </Text>
-                          ) : null}
-                        </View>
-                        <TouchableOpacity
-                          style={styles.updateStatusBtn}
-                          onPress={() => handleOpenStatusModal(app)}
-                        >
-                          <Text style={styles.updateStatusText}>Update Status</Text>
-                        </TouchableOpacity>
-                      </View>
-                    </View>
-                  </View>
-                );
-              })
-            )}
-          </View>
-        )}
-
-        {/* ===================== TAB 4: INTERVIEWS ===================== */}
-        {activeTab === 'interviews' && (
-          <View style={styles.tabContent}>
-            <View style={styles.tabHeaderRow}>
-              <View>
-                <Text style={styles.sectionHeading}>Scheduled Interviews ({interviewsList.length})</Text>
-                <Text style={styles.sectionSub}>Candidates invited for client interviews</Text>
-              </View>
-            </View>
-
-            {interviewsList.length === 0 ? (
-              <View style={styles.emptyCard}>
-                <Text style={styles.emptyTitle}>No scheduled interviews</Text>
-                <Text style={styles.emptySub}>
-                  When your team's candidates reach the interview stage, they will appear here with contact details.
-                </Text>
-              </View>
-            ) : (
-              interviewsList.map((app, idx) => {
-                const bankColor = getBankBrandColor(app.companyName, app.jobTitle);
-                return (
-                  <View key={app.id || idx} style={styles.appCard}>
-                    <View style={[styles.bankTopStrip, { backgroundColor: bankColor }]} />
-                    <View style={styles.appCardBody}>
-                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                        <View style={{ flex: 1 }}>
-                          <Text style={styles.appName}>{app.candidateName}</Text>
-                          <Text style={styles.appMeta}>{app.jobTitle} • {app.companyName}</Text>
-                        </View>
-                        <View style={[styles.statusBadge, { backgroundColor: '#ede9fe' }]}>
-                          <Text style={[styles.statusBadgeText, { color: '#6d28d9' }]}>INTERVIEW</Text>
-                        </View>
-                      </View>
-
-                      <View style={styles.interviewInfoBox}>
-                        <Text style={styles.interviewDateText}>
-                          🗓 {app.interviewDate ? new Date(app.interviewDate).toLocaleString() : 'Date to be confirmed'}
-                        </Text>
-                        {app.interviewRound ? (
-                          <Text style={styles.interviewRoundText}>Round: {app.interviewRound}</Text>
-                        ) : null}
-                      </View>
-
-                      <View style={styles.cardDivider} />
-
-                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <Text style={{ fontSize: 11, color: '#0284c7', fontWeight: '600' }}>
-                          HR: {app.referringHrName || 'Team HR'}
-                        </Text>
-                        <View style={{ flexDirection: 'row', gap: 8 }}>
-                          {app.candidateMobile ? (
-                            <>
-                              <TouchableOpacity
-                                style={styles.contactActionBtn}
-                                onPress={() => Linking.openURL(`tel:${app.candidateMobile}`)}
-                              >
-                                <Text style={styles.contactActionText}>📞 Call</Text>
-                              </TouchableOpacity>
-                              <TouchableOpacity
-                                style={[styles.contactActionBtn, { backgroundColor: '#25D366' }]}
-                                onPress={() => Linking.openURL(`https://wa.me/91${app.candidateMobile.replace(/\D/g, '')}`)}
-                              >
-                                <Text style={[styles.contactActionText, { color: '#fff' }]}>💬 WA</Text>
-                              </TouchableOpacity>
-                            </>
-                          ) : null}
-                        </View>
-                      </View>
-                    </View>
-                  </View>
-                );
-              })
-            )}
-          </View>
-        )}
-
-        {/* ===================== TAB 5: INCENTIVES ===================== */}
-        {activeTab === 'incentives' && (
-          <View style={styles.tabContent}>
-            <View style={styles.incentiveHeroBox}>
-              <Text style={styles.incentiveHeroLabel}>Expected Team Incentive Pool</Text>
-              <Text style={styles.incentiveHeroValue}>
-                ₹{(kpis.totalAmount || 0).toLocaleString()}
-              </Text>
-              <Text style={styles.incentiveHeroSub}>
-                Combined upcoming commission from your team's candidate pipeline
-              </Text>
-            </View>
-
-            <View style={styles.tabHeaderRow}>
-              <Text style={styles.sectionHeading}>Team HR Earnings Breakdown</Text>
-            </View>
-
-            {hrs.length === 0 ? (
-              <View style={styles.emptyCard}>
-                <Text style={styles.emptyTitle}>No HRs in your team yet</Text>
-              </View>
-            ) : (
-              hrs.map((hr, idx) => (
-                <View key={hr.id || idx} style={styles.incentiveRowCard}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.hrCardName}>{hr.name}</Text>
-                    <Text style={styles.hrCardMeta}>Referral Code: {hr.referralCode || 'N/A'}</Text>
-                    <Text style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>
-                      Candidates: <Text style={{ fontWeight: '700', color: '#0f172a' }}>{hr.candidatesCount || hr.candidatesApplied || 0}</Text>
+              {/* LEADERBOARD 3: Top Closers (Joined & Closed Only) */}
+              <View style={styles.leaderboardCard}>
+                <View style={styles.leaderboardHeader}>
+                  <View>
+                    <Text style={styles.leaderboardTitle}>🤝 Top Closers</Text>
+                    <Text style={styles.leaderboardSub}>
+                      {activeRangeSubtext} • Ranked by Joined / Closed candidates
                     </Text>
                   </View>
-                  <View style={{ alignItems: 'flex-end' }}>
-                    <Text style={styles.incentiveAmountVal}>
-                      ₹{(hr.totalAmount || 0).toLocaleString()}
-                    </Text>
-                    <Text style={styles.incentiveAmountSub}>Projected Pool</Text>
+                  <View style={[styles.countPill, { backgroundColor: '#dcfce7' }]}>
+                    <Text style={[styles.countPillText, { color: '#15803d' }]}>Closed</Text>
                   </View>
                 </View>
-              ))
-            )}
-          </View>
-        )}
 
-        {activeTab === 'daily_report' && (
-          <TlDailyReportScreen currentUser={currentUser} />
-        )}
-      </ScrollView>
+                {topClosers.length === 0 ? (
+                  <Text style={styles.emptyText}>No HRs assigned to your team yet.</Text>
+                ) : (
+                  topClosers.map((hr, idx) => {
+                    const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `${idx + 1}.`;
+                    return (
+                      <TouchableOpacity
+                        key={hr.id || idx}
+                        style={styles.leaderboardRow}
+                        onPress={() => {
+                          setSelectedHr(hr);
+                          setActiveTab('team_hrs');
+                        }}
+                        activeOpacity={0.7}
+                      >
+                        <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+                          <Text style={styles.medalText}>{medal}</Text>
+                          <View style={[styles.avatarCircle, { backgroundColor: '#fef3c7' }]}>
+                            <Text style={[styles.avatarText, { color: '#b45309' }]}>
+                              {(hr.name || 'H')[0].toUpperCase()}
+                            </Text>
+                          </View>
+                          <View style={{ marginLeft: 10, flex: 1 }}>
+                            <Text style={styles.hrNameText}>{hr.name}</Text>
+                            <Text style={styles.hrCodeText}>Code: {hr.referralCode || 'N/A'}</Text>
+                          </View>
+                        </View>
+                        <View style={[styles.sourcedBadge, { backgroundColor: '#dcfce7' }]}>
+                          <Text style={[styles.sourcedVal, { color: '#15803d' }]}>{hr.totalClosed}</Text>
+                          <Text style={[styles.sourcedSub, { color: '#16a34a' }]}>Placed</Text>
+                          {Number(hr.agentClosed || 0) > 0 && (
+                            <Text style={{ fontSize: 10, fontWeight: '700', color: '#7c3aed', marginTop: 2 }}>
+                              🤝 Direct: {hr.directClosed || 0} • Agent: {hr.agentClosed} • Total: {hr.totalClosed}
+                            </Text>
+                          )}
+                        </View>
+                      </TouchableOpacity>
+                    );
+                  })
+                )}
+              </View>
+            </View>
+          )}
+
+          {/* ===================== TAB 2: TEAM HRS ===================== */}
+          {activeTab === 'team_hrs' && (
+            <View style={styles.tabContent}>
+              {selectedHr ? (
+                /* DRILLDOWN: Candidates for Selected HR */
+                <View>
+                  <TouchableOpacity
+                    style={styles.backBtn}
+                    onPress={() => setSelectedHr(null)}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={styles.backBtnText}>← Back to All HRs</Text>
+                  </TouchableOpacity>
+
+                  <View style={styles.hrBannerCard}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.hrBannerName}>{selectedHr.name}</Text>
+                      <Text style={styles.hrBannerMeta}>
+                        📧 {selectedHr.email} {selectedHr.mobile ? `• 📱 ${selectedHr.mobile}` : ''}
+                      </Text>
+                      <View style={styles.referralPill}>
+                        <Text style={styles.referralPillText}>Referral Code: {selectedHr.referralCode}</Text>
+                      </View>
+                    </View>
+                    <View style={{ alignItems: 'flex-end' }}>
+                      <Text style={styles.hrBannerAmount}>
+                        ₹{(selectedHr.totalAmount || 0).toLocaleString()}
+                      </Text>
+                      <Text style={styles.hrBannerSub}>Expected Pool</Text>
+                    </View>
+                  </View>
+
+                  <Text style={styles.sectionHeading}>
+                    Candidates ({selectedHr.applications?.length || 0})
+                  </Text>
+
+                  {(selectedHr.applications || []).length === 0 ? (
+                    <View style={styles.emptyCard}>
+                      <Text style={styles.emptyTitle}>No candidates submitted yet</Text>
+                      <Text style={styles.emptySub}>
+                        Applications submitted with referral code "{selectedHr.referralCode}" will appear here.
+                      </Text>
+                    </View>
+                  ) : (
+                    (selectedHr.applications || []).map((app, idx) => {
+                      const badge = getStatusBadge(app.status);
+                      const bankColor = getBankBrandColor(app.companyName, app.jobTitle);
+                      return (
+                        <View key={app.id || idx} style={styles.appCard}>
+                          <View style={[styles.bankTopStrip, { backgroundColor: bankColor }]} />
+                          <View style={styles.appCardBody}>
+                            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                              <View style={{ flex: 1 }}>
+                                <Text style={styles.appName}>{app.candidateName || 'Applicant'}</Text>
+                                <Text style={styles.appMeta}>
+                                  {app.candidateEmail} {app.candidateMobile ? `• ${app.candidateMobile}` : ''}
+                                </Text>
+                              </View>
+                              <View style={[styles.statusBadge, { backgroundColor: badge.bg }]}>
+                                <Text style={[styles.statusBadgeText, { color: badge.text }]}>
+                                  {badge.label}
+                                </Text>
+                              </View>
+                            </View>
+
+                            <View style={styles.jobBox}>
+                              <Text style={styles.jobTitleText}>{app.jobTitle || 'Job Role'}</Text>
+                              <Text style={styles.jobCompanyText}>{app.companyName || 'Corporate Partner'}</Text>
+                            </View>
+
+                            <View style={styles.cardDivider} />
+
+                            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                              <Text style={{ fontSize: 12, color: '#64748b' }}>
+                                Incentive: <Text style={{ fontWeight: '800', color: '#16a34a' }}>₹{(Number(app.incentiveAmount) || 0).toLocaleString()}</Text>
+                              </Text>
+                              <TouchableOpacity
+                                style={styles.updateStatusBtn}
+                                onPress={() => handleOpenStatusModal(app)}
+                              >
+                                <Text style={styles.updateStatusText}>Update Status</Text>
+                              </TouchableOpacity>
+                            </View>
+                          </View>
+                        </View>
+                      );
+                    })
+                  )}
+                </View>
+              ) : (
+                /* HRs List */
+                <View>
+                  <View style={styles.tabHeaderRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.sectionHeading}>Team HR Members ({hrs.length})</Text>
+                      <Text style={styles.sectionSub}>Executives reporting to you</Text>
+                    </View>
+                    <TouchableOpacity
+                      style={styles.smallAddBtn}
+                      onPress={() => setHrModalOpen(true)}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={styles.smallAddBtnText}>+ Add HR</Text>
+                    </TouchableOpacity>
+                  </View>
+
+                  <TextInput
+                    style={styles.searchInput}
+                    placeholder="Search HR by name, email, code..."
+                    placeholderTextColor="#94a3b8"
+                    value={hrSearch}
+                    onChangeText={setHrSearch}
+                  />
+
+                  {filteredHrs.length === 0 ? (
+                    <View style={styles.emptyCard}>
+                      <Text style={styles.emptyTitle}>No HR executives found</Text>
+                      <Text style={styles.emptySub}>Tap "+ Add HR" to create an executive under your team.</Text>
+                    </View>
+                  ) : (
+                    filteredHrs.map((hr, idx) => (
+                      <View key={hr.id || idx} style={styles.hrCard}>
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.hrCardName}>{hr.name}</Text>
+                            <Text style={styles.hrCardMeta}>📧 {hr.email}</Text>
+                            {hr.mobile ? <Text style={styles.hrCardMeta}>📱 {hr.mobile}</Text> : null}
+                          </View>
+                          <View style={styles.referralCodeBadge}>
+                            <Text style={styles.referralCodeText}>{hr.referralCode || 'HR CODE'}</Text>
+                          </View>
+                        </View>
+
+                        <View style={styles.cardDivider} />
+
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <View>
+                            <Text style={{ fontSize: 11, color: '#64748b' }}>Candidates Sourced</Text>
+                            <Text style={{ fontSize: 14, fontWeight: '800', color: '#0f172a' }}>
+                              {hr.candidatesCount || hr.candidatesApplied || 0}
+                            </Text>
+                          </View>
+                          <View style={{ alignItems: 'flex-end' }}>
+                            <Text style={{ fontSize: 11, color: '#64748b' }}>Upcoming Pool</Text>
+                            <Text style={{ fontSize: 14, fontWeight: '800', color: '#16a34a' }}>
+                              ₹{(hr.totalAmount || 0).toLocaleString()}
+                            </Text>
+                          </View>
+                        </View>
+
+                        <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
+                          <TouchableOpacity
+                            style={styles.viewCandidatesBtn}
+                            onPress={() => setSelectedHr(hr)}
+                            activeOpacity={0.8}
+                          >
+                            <Text style={styles.viewCandidatesBtnText}>View Candidates →</Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            style={styles.deleteHrBtn}
+                            onPress={() => handleDeleteHr(hr)}
+                            activeOpacity={0.8}
+                          >
+                            <Text style={styles.deleteHrText}>🗑️</Text>
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+                    ))
+                  )}
+                </View>
+              )}
+            </View>
+          )}
+
+          {/* ===================== TAB 3: APPLICATIONS ===================== */}
+          {activeTab === 'applications' && (
+            <View style={styles.tabContent}>
+              <View style={styles.tabHeaderRow}>
+                <View>
+                  <Text style={styles.sectionHeading}>Candidate Applications</Text>
+                  <Text style={styles.sectionSub}>All candidates referred by your team HRs</Text>
+                </View>
+              </View>
+
+              {/* Quick Date Filters */}
+              <View style={styles.dateFilterRow}>
+                {[
+                  { key: 'all', label: 'All' },
+                  { key: 'today', label: 'Today' },
+                  { key: 'yesterday', label: 'Yesterday 🟡' },
+                  { key: 'last7', label: 'Last 7D' },
+                ].map((d) => (
+                  <TouchableOpacity
+                    key={d.key}
+                    style={[styles.dateFilterBtn, dateFilter === d.key && styles.dateFilterBtnActive]}
+                    onPress={() => setDateFilter(d.key)}
+                  >
+                    <Text style={[styles.dateFilterText, dateFilter === d.key && styles.dateFilterTextActive]}>
+                      {d.label}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              {/* Search Input */}
+              <TextInput
+                style={styles.searchInput}
+                placeholder="Search candidate, company, role, HR..."
+                placeholderTextColor="#94a3b8"
+                value={appSearch}
+                onChangeText={setAppSearch}
+              />
+
+              {/* Status Pills */}
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 14 }}>
+                {['all', 'applied', 'shortlisted', 'interview', 'selected', 'rejected'].map((st) => (
+                  <TouchableOpacity
+                    key={st}
+                    style={[styles.statusPill, appStatusFilter === st && styles.statusPillActive]}
+                    onPress={() => setAppStatusFilter(st)}
+                  >
+                    <Text style={[styles.statusPillText, appStatusFilter === st && styles.statusPillTextActive]}>
+                      {st.charAt(0).toUpperCase() + st.slice(1)}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+
+              {filteredApps.length === 0 ? (
+                <View style={styles.emptyCard}>
+                  <Text style={styles.emptyTitle}>No applications found</Text>
+                  <Text style={styles.emptySub}>No candidate applications match your current filters.</Text>
+                </View>
+              ) : (
+                filteredApps.map((app, idx) => {
+                  const badge = getStatusBadge(app.status);
+                  const bankColor = getBankBrandColor(app.companyName, app.jobTitle);
+                  return (
+                    <View key={app.id || idx} style={styles.appCard}>
+                      <View style={[styles.bankTopStrip, { backgroundColor: bankColor }]} />
+                      <View style={styles.appCardBody}>
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                          <View style={{ flex: 1, paddingRight: 8 }}>
+                            <Text style={styles.appName}>{app.candidateName || 'Applicant'}</Text>
+                            <Text style={styles.appMeta}>
+                              {app.candidateEmail} {app.candidateMobile ? `• ${app.candidateMobile}` : ''}
+                            </Text>
+                          </View>
+                          <View style={[styles.statusBadge, { backgroundColor: badge.bg }]}>
+                            <Text style={[styles.statusBadgeText, { color: badge.text }]}>
+                              {badge.label}
+                            </Text>
+                          </View>
+                        </View>
+
+                        <View style={styles.jobBox}>
+                          <Text style={styles.jobTitleText}>{app.jobTitle || 'Job Role'}</Text>
+                          <Text style={styles.jobCompanyText}>{app.companyName || 'Corporate Partner'}</Text>
+                        </View>
+
+                        <View style={styles.cardDivider} />
+
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <View style={{ flex: 1 }}>
+                            <Text style={{ fontSize: 11, color: '#0284c7', fontWeight: '700' }}>
+                              HR: {app.referringHrName || 'Team HR'} ({app.referredBy || 'Direct'})
+                            </Text>
+                            {app.appliedAt ? (
+                              <Text style={{ fontSize: 10, color: '#94a3b8', marginTop: 2 }}>
+                                Applied: {new Date(app.appliedAt).toLocaleDateString()}
+                              </Text>
+                            ) : null}
+                          </View>
+                          <TouchableOpacity
+                            style={styles.updateStatusBtn}
+                            onPress={() => handleOpenStatusModal(app)}
+                          >
+                            <Text style={styles.updateStatusText}>Update Status</Text>
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+                    </View>
+                  );
+                })
+              )}
+            </View>
+          )}
+
+          {/* ===================== TAB 4: INTERVIEWS ===================== */}
+          {activeTab === 'interviews' && (
+            <View style={styles.tabContent}>
+              <View style={styles.tabHeaderRow}>
+                <View>
+                  <Text style={styles.sectionHeading}>Scheduled Interviews ({interviewsList.length})</Text>
+                  <Text style={styles.sectionSub}>Candidates invited for client interviews</Text>
+                </View>
+              </View>
+
+              {interviewsList.length === 0 ? (
+                <View style={styles.emptyCard}>
+                  <Text style={styles.emptyTitle}>No scheduled interviews</Text>
+                  <Text style={styles.emptySub}>
+                    When your team's candidates reach the interview stage, they will appear here with contact details.
+                  </Text>
+                </View>
+              ) : (
+                interviewsList.map((app, idx) => {
+                  const bankColor = getBankBrandColor(app.companyName, app.jobTitle);
+                  return (
+                    <View key={app.id || idx} style={styles.appCard}>
+                      <View style={[styles.bankTopStrip, { backgroundColor: bankColor }]} />
+                      <View style={styles.appCardBody}>
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.appName}>{app.candidateName}</Text>
+                            <Text style={styles.appMeta}>{app.jobTitle} • {app.companyName}</Text>
+                          </View>
+                          <View style={[styles.statusBadge, { backgroundColor: '#ede9fe' }]}>
+                            <Text style={[styles.statusBadgeText, { color: '#6d28d9' }]}>INTERVIEW</Text>
+                          </View>
+                        </View>
+
+                        <View style={styles.interviewInfoBox}>
+                          <Text style={styles.interviewDateText}>
+                            🗓 {app.interviewDate ? new Date(app.interviewDate).toLocaleString() : 'Date to be confirmed'}
+                          </Text>
+                          {app.interviewRound ? (
+                            <Text style={styles.interviewRoundText}>Round: {app.interviewRound}</Text>
+                          ) : null}
+                        </View>
+
+                        <View style={styles.cardDivider} />
+
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <Text style={{ fontSize: 11, color: '#0284c7', fontWeight: '600' }}>
+                            HR: {app.referringHrName || 'Team HR'}
+                          </Text>
+                          <View style={{ flexDirection: 'row', gap: 8 }}>
+                            {app.candidateMobile ? (
+                              <>
+                                <TouchableOpacity
+                                  style={styles.contactActionBtn}
+                                  onPress={() => Linking.openURL(`tel:${app.candidateMobile}`)}
+                                >
+                                  <Text style={styles.contactActionText}>📞 Call</Text>
+                                </TouchableOpacity>
+                                <TouchableOpacity
+                                  style={[styles.contactActionBtn, { backgroundColor: '#25D366' }]}
+                                  onPress={() => Linking.openURL(`https://wa.me/91${app.candidateMobile.replace(/\D/g, '')}`)}
+                                >
+                                  <Text style={[styles.contactActionText, { color: '#fff' }]}>💬 WA</Text>
+                                </TouchableOpacity>
+                              </>
+                            ) : null}
+                          </View>
+                        </View>
+                      </View>
+                    </View>
+                  );
+                })
+              )}
+            </View>
+          )}
+
+          {/* ===================== TAB 5: INCENTIVES ===================== */}
+          {activeTab === 'incentives' && (
+            <View style={styles.tabContent}>
+              <View style={styles.incentiveHeroBox}>
+                <Text style={styles.incentiveHeroLabel}>Expected Team Incentive Pool</Text>
+                <Text style={styles.incentiveHeroValue}>
+                  ₹{(kpis.totalAmount || 0).toLocaleString()}
+                </Text>
+                <Text style={styles.incentiveHeroSub}>
+                  Combined upcoming commission from your team's candidate pipeline
+                </Text>
+              </View>
+
+              <View style={styles.tabHeaderRow}>
+                <Text style={styles.sectionHeading}>Team HR Earnings Breakdown</Text>
+              </View>
+
+              {hrs.length === 0 ? (
+                <View style={styles.emptyCard}>
+                  <Text style={styles.emptyTitle}>No HRs in your team yet</Text>
+                </View>
+              ) : (
+                hrs.map((hr, idx) => (
+                  <View key={hr.id || idx} style={styles.incentiveRowCard}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.hrCardName}>{hr.name}</Text>
+                      <Text style={styles.hrCardMeta}>Referral Code: {hr.referralCode || 'N/A'}</Text>
+                      <Text style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>
+                        Candidates: <Text style={{ fontWeight: '700', color: '#0f172a' }}>{hr.candidatesCount || hr.candidatesApplied || 0}</Text>
+                      </Text>
+                    </View>
+                    <View style={{ alignItems: 'flex-end' }}>
+                      <Text style={styles.incentiveAmountVal}>
+                        ₹{(hr.totalAmount || 0).toLocaleString()}
+                      </Text>
+                      <Text style={styles.incentiveAmountSub}>Projected Pool</Text>
+                    </View>
+                  </View>
+                ))
+              )}
+            </View>
+          )}
+
+          {activeTab === 'daily_report' && (
+            <TlDailyReportScreen currentUser={currentUser} />
+          )}
+        </ScrollView>
       )}
 
       {/* ===================== STATUS UPDATE MODAL ===================== */}

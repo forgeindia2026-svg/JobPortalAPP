@@ -18,7 +18,7 @@ import UpdateStatusModal from '../../components/modals/UpdateStatusModal';
 import ChangeJobModal from '../../components/modals/ChangeJobModal';
 import hrService from '../../services/hrService';
 import applicationService from '../../services/applicationService';
-import { getValidApplications, isApplicationClosed } from '../../constants/leaderboardHelper';
+import { getValidApplications, isApplicationSelected, isApplicationClosed } from '../../constants/leaderboardHelper';
 
 export default function AdminHrScreen({ onNavigateTab, initialHr = null, initialFilter = "all" }) {
   const [hrs, setHrs] = useState([]);
@@ -193,17 +193,8 @@ export default function AdminHrScreen({ onNavigateTab, initialHr = null, initial
       const s = String(a.status || '').toLowerCase().trim();
       return ['document submission', 'document submitted', 'documents submitted', 'documents submission', 'document verification'].includes(s) || s.includes('document');
     };
-    const isSel = (a) => {
-      const s = String(a.status || '').toLowerCase().trim();
-      if (s.includes('l1') || s.includes('l2')) return false;
-      return ['selected', 'final selected'].includes(s) || (s.includes('select') && !s.includes('l1') && !s.includes('l2'));
-    };
-    const isClo = (a) => {
-      const s = String(a.status || '').toLowerCase().trim();
-      if (['payment pending', 'unpaid', 'rejected', 'not interested', 'cancelled'].includes(s)) return false;
-      if (s.includes('l1') || s.includes('l2')) return false;
-      return ['closed', 'joined', 'converted', 'hired', 'enrollment', 'joined manipal'].includes(s) || s.includes('closed') || s.includes('joined') || s.includes('hired');
-    };
+    const isSel = (a) => isApplicationSelected(a);
+    const isClo = (a) => isApplicationClosed(a);
     const isRej = (a) => {
       const s = String(a.status || '').toLowerCase().trim();
       return ['rejected', 'not interested', 'cancelled'].includes(s) || s.includes('reject');
@@ -242,19 +233,11 @@ export default function AdminHrScreen({ onNavigateTab, initialHr = null, initial
           const isFinalRej = ['rejected', 'not interested', 'cancelled'].includes(s) || s.includes('reject');
           if (isDoc || isFinalSel || isFinalClo || isFinalRej) return false;
         } else if (candidateFilter === 'selected_closed' || candidateFilter === 'selected & closed') {
-          const isFinalSel = !s.includes('l1') && !s.includes('l2') && (['selected', 'final selected'].includes(s) || (s.includes('select') && !s.includes('l1') && !s.includes('l2')));
-          const isFinalClo = !['payment pending', 'unpaid', 'rejected', 'not interested', 'cancelled'].includes(s) &&
-            !s.includes('l1') && !s.includes('l2') &&
-            (['closed', 'joined', 'converted', 'hired', 'enrollment', 'joined manipal'].includes(s) || s.includes('closed') || s.includes('joined') || s.includes('hired'));
-          if (!isFinalSel && !isFinalClo) return false;
+          if (!isApplicationSelected(app) && !isApplicationClosed(app)) return false;
         } else if (candidateFilter === 'selected') {
-          const isFinalSel = !s.includes('l1') && !s.includes('l2') && (['selected', 'final selected'].includes(s) || (s.includes('select') && !s.includes('l1') && !s.includes('l2')));
-          if (!isFinalSel) return false;
+          if (!isApplicationSelected(app)) return false;
         } else if (candidateFilter === 'closed') {
-          const isFinalClo = !['payment pending', 'unpaid', 'rejected', 'not interested', 'cancelled'].includes(s) &&
-            !s.includes('l1') && !s.includes('l2') &&
-            (['closed', 'joined', 'converted', 'hired', 'enrollment', 'joined manipal'].includes(s) || s.includes('closed') || s.includes('joined') || s.includes('hired'));
-          if (!isFinalClo) return false;
+          if (!isApplicationClosed(app)) return false;
         } else if (candidateFilter === 'rejected') {
           const isRej = ['rejected', 'not interested', 'cancelled'].includes(s) || s.includes('reject');
           if (!isRej) return false;

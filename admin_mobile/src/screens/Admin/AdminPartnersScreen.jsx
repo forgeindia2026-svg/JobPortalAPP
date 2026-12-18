@@ -17,7 +17,7 @@ import hrService from '../../services/hrService';
 import applicationService from '../../services/applicationService';
 import ChangeJobModal from '../../components/modals/ChangeJobModal';
 import apiClient from '../../services/api';
-import { computePartnerLeaderboardStats, getValidApplications, isApplicationClosed } from '../../constants/leaderboardHelper';
+import { computePartnerLeaderboardStats, getValidApplications, isApplicationSelected, isApplicationClosed } from '../../constants/leaderboardHelper';
 
 const CLOSED_STATUSES = ['closed', 'joined', 'joined manipal', 'converted', 'hired', 'enrollment'];
 
@@ -245,6 +245,10 @@ export default function AdminPartnersScreen() {
     return [...partnerLeaderboardStats].sort((a, b) => b.totalSourced - a.totalSourced);
   }, [partnerLeaderboardStats]);
 
+  const topPartnerSelected = useMemo(() => {
+    return [...partnerLeaderboardStats].sort((a, b) => b.totalSelected - a.totalSelected);
+  }, [partnerLeaderboardStats]);
+
   const topPartnerClosers = useMemo(() => {
     return [...partnerLeaderboardStats].sort((a, b) => b.totalClosed - a.totalClosed);
   }, [partnerLeaderboardStats]);
@@ -252,11 +256,8 @@ export default function AdminPartnersScreen() {
   const partnerStats = useMemo(() => {
     const total = partnerCandidates.length;
     const isDoc = (a) => String(a.status || '').toLowerCase().includes('document');
-    const isSel = (a) => {
-      const s = String(a.status || '').toLowerCase();
-      return (s.includes('select') || s.includes('hired')) && !CLOSED_STATUSES.includes(s);
-    };
-    const isClo = (a) => CLOSED_STATUSES.includes(String(a.status || '').toLowerCase());
+    const isSel = (a) => isApplicationSelected(a);
+    const isClo = (a) => isApplicationClosed(a);
     const isRej = (a) => {
       const s = String(a.status || '').toLowerCase();
       return s.includes('reject') || s.includes('not interested');
@@ -455,8 +456,8 @@ export default function AdminPartnersScreen() {
                 idx % 3 === 0
                   ? ['#1e3a8a', '#172554']
                   : idx % 3 === 1
-                  ? ['#701a75', '#4a044e']
-                  : ['#134e4a', '#042f2e'];
+                    ? ['#701a75', '#4a044e']
+                    : ['#134e4a', '#042f2e'];
               return (
                 <View
                   key={String(app.id || app._id || idx)}
@@ -679,12 +680,55 @@ export default function AdminPartnersScreen() {
               )}
             </View>
 
-            {/* 2. Top Closers (Partners) */}
+            {/* 2. Top Selected (Partners) */}
             <View style={styles.partnerBoardCard}>
               <View style={styles.partnerBoardHeader}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.partnerBoardTitle}>🏆 Top Closers (Partners)</Text>
-                  <Text style={styles.partnerBoardSub}>Ranked by placed / selected candidates</Text>
+                  <Text style={styles.partnerBoardTitle}>🏆 Top Selected (Partners)</Text>
+                  <Text style={styles.partnerBoardSub}>Ranked by Selected candidates only</Text>
+                </View>
+                <View style={[styles.partnerBoardPill, { backgroundColor: '#eff6ff' }]}>
+                  <Text style={[styles.partnerBoardPillText, { color: '#1d4ed8' }]}>{topPartnerSelected.length} Partners</Text>
+                </View>
+              </View>
+
+              {topPartnerSelected.length === 0 ? (
+                <Text style={styles.boardEmptyText}>No selected partner candidates yet.</Text>
+              ) : (
+                topPartnerSelected.slice(0, 5).map((partner, idx) => {
+                  const initial = (partner.name || 'P').substring(0, 2).toUpperCase();
+                  return (
+                    <TouchableOpacity
+                      key={`psel-${partner.id || idx}`}
+                      style={styles.partnerBoardRow}
+                      onPress={() => handleOpenCandidates(partner)}
+                      activeOpacity={0.7}
+                    >
+                      <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+                        <View style={[styles.partnerAvatarCircle, { backgroundColor: '#dbeafe', borderColor: '#93c5fd', marginRight: 12 }]}>
+                          <Text style={[styles.partnerAvatarText, { color: '#1d4ed8' }]}>{initial}</Text>
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.partnerRowName}>{partner.name}</Text>
+                          <Text style={styles.partnerRowCode}>{partner.referralCode || 'N/A'}</Text>
+                        </View>
+                      </View>
+                      <View style={[styles.partnerScoreBox, { backgroundColor: '#eff6ff', borderColor: '#bfdbfe' }]}>
+                        <Text style={[styles.partnerScoreNum, { color: '#1d4ed8' }]}>{partner.totalSelected || 0}</Text>
+                        <Text style={[styles.partnerScoreLbl, { color: '#2563eb' }]}>Selected</Text>
+                      </View>
+                    </TouchableOpacity>
+                  );
+                })
+              )}
+            </View>
+
+            {/* 3. Top Closers (Partners) */}
+            <View style={styles.partnerBoardCard}>
+              <View style={styles.partnerBoardHeader}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.partnerBoardTitle}>🤝 Top Closers (Partners)</Text>
+                  <Text style={styles.partnerBoardSub}>Ranked by Joined / Closed candidates</Text>
                 </View>
                 <View style={[styles.partnerBoardPill, { backgroundColor: '#dcfce7' }]}>
                   <Text style={[styles.partnerBoardPillText, { color: '#15803d' }]}>{topPartnerClosers.length} Closers</Text>

@@ -27,6 +27,7 @@ import {
   computeHrLeaderboardStats,
   LEADERBOARD_DATE_FILTERS,
   filterApplicationsByDate,
+  filterSelectedApplicationsByDate,
   filterClosedApplicationsByDate,
   getRecentMonthOptions,
   getActiveDateRangeSubtext,
@@ -443,17 +444,28 @@ export default function HrManagerDashboardScreen({ currentUser, onLogout }) {
     return filterApplicationsByDate(applications, leaderboardDateFilter, leaderboardCustomMonth);
   }, [applications, leaderboardDateFilter, leaderboardCustomMonth]);
 
+  const filteredSelectedApps = useMemo(() => {
+    return filterSelectedApplicationsByDate(applications, leaderboardDateFilter, leaderboardCustomMonth);
+  }, [applications, leaderboardDateFilter, leaderboardCustomMonth]);
+
   const filteredClosedApps = useMemo(() => {
     return filterClosedApplicationsByDate(applications, leaderboardDateFilter, leaderboardCustomMonth);
   }, [applications, leaderboardDateFilter, leaderboardCustomMonth]);
 
   // Leaderboard statistics for all Executive HRs across branches
   const hrLeaderboardStats = useMemo(() => {
-    return computeHrLeaderboardStats(hrs, filteredLeaderboardApps, filteredClosedApps);
-  }, [hrs, filteredLeaderboardApps, filteredClosedApps]);
+    const base = computeHrLeaderboardStats(hrs, filteredLeaderboardApps, filteredClosedApps);
+    const selStats = computeHrLeaderboardStats(hrs, filteredLeaderboardApps, filteredSelectedApps);
+    const selMap = new Map(selStats.map((s) => [s.id || s.referralCode, s.totalSelected || 0]));
+    return base.map((b) => ({ ...b, totalSelected: selMap.get(b.id || b.referralCode) ?? 0 }));
+  }, [hrs, filteredLeaderboardApps, filteredClosedApps, filteredSelectedApps]);
 
   const topSourcers = useMemo(() => {
     return [...hrLeaderboardStats].sort((a, b) => b.totalSourced - a.totalSourced);
+  }, [hrLeaderboardStats]);
+
+  const topSelected = useMemo(() => {
+    return [...hrLeaderboardStats].sort((a, b) => b.totalSelected - a.totalSelected);
   }, [hrLeaderboardStats]);
 
   const topClosers = useMemo(() => {
@@ -1002,16 +1014,69 @@ export default function HrManagerDashboardScreen({ currentUser, onLogout }) {
                 )}
               </View>
 
-              {/* 2. 🏆 Top Closers */}
+              {/* 2. 🏆 Top Selected (Selected Only) */}
               <View style={styles.webBoardCard}>
                 <View style={styles.webBoardHeader}>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.webBoardTitle}>
-                      🏆 Top Closers{' '}
-                      <Text style={styles.webBoardCountPill}>({topClosers.length} Executive HRs - Selected & Closed)</Text>
+                      🏆 Top Selected{' '}
+                      <Text style={styles.webBoardCountPill}>({topSelected.length} Executive HRs - Selected Only)</Text>
                     </Text>
                     <Text style={styles.webBoardSub}>
-                      {activeRangeSubtext} • Ranked by selected & closed candidates across all branches
+                      {activeRangeSubtext} • Ranked by Selected candidates only across all branches
+                    </Text>
+                  </View>
+                </View>
+
+                {topSelected.length === 0 ? (
+                  <Text style={styles.emptyText}>No HRs found yet.</Text>
+                ) : (
+                  topSelected.map((hr, idx) => {
+                    const isScored = Number(hr.totalSelected || 0) > 0;
+                    const initial = (hr.name || 'H').substring(0, 2).toUpperCase();
+                    return (
+                      <TouchableOpacity
+                        key={`sel-${hr.id || idx}`}
+                        style={styles.webBoardRow}
+                        onPress={() => {
+                          setBranchFilter('all');
+                          setHrFilter(hr.referralCode || 'all');
+                          setStatusFilter('selected');
+                          setActiveTab('applied');
+                        }}
+                        activeOpacity={0.7}
+                      >
+                        <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+                          <View style={[styles.webAvatarCircle, { backgroundColor: isScored ? '#dbeafe' : '#f1f5f9', borderColor: isScored ? '#93c5fd' : '#e2e8f0', marginRight: 12 }]}>
+                            <Text style={[styles.webAvatarText, { color: isScored ? '#1d4ed8' : '#64748b' }]}>{initial}</Text>
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.webHrName}>{hr.name}</Text>
+                            <View style={styles.webCodeBox}>
+                              <Text style={styles.webCodeText}>{hr.referralCode || 'N/A'}</Text>
+                            </View>
+                          </View>
+                        </View>
+                        <View style={[styles.webScoreBox, { backgroundColor: isScored ? '#dbeafe' : '#f1f5f9' }]}>
+                          <Text style={[styles.webScoreVal, { color: isScored ? '#1d4ed8' : '#94a3b8' }]}>{hr.totalSelected || 0}</Text>
+                          <Text style={styles.webScoreLbl}>Selected</Text>
+                        </View>
+                      </TouchableOpacity>
+                    );
+                  })
+                )}
+              </View>
+
+              {/* 3. 🤝 Top Closers (Joined & Closed Only) */}
+              <View style={styles.webBoardCard}>
+                <View style={styles.webBoardHeader}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.webBoardTitle}>
+                      🤝 Top Closers{' '}
+                      <Text style={styles.webBoardCountPill}>({topClosers.length} Executive HRs - Joined & Closed)</Text>
+                    </Text>
+                    <Text style={styles.webBoardSub}>
+                      {activeRangeSubtext} • Ranked by Joined / Closed candidates across all branches
                     </Text>
                   </View>
                 </View>
@@ -1063,6 +1128,11 @@ export default function HrManagerDashboardScreen({ currentUser, onLogout }) {
                                 <Text style={{ fontSize: 10, color: '#2563eb', fontWeight: '700' }}>📍 {hr.branchName}</Text>
                               ) : null}
                             </View>
+                            {Number(hr.agentClosed || 0) > 0 && (
+                              <Text style={{ fontSize: 10, fontWeight: '700', color: '#7c3aed', marginTop: 2 }}>
+                                🤝 Direct: {hr.directClosed || 0} • Agent: {hr.agentClosed} • Total: {hr.totalClosed}
+                              </Text>
+                            )}
                           </View>
                         </View>
 

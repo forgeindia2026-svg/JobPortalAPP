@@ -29,6 +29,21 @@ export const authService = {
     }
   },
 
+  async refreshCurrentUser(userId) {
+    try {
+      if (!userId || userId === 'admin_fixed') return null;
+      const response = await apiClient.get(`/api/auth/me/${encodeURIComponent(userId)}`);
+      const freshUser = response?.data?.user;
+      if (!freshUser) return null;
+      const existing = await this.getCurrentUser();
+      const merged = existing ? { ...existing, ...freshUser } : freshUser;
+      await AsyncStorage.setItem(USER_STORAGE_KEY, JSON.stringify(merged));
+      return merged;
+    } catch {
+      return null;
+    }
+  },
+
   async logout() {
     try {
       await AsyncStorage.removeItem(USER_STORAGE_KEY);

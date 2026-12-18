@@ -640,8 +640,8 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
           const selStatuses = ['selected', 'converted'];
           if (!selStatuses.includes(s)) return false;
         } else if (f === 'document submission' || f === 'document') {
-          const TERMINAL = ['rejected', 'not interested', 'cancelled', 'selected', 'closed', 'joined', 'joined manipal', 'converted', 'hired', 'enrollment'];
-          if (TERMINAL.includes(s) || s.includes('reject') || s.includes('select') || s.includes('close') || s.includes('join')) return false;
+          const TERMINAL = ['rejected', 'not interested', 'cancelled', 'loan process dropped', 'training dropped', 'selected', 'closed', 'joined', 'joined manipal', 'converted', 'hired', 'enrollment'];
+          if (TERMINAL.includes(s) || s.includes('reject') || s.includes('drop') || s.includes('select') || s.includes('close') || s.includes('join')) return false;
           const isDoc = ['document submission', 'document submitted', 'documents submitted', 'documents submission', 'document verification'].includes(s) || s.includes('document');
           if (!isDoc) return false;
         } else if (f === 'rejected') {
