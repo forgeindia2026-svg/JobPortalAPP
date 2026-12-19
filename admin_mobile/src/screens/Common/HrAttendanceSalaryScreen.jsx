@@ -710,7 +710,7 @@ export default function HrAttendanceSalaryScreen({
               <View style={styles.kpiRow}>
                 <View style={[styles.kpiBox, { backgroundColor: '#ffffff' }]}>
                   <Text style={styles.kpiVal}>{attListData.stats?.totalHrs || 0}</Text>
-                  <Text style={styles.kpiLbl}>Total HRs</Text>
+                  <Text style={styles.kpiLbl}>Total Employees</Text>
                 </View>
                 <View style={[styles.kpiBox, { backgroundColor: '#ecfdf5' }]}>
                   <Text style={styles.kpiVal}>{attListData.stats?.checkedInToday || 0}</Text>
@@ -725,9 +725,11 @@ export default function HrAttendanceSalaryScreen({
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 10 }}>
                 <View style={{ flexDirection: 'row', gap: 6 }}>
                   {[
-                    { id: 'all', lbl: '👥 All Staff' },
+                    { id: 'all', lbl: '👥 All Employees' },
                     { id: 'hr', lbl: '🏢 HR Team' },
-                    { id: 'managers', lbl: '👔 Managers' },
+                    { id: 'tl', lbl: '⭐ Team Leaders' },
+                    { id: 'managers', lbl: '👑 Managers' },
+                    { id: 'ops', lbl: '🛡️ Ops & Security' },
                     { id: 'it', lbl: '💻 IT Team' },
                   ].map((rg) => (
                     <TouchableOpacity
@@ -743,7 +745,7 @@ export default function HrAttendanceSalaryScreen({
 
               <TextInput
                 style={styles.searchInput}
-                placeholder="Search HR/IT name, code, branch..."
+                placeholder="Search employee name, code, role, branch..."
                 value={searchQuery}
                 onChangeText={setSearchQuery}
               />
@@ -754,7 +756,7 @@ export default function HrAttendanceSalaryScreen({
                     <View style={{ flex: 1 }}>
                       <Text style={styles.rowTitle}>#{i + 1} • {h.name}</Text>
                       <Text style={styles.rowSub}>
-                        {h.referralCode || (h.role === 'branch_manager' ? '👔 Branch Manager' : h.role === 'hr_manager' ? '👑 HR Manager' : h.role === 'it_team' ? '💻 IT Team' : 'HR')} • {h.branch || 'N/A'}
+                        {h.referralCode || (h.role === 'branch_manager' ? '👔 Branch Manager' : h.role === 'hr_manager' ? '👑 HR Manager' : h.role === 'team_leader' ? '⭐ Team Leader' : h.role === 'branch_operation_manager' ? '⚙️ Branch Op. Manager' : h.role === 'branch_admin' ? '🏢 Branch Admin' : h.role === 'security' ? '🛡️ Security' : h.role === 'it_team' ? '💻 IT Team' : h.role === 'wfh_hr' ? '🏠 WFH HR' : 'HR')} • {h.branch || 'N/A'}
                       </Text>
                     </View>
                     {renderBadge(h.todayStatus)}
@@ -837,9 +839,30 @@ export default function HrAttendanceSalaryScreen({
                 </View>
               </View>
 
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 10 }}>
+                <View style={{ flexDirection: 'row', gap: 6 }}>
+                  {[
+                    { id: 'all', lbl: '👥 All Employees' },
+                    { id: 'hr', lbl: '🏢 HR Team' },
+                    { id: 'tl', lbl: '⭐ Team Leaders' },
+                    { id: 'managers', lbl: '👑 Managers' },
+                    { id: 'ops', lbl: '🛡️ Ops & Security' },
+                    { id: 'it', lbl: '💻 IT Team' },
+                  ].map((rg) => (
+                    <TouchableOpacity
+                      key={rg.id}
+                      onPress={() => setRoleGroupFilter(rg.id)}
+                      style={[styles.monthPill, roleGroupFilter === rg.id && styles.monthPillActive]}
+                    >
+                      <Text style={[styles.monthText, roleGroupFilter === rg.id && styles.monthTextActive]}>{rg.lbl}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </ScrollView>
+
               <TextInput
                 style={styles.searchInput}
-                placeholder="Search HR name, referral code, branch..."
+                placeholder="Search employee name, code, role, branch..."
                 value={searchQuery}
                 onChangeText={setSearchQuery}
               />
@@ -850,7 +873,7 @@ export default function HrAttendanceSalaryScreen({
                     <View style={{ flex: 1 }}>
                       <Text style={styles.rowTitle}>#{i + 1} • {r.hrName}</Text>
                       <Text style={styles.rowSub}>
-                        {r.referralCode} • {r.branch || 'N/A'} {r.hrPayType === 'salary' ? '• 💰 Salary' : '• 🎓 Training'}
+                        {r.referralCode || (r.hrRole === 'branch_manager' ? '👔 Branch Manager' : r.hrRole === 'hr_manager' ? '👑 HR Manager' : r.hrRole === 'team_leader' ? '⭐ Team Leader' : r.hrRole === 'branch_operation_manager' ? '⚙️ Branch Op. Manager' : r.hrRole === 'branch_admin' ? '🏢 Branch Admin' : r.hrRole === 'security' ? '🛡️ Security' : r.hrRole === 'it_team' ? '💻 IT Team' : 'HR')} • {r.branch || 'N/A'} {r.hrPayType === 'salary' ? '• 💰 Salary' : '• 🎓 Training'}
                       </Text>
                     </View>
                     {renderBadge(r.status)}

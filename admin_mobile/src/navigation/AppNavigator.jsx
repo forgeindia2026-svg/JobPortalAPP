@@ -52,6 +52,10 @@ import FollowUpScreen from '../screens/OffersTargets/FollowUpScreen';
 import HrJobOpeningsScreen from '../screens/Hr/HrJobOpeningsScreen';
 import TeamLeaderDashboardScreen from '../screens/TeamLeader/TeamLeaderDashboardScreen';
 import AdminClientDashboardScreen from '../screens/Admin/AdminClientDashboardScreen';
+import AdminReportsHubScreen from '../screens/Admin/AdminReportsHubScreen';
+import AdminTargetsHubScreen from '../screens/Admin/AdminTargetsHubScreen';
+import AdminJobsHubScreen from '../screens/Admin/AdminJobsHubScreen';
+import AdminEmployeesScreen from '../screens/Admin/AdminEmployeesScreen';
 import ClientDashboardScreen from '../screens/Client/ClientDashboardScreen';
 import AdminBankProofsScreen from '../screens/Admin/AdminBankProofsScreen';
 import HrBankProofScreen from '../screens/Hr/HrBankProofScreen';
@@ -413,6 +417,9 @@ export default function AppNavigator() {
 
   // Admin Navigation State
   const [adminTab, setAdminTab] = useState('dashboard');
+  const [adminReportsSubTab, setAdminReportsSubTab] = useState('hr');
+  const [adminTargetsSubTab, setAdminTargetsSubTab] = useState('monthly');
+  const [adminJobsSubTab, setAdminJobsSubTab] = useState('jobs');
   const [adminSelectedHr, setAdminSelectedHr] = useState(null);
   const [adminHrFilter, setAdminHrFilter] = useState('all');
   const [adminAppFilter, setAdminAppFilter] = useState('All');
@@ -709,20 +716,21 @@ export default function AppNavigator() {
             title: 'Incentives & Payouts',
             content: <AdminIncentivesScreen />,
           };
+        case 'jobs_hub':
         case 'jobs':
           return {
-            title: 'Job Openings',
-            content: <AdminJobsScreen />,
+            title: 'Jobs & Hiring Companies',
+            content: <AdminJobsHubScreen initialTab={adminTab === 'jobs' ? 'jobs' : adminJobsSubTab} counts={counts} />,
           };
         case 'it_training':
           return {
-            title: 'IT Training Programs',
-            content: <AdminItProgramsScreen />,
+            title: 'Jobs & Hiring Companies',
+            content: <AdminJobsHubScreen initialTab="it_programs" counts={counts} />,
           };
         case 'companies':
           return {
-            title: 'Hiring Companies',
-            content: <AdminCompaniesScreen />,
+            title: 'Jobs & Hiring Companies',
+            content: <AdminJobsHubScreen initialTab="companies" counts={counts} />,
           };
         case 'hierarchy':
           return {
@@ -744,10 +752,15 @@ export default function AppNavigator() {
             title: 'Candidate Offer Letters',
             content: <OfferLettersScreen currentUser={currentUser} />,
           };
+        case 'targets_hub':
+          return {
+            title: 'Targets & Offers',
+            content: <AdminTargetsHubScreen currentUser={currentUser} initialTab={adminTargetsSubTab} />,
+          };
         case 'offer_targets':
           return {
-            title: 'Offers & Targets Dashboard',
-            content: <OffersTargetsScreen currentUser={currentUser} />,
+            title: 'Targets & Offers',
+            content: <AdminTargetsHubScreen currentUser={currentUser} initialTab="offers" />,
           };
         case 'follow_ups':
           return {
@@ -769,14 +782,19 @@ export default function AppNavigator() {
             title: 'Company Assets 📦',
             content: <AssetsScreen currentUser={currentUser} userRole="admin" />,
           };
+        case 'all_employees':
+          return {
+            title: 'Employees Directory',
+            content: <AdminEmployeesScreen />,
+          };
         case 'hr_attendance':
           return {
-            title: 'HR Attendance ⏰',
+            title: 'Attendance ⏰',
             content: <HrAttendanceSalaryScreen currentUser={currentUser} userRole="admin" defaultSection="attendance" />,
           };
         case 'hr_salary':
           return {
-            title: 'HR Salary 💰',
+            title: 'Salary 💰',
             content: <HrAttendanceSalaryScreen currentUser={currentUser} userRole="admin" defaultSection="salary" />,
           };
         case 'office_expenses':
@@ -784,20 +802,25 @@ export default function AppNavigator() {
             title: 'Office Expenses 🧾',
             content: <OfficeExpensesScreen currentUser={currentUser} userRole="admin" />,
           };
+        case 'reports_hub':
+          return {
+            title: 'Reports',
+            content: <AdminReportsHubScreen currentUser={currentUser} initialTab={adminReportsSubTab} />,
+          };
         case 'it_team_reports':
           return {
-            title: 'IT Team & Reports 👨‍💻',
-            content: <ItTeamAdminScreen currentUser={currentUser} userRole="admin" />,
+            title: 'Reports',
+            content: <AdminReportsHubScreen currentUser={currentUser} initialTab="it" />,
           };
         case 'hr_daily_reports':
           return {
-            title: 'HR Daily & Monthly Reports 📊',
-            content: <HrDailyReportScreen currentUser={currentUser} userRole="admin" />,
+            title: 'Reports',
+            content: <AdminReportsHubScreen currentUser={currentUser} initialTab="hr" />,
           };
         case 'this_month_target':
           return {
-            title: 'This Month Target 🎯',
-            content: <MonthlyTargetsScreen currentUser={currentUser} userRole="admin" />,
+            title: 'Targets & Offers',
+            content: <AdminTargetsHubScreen currentUser={currentUser} initialTab="monthly" />,
           };
         case 'enquiries':
           return {
@@ -814,39 +837,27 @@ export default function AppNavigator() {
 
     const currentScreen = getAdminScreenInfo();
 
-    // Menu list in exact order matching the Web Admin Sidebar (Image 1)
+    // Menu list: Bottom-tab items removed; grouped hubs for Reports, Target & Jobs
     const navItems = [
-      { key: 'dashboard', label: 'Dashboard', icon: '⊞' },
-      { key: 'applications', label: `Applied (${counts.applications})`, icon: '📄' },
-      { key: 'hr_daily_reports', label: 'HR Reports 📊', icon: '📊' },
+      { key: 'reports_hub', label: 'Report', icon: '📊' },
       { key: 'enquiries', label: 'Enquiry', icon: '📩' },
+      { key: 'partners', label: 'Partner', icon: '🤝' },
+      { key: 'interviews', label: `Interview (${counts.interviews})`, icon: '📅' },
+      { key: 'offer_letters', label: 'Offer Letter', icon: '📄' },
+      { key: 'ads', label: 'Ads & Campaigns', icon: '📢' },
+      { key: 'targets_hub', label: 'Target', icon: '🎯' },
+      { key: 'all_employees', label: 'Employees', icon: '👥' },
+      { key: 'hr_attendance', label: 'Attendance', icon: '⏰' },
+      { key: 'hr_salary', label: 'Salary', icon: '💰' },
+      { key: 'office_expenses', label: 'Office Expenses', icon: '🧾' },
+      { key: 'assets', label: 'Assets', icon: '📦' },
+      { key: 'incentives', label: 'Incentive & Payout', icon: '🎁' },
+      { key: 'jobs_hub', label: `Jobs (${counts.jobs})`, icon: '💼' },
       { key: 'client_dashboard', label: `Client Dashboard (${counts.clients || 1})`, icon: '🏢' },
-      {
-        key: 'payments',
-        label: counts.pendingPayments > 0 ? `Payments (${counts.pendingPayments} Pending)` : 'Payments',
-        icon: '💳',
-      },
-      { key: 'interviews', label: `Interviews (${counts.interviews})`, icon: '📅' },
-      { key: 'employees', label: `HR (${counts.hrs})`, icon: '👥' },
-      { key: 'hr_managers', label: '👑 HR Managers', icon: '👑' },
-      { key: 'hierarchy', label: 'Branch & Teams', icon: '🏢' },
-      { key: 'partners', label: 'Partners', icon: '👤+' },
-      { key: 'follow_ups', label: 'Follow-up Central 🎧', icon: '🎧' },
-      { key: 'offer_letters', label: 'Offer Letters 📄', icon: '📄' },
-      { key: 'ads', label: 'Ads & Campaigns 📢', icon: '📢' },
-      { key: 'this_month_target', label: 'This Month Target 🎯', icon: '🎯' },
-      { key: 'assets', label: 'Assets 📦', icon: '📦' },
-      { key: 'hr_attendance', label: 'HR Attendance ⏰', icon: '⏰' },
-      { key: 'hr_salary', label: 'HR Salary 💰', icon: '💰' },
-      { key: 'office_expenses', label: 'Office Expenses 🧾', icon: '🧾' },
-      { key: 'it_team_reports', label: 'IT Team Reports 👨‍💻', icon: '💻' },
-      { key: 'bank_proofs', label: 'FIC Bank Proofs 💳', icon: '💳' },
-      { key: 'offer_targets', label: 'Offers & Targets 🔥', icon: '🎯' },
-      { key: 'incentives', label: 'Incentives & Payouts', icon: '🎁' },
-      { key: 'jobs', label: `Job Openings (${counts.jobs})`, icon: '💼' },
-      { key: 'it_training', label: `IT Programs (${counts.itPrograms})`, icon: '🎓' },
-      { key: 'companies', label: `Hiring Companies (${counts.companies})`, icon: '🏢' },
-      { key: 'reports', label: 'Analytics & Reports', icon: '📊' },
+      { key: 'hr_managers', label: 'HR Managers', icon: '👑' },
+      { key: 'follow_ups', label: 'Follow-up Central', icon: '🎧' },
+      { key: 'bank_proofs', label: 'FIC Bank Proofs', icon: '💳' },
+      { key: 'reports', label: 'Analytics & Reports', icon: '📈' },
     ];
 
     return (
@@ -1035,7 +1046,11 @@ export default function AppNavigator() {
               {/* Nav List with Live Counts & Website Pill Styling */}
               <ScrollView style={styles.drawerListScroll} showsVerticalScrollIndicator={false}>
                 {navItems.map((item) => {
-                  const isSelected = adminTab === item.key;
+                  const isSelected =
+                    adminTab === item.key ||
+                    (item.key === 'reports_hub' && ['hr_daily_reports', 'it_team_reports'].includes(adminTab)) ||
+                    (item.key === 'targets_hub' && ['this_month_target', 'offer_targets'].includes(adminTab)) ||
+                    (item.key === 'jobs_hub' && ['jobs', 'it_training', 'companies'].includes(adminTab));
                   return (
                     <TouchableOpacity
                       key={item.key}
@@ -1047,6 +1062,12 @@ export default function AppNavigator() {
                         if (item.key === 'employees') {
                           setAdminSelectedHr(null);
                           setAdminHrFilter('all');
+                        } else if (item.key === 'reports_hub') {
+                          setAdminReportsSubTab('hr');
+                        } else if (item.key === 'targets_hub') {
+                          setAdminTargetsSubTab('monthly');
+                        } else if (item.key === 'jobs_hub') {
+                          setAdminJobsSubTab('jobs');
                         }
                         setAdminTab(item.key);
                         setMenuOpen(false);
@@ -1241,6 +1262,18 @@ export default function AppNavigator() {
   // ------------------------------------
   if (currentUser.role === 'team_leader') {
     return <TeamLeaderDashboardScreen currentUser={currentUser} onLogout={handleLogout} />;
+  }
+
+  // ------------------------------------
+  // OPERATIONS / ADMIN / SECURITY STAFF PORTAL
+  // ------------------------------------
+  if (['branch_operation_manager', 'branch_admin', 'security'].includes(currentUser.role)) {
+    return (
+      <View style={styles.appContainer}>
+        <AdminHeader currentUser={currentUser} onLogout={handleLogout} />
+        <HrAttendanceSalaryScreen currentUser={currentUser} userRole={currentUser.role} defaultSection="attendance" />
+      </View>
+    );
   }
 
   // ------------------------------------
