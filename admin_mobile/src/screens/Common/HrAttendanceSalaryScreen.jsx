@@ -506,14 +506,7 @@ export default function HrAttendanceSalaryScreen({
             </TouchableOpacity>
           ))}
         </View>
-        <AutoLogoutUnlockModal
-        visible={unlockModalOpen}
-        onClose={() => setUnlockModalOpen(false)}
-        currentUser={currentUser}
-        autoLogoutLock={myStatus?.autoLogoutLock}
-        onSubmitted={loadData}
-      />
-    </ScrollView>
+      </ScrollView>
 
       {loading ? (
         <ActivityIndicator size="large" color="#2563eb" style={{ marginTop: 40 }} />
@@ -886,7 +879,7 @@ export default function HrAttendanceSalaryScreen({
                   </View>
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 8 }}>
                     <Text style={styles.rowSub}>
-                      In: {formatIstTime(h.todayCheckInAt)} | Out: {formatIstTime(h.todayCheckOutAt)} | {h.effectiveDays}d
+                      In: {formatIstTime(h.todayCheckInAt)} | Out: {formatIstTime(h.todayCheckOutAt)} | P: {h.effectiveDays}d • A: {h.absentDays || 0}d
                     </Text>
                     <TouchableOpacity
                       onPress={() => setManualModal({
