@@ -1293,6 +1293,19 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
         </View>
 
         <View style={{ gap: 5, marginTop: 8 }}>
+          {(() => {
+            const rawDt = app.appliedAt || app.createdAt;
+            if (!rawDt) return null;
+            const dt = new Date(rawDt);
+            if (isNaN(dt.getTime())) return null;
+            const dtStr = dt.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+            const tmStr = dt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
+            return (
+              <Text style={{ fontSize: 10, fontWeight: '700', color: 'rgba(255,255,255,0.92)' }} numberOfLines={1}>
+                📅 {dtStr} • {tmStr}
+              </Text>
+            );
+          })()}
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
             <Text style={{ fontSize: 10, fontWeight: '700', color: 'rgba(255,255,255,0.85)' }} numberOfLines={1}>
               #{appNumber}
@@ -1419,14 +1432,23 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
             </View>
           </View>
 
-          {isCandidateSelected(app.status) ? (
-            <FicClosedSeal app={app} />
-          ) : (
-            <View style={styles.cardStatusBadge}>
-              <Text style={styles.cardStatusBadgeDot}>●</Text>
-              <Text style={styles.cardStatusBadgeText}>{app.status || 'Applied'}</Text>
-            </View>
-          )}
+          <View style={{ alignItems: 'flex-end' }}>
+            {isCandidateSelected(app.status) ? (
+              <FicClosedSeal app={app} />
+            ) : (
+              <View style={styles.cardStatusBadge}>
+                <Text style={styles.cardStatusBadgeDot}>●</Text>
+                <Text style={styles.cardStatusBadgeText}>{app.status || 'Applied'}</Text>
+              </View>
+            )}
+            {app.hasMultipleHrApplications ? (
+              <View style={{ marginTop: 4, backgroundColor: '#fef3c7', borderWidth: 1, borderColor: '#fcd34d', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6 }}>
+                <Text style={{ fontSize: 10, fontWeight: '800', color: '#92400e' }}>
+                  👑 Owner: {app.ownerHrName || app.ownerHrCode}{Array.isArray(app.multiHrNames) && app.multiHrNames.length > 1 ? ` (${app.multiHrNames.length} HRs)` : ''}
+                </Text>
+              </View>
+            ) : null}
+          </View>
         </View>
 
         {/* 2. Meta Line: Job Number on Left, Date & Time on Right */}

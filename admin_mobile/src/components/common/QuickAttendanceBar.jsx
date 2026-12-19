@@ -13,6 +13,7 @@ import {
   Platform,
 } from 'react-native';
 import apiClient from '../../services/api';
+import AutoLogoutUnlockModal from './AutoLogoutUnlockModal';
 
 const { GpsCamera } = NativeModules;
 
@@ -65,6 +66,7 @@ export default function QuickAttendanceBar({ currentUser, onOpenFullAttendance }
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [actionLoading, setActionLoading] = useState(false);
   const [previewPunch, setPreviewPunch] = useState(null);
+  const [unlockModalOpen, setUnlockModalOpen] = useState(false);
 
   const myId = currentUser?.id || currentUser?._id || currentUser?.referralCode;
 
@@ -231,6 +233,9 @@ export default function QuickAttendanceBar({ currentUser, onOpenFullAttendance }
 
   const checkedIn = Boolean(statusData?.checkedIn);
   const checkedOut = Boolean(statusData?.checkedOut);
+  const autoLogoutLock = statusData?.autoLogoutLock || null;
+  const checkInLockedForAutoLogout = !checkedIn && !checkedOut && Boolean(autoLogoutLock?.isLocked && !autoLogoutLock?.canCheckInNow);
+  const isHalfDayUnlocked = !checkedIn && !checkedOut && Boolean(autoLogoutLock?.isLocked && autoLogoutLock?.canCheckInNow);
   const todayRec = statusData?.todayRecord;
   const activeBreak = statusData?.activeBreak;
   const isBreakActive = String(activeBreak?.type || '').toLowerCase() === 'break';
@@ -293,12 +298,37 @@ export default function QuickAttendanceBar({ currentUser, onOpenFullAttendance }
       <View style={styles.splitBar}>
         <TouchableOpacity
           disabled={checkedIn || checkedOut || actionLoading}
-          onPress={() => runPunchWithGpsCamera('in')}
-          style={[styles.inBtn, (checkedIn || checkedOut) ? styles.inBtnDisabled : styles.inBtnActive]}
+          onPress={() => {
+            if (checkInLockedForAutoLogout) {
+              setUnlockModalOpen(true);
+              return;
+            }
+            runPunchWithGpsCamera('in');
+          }}
+          style={[
+            styles.inBtn,
+            (checkedIn || checkedOut)
+              ? styles.inBtnDisabled
+              : checkInLockedForAutoLogout
+                ? { backgroundColor: '#fef2f2', borderWidth: 1, borderColor: '#fca5a5' }
+                : styles.inBtnActive,
+          ]}
           activeOpacity={0.85}
         >
-          <Text style={[styles.inBtnText, (checkedIn || checkedOut) && { color: '#94a3b8' }]}>
-            ✓ {checkedOut ? 'CHECKED OUT' : 'IN'}
+          <Text
+            style={[
+              styles.inBtnText,
+              (checkedIn || checkedOut) && { color: '#94a3b8' },
+              checkInLockedForAutoLogout && { color: '#b91c1c', fontSize: 11.5 },
+            ]}
+          >
+            {checkedOut
+              ? '✓ CHECKED OUT'
+              : checkInLockedForAutoLogout
+                ? (autoLogoutLock?.unlockRequest?.status === 'approved' ? '⏳ 1 PM+ HALF-DAY' : '🔒 LOCKED (AUTO LOGOUT)')
+                : isHalfDayUnlocked
+                  ? '✓ IN (HALF DAY)'
+                  : '✓ IN'}
           </Text>
         </TouchableOpacity>
 
@@ -352,6 +382,43 @@ export default function QuickAttendanceBar({ currentUser, onOpenFullAttendance }
           </TouchableOpacity>
         )}
       </View>
+
+      {!checkedIn && !checkedOut && autoLogoutLock?.isLocked && (
+        <View style={{
+          marginTop: 8,
+          padding: 9,
+          borderRadius: 10,
+          backgroundColor: autoLogoutLock.canCheckInNow ? '#ecfdf5' : '#fef2f2',
+          borderWidth: 1,
+          borderColor: autoLogoutLock.canCheckInNow ? '#86efac' : '#fecaca',
+          gap: 6,
+        }}>
+          <Text style={{ fontSize: 11.5, fontWeight: '700', color: autoLogoutLock.canCheckInNow ? '#065f46' : '#991b1b' }}>
+            {autoLogoutLock.canCheckInNow ? '🟡 ' : '🔒 '}
+            {autoLogoutLock.lockReason}
+          </Text>
+          {!autoLogoutLock.canCheckInNow && (
+            <TouchableOpacity
+              onPress={() => setUnlockModalOpen(true)}
+              style={{ alignSelf: 'flex-start', backgroundColor: '#dc2626', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 }}
+            >
+              <Text style={{ color: '#ffffff', fontSize: 11.5, fontWeight: '800' }}>
+                {(!autoLogoutLock.unlockRequest || autoLogoutLock.unlockRequest.status === 'rejected')
+                  ? '📄 Upload Letter & Email'
+                  : '👁️ View Approval Status'}
+              </Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      )}
+
+      <AutoLogoutUnlockModal
+        visible={unlockModalOpen}
+        onClose={() => setUnlockModalOpen(false)}
+        currentUser={currentUser}
+        autoLogoutLock={autoLogoutLock}
+        onSubmitted={loadStatus}
+      />
 
       {/* GPS Selfie Confirmation Modal */}
       <Modal visible={Boolean(previewPunch)} transparent animationType="slide" onRequestClose={() => setPreviewPunch(null)}>

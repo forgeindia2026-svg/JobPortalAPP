@@ -18,6 +18,8 @@ import {
 } from 'react-native';
 import apiClient from '../../services/api';
 import { ACTIVE_API_URL } from '../../constants/config';
+import AutoLogoutUnlockModal from '../../components/common/AutoLogoutUnlockModal';
+import UnlockApprovalsPanel from '../../components/common/UnlockApprovalsPanel';
 
 const { GpsCamera } = NativeModules;
 
@@ -166,6 +168,8 @@ export default function HrAttendanceSalaryScreen({
   const [salaryModal, setSalaryModal] = useState(null);
   const [previewPunch, setPreviewPunch] = useState(null); // { mode, photoBase64, lat, lng, headline, address }
   const [proofModal, setProofModal] = useState(null); // { title, photoUrl, time, lat, lng, address }
+  const [unlockModalOpen, setUnlockModalOpen] = useState(false);
+  const [unlockRequests, setUnlockRequests] = useState([]);
 
   const monthOptions = useMemo(() => getRecentMonthOptions(), []);
 
@@ -188,6 +192,9 @@ export default function HrAttendanceSalaryScreen({
             .then((attRes) => { setAttListData(attRes.data || { records: [], hrSummaries: [], stats: {} }); }),
           apiClient.get(`/api/hr-ops/salary/calculate?month=${selectedMonth}${branchQ}&roleGroup=${roleGroupFilter}`)
             .then((salRes) => { setSalaryData(salRes.data || { records: [], summary: {} }); }),
+          apiClient.get(`/api/hr-ops/attendance/unlock-requests?status=all${branchQ}`)
+            .then((ulRes) => { setUnlockRequests(ulRes?.data?.requests || []); })
+            .catch(() => null),
         ]);
       }
     } catch (err) {
@@ -497,7 +504,14 @@ export default function HrAttendanceSalaryScreen({
             </TouchableOpacity>
           ))}
         </View>
-      </ScrollView>
+        <AutoLogoutUnlockModal
+        visible={unlockModalOpen}
+        onClose={() => setUnlockModalOpen(false)}
+        currentUser={currentUser}
+        autoLogoutLock={myStatus?.autoLogoutLock}
+        onSubmitted={loadData}
+      />
+    </ScrollView>
 
       {loading ? (
         <ActivityIndicator size="large" color="#2563eb" style={{ marginTop: 40 }} />
@@ -543,22 +557,38 @@ export default function HrAttendanceSalaryScreen({
 
                 {(() => {
                   const isCheckedOutToday = !myStatus?.checkedIn && Boolean(myStatus?.checkedOut || myStatus?.todayRecord?.checkOutAt);
+                  const lockInfo = myStatus?.autoLogoutLock;
+                  const isLockedOut = !myStatus?.checkedIn && !isCheckedOutToday && Boolean(lockInfo?.isLocked && !lockInfo?.canCheckInNow);
+                  const isHalfReady = !myStatus?.checkedIn && !isCheckedOutToday && Boolean(lockInfo?.isLocked && lockInfo?.canCheckInNow);
                   return (
                     <TouchableOpacity
                       disabled={actionLoading || isCheckedOutToday}
-                      onPress={myStatus?.checkedIn ? handleCheckOut : handleCheckIn}
+                      onPress={() => {
+                        if (isLockedOut) {
+                          setUnlockModalOpen(true);
+                          return;
+                        }
+                        if (myStatus?.checkedIn) handleCheckOut();
+                        else handleCheckIn();
+                      }}
                       style={[
                         styles.punchBtn,
                         {
                           backgroundColor: isCheckedOutToday
                             ? 'rgba(255, 255, 255, 0.14)'
-                            : myStatus?.checkedIn
-                              ? ((myStatus?.reportRequired && !myStatus?.todayReportSubmitted) ? '#fffbeb' : '#ef4444')
-                              : '#22c55e',
-                          borderWidth: isCheckedOutToday
+                            : isLockedOut
+                              ? '#fef2f2'
+                              : myStatus?.checkedIn
+                                ? ((myStatus?.reportRequired && !myStatus?.todayReportSubmitted) ? '#fffbeb' : '#ef4444')
+                                : '#22c55e',
+                          borderWidth: isCheckedOutToday || isLockedOut
                             ? 1
                             : (myStatus?.checkedIn && myStatus?.reportRequired && !myStatus?.todayReportSubmitted) ? 1.5 : 0,
-                          borderColor: isCheckedOutToday ? 'rgba(148, 163, 184, 0.45)' : '#f59e0b',
+                          borderColor: isCheckedOutToday
+                            ? 'rgba(148, 163, 184, 0.45)'
+                            : isLockedOut
+                              ? '#fca5a5'
+                              : '#f59e0b',
                         },
                       ]}
                     >
@@ -568,9 +598,12 @@ export default function HrAttendanceSalaryScreen({
                           {
                             color: isCheckedOutToday
                               ? '#cbd5e1'
-                              : myStatus?.checkedIn
-                                ? ((myStatus?.reportRequired && !myStatus?.todayReportSubmitted) ? '#b45309' : '#fff')
-                                : '#052e16',
+                              : isLockedOut
+                                ? '#b91c1c'
+                                : myStatus?.checkedIn
+                                  ? ((myStatus?.reportRequired && !myStatus?.todayReportSubmitted) ? '#b45309' : '#fff')
+                                  : '#052e16',
+                            fontSize: isLockedOut ? 13 : 15,
                           },
                         ]}
                       >
@@ -578,16 +611,55 @@ export default function HrAttendanceSalaryScreen({
                           ? 'Please wait...'
                           : isCheckedOutToday
                             ? '✓ Checked Out for Today'
-                            : myStatus?.checkedIn
-                              ? ((myStatus?.reportRequired && !myStatus?.todayReportSubmitted)
-                                ? `🔒 Submit ${myStatus?.requiredReportType || 'Daily Report'} to Check Out`
-                                : '🔴 Logout / Check Out Now')
-                              : '🟢 Login / Check In Now'}
+                            : isLockedOut
+                              ? (lockInfo?.unlockRequest?.status === 'approved'
+                                ? '⏳ Approved • Opens 1:00 PM IST'
+                                : '🔒 Locked • Upload Letter & Email')
+                              : myStatus?.checkedIn
+                                ? ((myStatus?.reportRequired && !myStatus?.todayReportSubmitted)
+                                  ? `🔒 Submit ${myStatus?.requiredReportType || 'Daily Report'} to Check Out`
+                                  : '🔴 Logout / Check Out Now')
+                                : isHalfReady
+                                  ? '🟡 Half-Day Check In Now'
+                                  : '🟢 Login / Check In Now'}
                       </Text>
                     </TouchableOpacity>
                   );
                 })()}
               </View>
+
+              {!myStatus?.checkedIn && !myStatus?.checkedOut && !myStatus?.todayRecord?.checkOutAt && myStatus?.autoLogoutLock?.isLocked && (
+                <View style={{
+                  marginBottom: 12,
+                  padding: 12,
+                  borderRadius: 12,
+                  backgroundColor: myStatus.autoLogoutLock.canCheckInNow ? '#ecfdf5' : '#fef2f2',
+                  borderWidth: 1.5,
+                  borderColor: myStatus.autoLogoutLock.canCheckInNow ? '#86efac' : '#fca5a5',
+                  gap: 8,
+                }}>
+                  <Text style={{ fontSize: 13, fontWeight: '900', color: myStatus.autoLogoutLock.canCheckInNow ? '#065f46' : '#991b1b' }}>
+                    {myStatus.autoLogoutLock.canCheckInNow
+                      ? '✅ Half-Day Check-In Unlocked (1:00 PM+ IST)'
+                      : `🔒 Attendance Locked (9 PM Auto-Logout on ${myStatus.autoLogoutLock.autoLogoutDate})`}
+                  </Text>
+                  <Text style={{ fontSize: 12, fontWeight: '600', color: '#475569' }}>
+                    {myStatus.autoLogoutLock.lockReason}
+                  </Text>
+                  {!myStatus.autoLogoutLock.canCheckInNow && (
+                    <TouchableOpacity
+                      onPress={() => setUnlockModalOpen(true)}
+                      style={{ alignSelf: 'flex-start', backgroundColor: '#dc2626', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 9 }}
+                    >
+                      <Text style={{ color: '#ffffff', fontSize: 12, fontWeight: '800' }}>
+                        {(!myStatus.autoLogoutLock.unlockRequest || myStatus.autoLogoutLock.unlockRequest.status === 'rejected')
+                          ? '📤 Upload Signed Letter & Email Proof'
+                          : '👁️ View Approval Progress'}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              )}
 
               {/* Monthly Stats */}
               <View style={styles.kpiRow}>
@@ -710,6 +782,14 @@ export default function HrAttendanceSalaryScreen({
           {/* ================= ADMIN / BM ATTENDANCE ================= */}
           {isAdminOrBm && section === 'attendance' && (
             <View>
+              <UnlockApprovalsPanel
+                requests={unlockRequests}
+                userRole={userRole}
+                currentUser={currentUser}
+                onRefresh={loadData}
+                onOpenProof={setProofModal}
+              />
+
               <View style={styles.kpiRow}>
                 <View style={[styles.kpiBox, { backgroundColor: '#ffffff' }]}>
                   <Text style={styles.kpiVal}>{attListData.stats?.totalHrs || 0}</Text>
@@ -744,7 +824,14 @@ export default function HrAttendanceSalaryScreen({
                     </TouchableOpacity>
                   ))}
                 </View>
-              </ScrollView>
+                <AutoLogoutUnlockModal
+        visible={unlockModalOpen}
+        onClose={() => setUnlockModalOpen(false)}
+        currentUser={currentUser}
+        autoLogoutLock={myStatus?.autoLogoutLock}
+        onSubmitted={loadData}
+      />
+    </ScrollView>
 
               <TextInput
                 style={styles.searchInput}
@@ -861,7 +948,14 @@ export default function HrAttendanceSalaryScreen({
                     </TouchableOpacity>
                   ))}
                 </View>
-              </ScrollView>
+                <AutoLogoutUnlockModal
+        visible={unlockModalOpen}
+        onClose={() => setUnlockModalOpen(false)}
+        currentUser={currentUser}
+        autoLogoutLock={myStatus?.autoLogoutLock}
+        onSubmitted={loadData}
+      />
+    </ScrollView>
 
               <TextInput
                 style={styles.searchInput}
@@ -1018,7 +1112,14 @@ export default function HrAttendanceSalaryScreen({
                 <Text style={{ fontWeight: '800', color: '#fff' }}>Save Salary</Text>
               </TouchableOpacity>
             </View>
-          </ScrollView>
+            <AutoLogoutUnlockModal
+        visible={unlockModalOpen}
+        onClose={() => setUnlockModalOpen(false)}
+        currentUser={currentUser}
+        autoLogoutLock={myStatus?.autoLogoutLock}
+        onSubmitted={loadData}
+      />
+    </ScrollView>
         </View>
       </Modal>
 
@@ -1092,6 +1193,13 @@ export default function HrAttendanceSalaryScreen({
           </View>
         </View>
       </Modal>
+      <AutoLogoutUnlockModal
+        visible={unlockModalOpen}
+        onClose={() => setUnlockModalOpen(false)}
+        currentUser={currentUser}
+        autoLogoutLock={myStatus?.autoLogoutLock}
+        onSubmitted={loadData}
+      />
     </ScrollView>
   );
 }

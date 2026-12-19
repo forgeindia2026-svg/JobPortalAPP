@@ -36,6 +36,8 @@ class GpsCameraModule(private val reactContext: ReactApplicationContext) :
 
     companion object {
         private const val REQUEST_CAPTURE_IMAGE = 4091
+        private const val REQUEST_CAPTURE_PLAIN = 4092
+        private const val REQUEST_PICK_IMAGE = 4093
     }
 
     init {
@@ -200,19 +202,117 @@ class GpsCameraModule(private val reactContext: ReactApplicationContext) :
         }
     }
 
+    @ReactMethod
+    fun capturePlainPhoto(promise: Promise) {
+        val activity = reactContext.currentActivity
+        if (activity == null) {
+            promise.reject("NO_ACTIVITY", "App activity not available")
+            return
+        }
+        val hasCam = ContextCompat.checkSelfPermission(
+            reactContext, Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!hasCam) {
+            promise.reject("PERMISSION_DENIED", "Camera permission is required.")
+            return
+        }
+        pendingPromise = promise
+        try {
+            val outFile = File(reactContext.cacheDir, "doc_${System.currentTimeMillis()}.jpg")
+            photoFile = outFile
+            val photoUri: Uri = FileProvider.getUriForFile(
+                reactContext,
+                "${reactContext.packageName}.fileprovider",
+                outFile
+            )
+            val intent = Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
+                putExtra(MediaStore.EXTRA_OUTPUT, photoUri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            }
+            activity.startActivityForResult(intent, REQUEST_CAPTURE_PLAIN)
+        } catch (e: Exception) {
+            pendingPromise = null
+            promise.reject("CAMERA_ERROR", e.message ?: "Failed to open camera")
+        }
+    }
+
+    @ReactMethod
+    fun pickImageFromGallery(promise: Promise) {
+        val activity = reactContext.currentActivity
+        if (activity == null) {
+            promise.reject("NO_ACTIVITY", "App activity not available")
+            return
+        }
+        pendingPromise = promise
+        try {
+            val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+                type = "image/*"
+                addCategory(Intent.CATEGORY_OPENABLE)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            activity.startActivityForResult(Intent.createChooser(intent, "Select Image"), REQUEST_PICK_IMAGE)
+        } catch (e: Exception) {
+            pendingPromise = null
+            promise.reject("PICKER_ERROR", e.message ?: "Failed to open image picker")
+        }
+    }
+
     override fun onActivityResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?) {
-        if (requestCode != REQUEST_CAPTURE_IMAGE) return
+        if (requestCode != REQUEST_CAPTURE_IMAGE && requestCode != REQUEST_CAPTURE_PLAIN && requestCode != REQUEST_PICK_IMAGE) return
         val promise = pendingPromise ?: return
         pendingPromise = null
 
         if (resultCode != Activity.RESULT_OK) {
-            promise.reject("CANCELLED", "Camera capture cancelled")
+            promise.reject("CANCELLED", "Image selection cancelled")
+            return
+        }
+
+        if (requestCode == REQUEST_PICK_IMAGE) {
+            val uri = data?.data
+            if (uri == null) {
+                promise.reject("FILE_MISSING", "No image selected")
+                return
+            }
+            Thread {
+                try {
+                    val tempFile = File(reactContext.cacheDir, "pick_${System.currentTimeMillis()}.jpg")
+                    reactContext.contentResolver.openInputStream(uri)?.use { input ->
+                        tempFile.outputStream().use { output -> input.copyTo(output) }
+                    } ?: throw IllegalStateException("Unable to read selected image")
+                    val bmp = decodeOrientedScaledBitmap(tempFile.absolutePath, 1000)
+                    val baos = ByteArrayOutputStream()
+                    bmp.compress(Bitmap.CompressFormat.JPEG, 85, baos)
+                    val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+                    bmp.recycle()
+                    tempFile.delete()
+                    promise.resolve("data:image/jpeg;base64,$b64")
+                } catch (e: Exception) {
+                    promise.reject("PICK_ERROR", e.message ?: "Failed to load selected image")
+                }
+            }.start()
             return
         }
 
         val file = photoFile
         if (file == null || !file.exists()) {
             promise.reject("FILE_MISSING", "Captured photo file not found")
+            return
+        }
+
+        if (requestCode == REQUEST_CAPTURE_PLAIN) {
+            Thread {
+                try {
+                    val bmp = decodeOrientedScaledBitmap(file.absolutePath, 1000)
+                    val baos = ByteArrayOutputStream()
+                    bmp.compress(Bitmap.CompressFormat.JPEG, 85, baos)
+                    val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+                    bmp.recycle()
+                    file.delete()
+                    promise.resolve("data:image/jpeg;base64,$b64")
+                } catch (e: Exception) {
+                    promise.reject("PROCESS_ERROR", e.message ?: "Failed to process captured photo")
+                }
+            }.start()
             return
         }
 

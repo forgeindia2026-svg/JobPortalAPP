@@ -57,6 +57,7 @@ import AdminTargetsHubScreen from '../screens/Admin/AdminTargetsHubScreen';
 import AdminJobsHubScreen from '../screens/Admin/AdminJobsHubScreen';
 import AdminEmployeesScreen from '../screens/Admin/AdminEmployeesScreen';
 import AdminSalaryHubScreen from '../screens/Admin/AdminSalaryHubScreen';
+import AdminInterviewsHubScreen from '../screens/Admin/AdminInterviewsHubScreen';
 import ClientDashboardScreen from '../screens/Client/ClientDashboardScreen';
 import AdminBankProofsScreen from '../screens/Admin/AdminBankProofsScreen';
 import HrBankProofScreen from '../screens/Hr/HrBankProofScreen';
@@ -422,6 +423,7 @@ export default function AppNavigator() {
   const [adminTargetsSubTab, setAdminTargetsSubTab] = useState('monthly');
   const [adminJobsSubTab, setAdminJobsSubTab] = useState('jobs');
   const [adminSalarySubTab, setAdminSalarySubTab] = useState('salary');
+  const [adminInterviewsSubTab, setAdminInterviewsSubTab] = useState('interviews');
   const [adminSelectedHr, setAdminSelectedHr] = useState(null);
   const [adminHrFilter, setAdminHrFilter] = useState('all');
   const [adminAppFilter, setAdminAppFilter] = useState('All');
@@ -692,10 +694,15 @@ export default function AppNavigator() {
             title: 'Payment Transactions',
             content: <AdminPaymentsScreen onNavigateTab={handleNavigateAdminTab} />,
           };
+        case 'interviews_hub':
+          return {
+            title: 'Interviews & Follow-up',
+            content: <AdminInterviewsHubScreen currentUser={currentUser} initialTab={adminInterviewsSubTab} counts={counts} />,
+          };
         case 'interviews':
           return {
-            title: 'Scheduled Interviews',
-            content: <AdminInterviewsScreen />,
+            title: 'Interviews & Follow-up',
+            content: <AdminInterviewsHubScreen currentUser={currentUser} initialTab="interviews" counts={counts} />,
           };
         case 'employees':
           return {
@@ -771,8 +778,8 @@ export default function AppNavigator() {
           };
         case 'follow_ups':
           return {
-            title: 'Follow-up Central',
-            content: <FollowUpScreen currentUser={currentUser} />,
+            title: 'Interviews & Follow-up',
+            content: <AdminInterviewsHubScreen currentUser={currentUser} initialTab="follow_ups" counts={counts} />,
           };
         case 'ads':
           return {
@@ -851,13 +858,12 @@ export default function AppNavigator() {
       { key: 'salary_hub', label: 'Salary', icon: '💰' },
       { key: 'all_employees', label: 'Employees', icon: '👥' },
       { key: 'offer_letters', label: 'Offer Letter', icon: '📄' },
-      { key: 'interviews', label: `Interview (${counts.interviews})`, icon: '📅' },
+      { key: 'interviews_hub', label: `Interview (${counts.interviews})`, icon: '📅' },
       { key: 'partners', label: 'Partner', icon: '🤝' },
       { key: 'enquiries', label: 'Enquiry', icon: '📩' },
       { key: 'targets_hub', label: 'Target', icon: '🎯' },
       { key: 'jobs_hub', label: `Jobs (${counts.jobs})`, icon: '💼' },
       { key: 'client_dashboard', label: `Client Dashboard (${counts.clients || 1})`, icon: '🏢' },
-      { key: 'follow_ups', label: 'Follow-up Central', icon: '🎧' },
       { key: 'bank_proofs', label: 'FIC Bank Proof', icon: '💳' },
       { key: 'reports', label: 'Analytics & Report', icon: '📈' },
     ];
@@ -1052,6 +1058,7 @@ export default function AppNavigator() {
                     adminTab === item.key ||
                     (item.key === 'reports_hub' && ['hr_daily_reports', 'it_team_reports'].includes(adminTab)) ||
                     (item.key === 'salary_hub' && ['hr_salary', 'incentives', 'office_expenses', 'assets'].includes(adminTab)) ||
+                    (item.key === 'interviews_hub' && ['interviews', 'follow_ups'].includes(adminTab)) ||
                     (item.key === 'targets_hub' && ['this_month_target', 'offer_targets'].includes(adminTab)) ||
                     (item.key === 'jobs_hub' && ['jobs', 'it_training', 'companies'].includes(adminTab));
                   return (
@@ -1069,6 +1076,8 @@ export default function AppNavigator() {
                           setAdminReportsSubTab('hr');
                         } else if (item.key === 'salary_hub') {
                           setAdminSalarySubTab('salary');
+                        } else if (item.key === 'interviews_hub') {
+                          setAdminInterviewsSubTab('interviews');
                         } else if (item.key === 'targets_hub') {
                           setAdminTargetsSubTab('monthly');
                         } else if (item.key === 'jobs_hub') {

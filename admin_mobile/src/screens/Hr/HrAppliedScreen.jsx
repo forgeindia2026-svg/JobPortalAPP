@@ -349,18 +349,18 @@ export default function HrAppliedScreen({ currentUser, initialFilter = 'All', pa
 
     const formattedDate = app.appliedAt
       ? new Date(app.appliedAt).toLocaleDateString('en-IN', {
-          day: '2-digit',
-          month: 'short',
-          year: 'numeric',
-        })
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+      })
       : 'Recent';
 
     const formattedTime = app.appliedAt
       ? new Date(app.appliedAt).toLocaleTimeString('en-IN', {
-          hour: '2-digit',
-          minute: '2-digit',
-          hour12: true,
-        })
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true,
+      })
       : '';
 
     return (
@@ -400,6 +400,28 @@ export default function HrAppliedScreen({ currentUser, initialFilter = 'All', pa
                 <Text style={[styles.cardBankBadgeText, { fontSize: 10 }]}>🎧 {app.followUpAssignedName || 'Follow-up'}: {app.followUpStatus || 'Assigned'}</Text>
               </View>
             )}
+            {app.hasMultipleHrApplications && (() => {
+              const amIOwner = app.isOwnerHr !== undefined
+                ? Boolean(app.isOwnerHr)
+                : (String(app.ownerHrId || '') === String(currentUser?.id || '') || (app.ownerHrCode && String(app.ownerHrCode).toLowerCase() === String(referralCode || '').toLowerCase()));
+              return (
+                <View
+                  style={[
+                    styles.cardBankBadge,
+                    {
+                      marginTop: 4,
+                      backgroundColor: amIOwner ? '#ecfdf5' : '#fef3c7',
+                      borderWidth: 1,
+                      borderColor: amIOwner ? '#6ee7b7' : '#fcd34d',
+                    },
+                  ]}
+                >
+                  <Text style={[styles.cardBankBadgeText, { fontSize: 10, color: amIOwner ? '#047857' : '#92400e', fontWeight: '800' }]}>
+                    {amIOwner ? '👑 This Candidate Owner is You' : `🔒 Owner: ${app.ownerHrName || app.ownerHrCode}`}
+                  </Text>
+                </View>
+              );
+            })()}
           </View>
         </View>
 

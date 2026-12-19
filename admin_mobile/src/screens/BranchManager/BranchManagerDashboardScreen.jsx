@@ -26,6 +26,7 @@ import OfficeExpensesScreen from '../Common/OfficeExpensesScreen';
 import ItTeamAdminScreen from '../Common/ItTeamAdminScreen';
 import HrDailyReportScreen from '../Common/HrDailyReportScreen';
 import QuickAttendanceBar from '../../components/common/QuickAttendanceBar';
+import UnlockPendingBanner from '../../components/common/UnlockPendingBanner';
 import {
   computeHrLeaderboardStats,
   LEADERBOARD_DATE_FILTERS,
@@ -821,6 +822,11 @@ export default function BranchManagerDashboardScreen({ currentUser, onLogout }) 
                     currentUser={currentUser}
                     onOpenFullAttendance={() => setActiveTab('hr_attendance')}
                   />
+                  <UnlockPendingBanner
+                    userRole="branch_manager"
+                    branch={cleanManagerBranch || currentUser?.branch || ''}
+                    currentUser={currentUser}
+                  />
                   {/* Admin Recommendation Banner for Branch Ads */}
                   {adSuggestions.length > 0 && (
                     <View style={{
@@ -1310,20 +1316,20 @@ export default function BranchManagerDashboardScreen({ currentUser, onLogout }) 
                 </View>
               )}
 
-            {/* ===================== TAB 2: TEAM LEADERS ===================== */}
-            {activeTab === 'tls' && (
-              <View style={styles.tabContent}>
-                <View style={styles.tabHeaderRow}>
-                  <View>
-                    <Text style={styles.sectionHeading}>Team Leaders ({tls.length})</Text>
-                    <Text style={styles.sectionSub}>Tap any TL to inspect their team HRs and candidates.</Text>
+              {/* ===================== TAB 2: TEAM LEADERS ===================== */}
+              {activeTab === 'tls' && (
+                <View style={styles.tabContent}>
+                  <View style={styles.tabHeaderRow}>
+                    <View>
+                      <Text style={styles.sectionHeading}>Team Leaders ({tls.length})</Text>
+                      <Text style={styles.sectionSub}>Tap any TL to inspect their team HRs and candidates.</Text>
+                    </View>
+                    <TouchableOpacity style={styles.addBtn} onPress={() => setTlModalVisible(true)}>
+                      <Text style={styles.addBtnText}>+ Add TL</Text>
+                    </TouchableOpacity>
                   </View>
-                  <TouchableOpacity style={styles.addBtn} onPress={() => setTlModalVisible(true)}>
-                    <Text style={styles.addBtnText}>+ Add TL</Text>
-                  </TouchableOpacity>
-                </View>
 
-                {tls.length === 0 ? (
+                  {tls.length === 0 ? (
                     <View style={styles.emptyCard}>
                       <Text style={styles.emptyTitle}>No Team Leaders in this branch</Text>
                       <Text style={styles.emptySub}>Add your first Team Leader to start building your squad.</Text>
@@ -1355,21 +1361,21 @@ export default function BranchManagerDashboardScreen({ currentUser, onLogout }) 
                             </View>
                           </View>
 
-                        <View style={styles.cardDivider} />
+                          <View style={styles.cardDivider} />
 
-                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <Text style={{ fontSize: 12, color: '#64748b' }}>
-                            Assigned HRs: <Text style={{ fontWeight: '800', color: '#0f172a' }}>{tl.assignedHrsCount || 0}</Text>
-                          </Text>
-                          <Text style={{ fontSize: 12, color: '#0284c7', fontWeight: '700' }}>
-                            View Team HRs ➔
-                          </Text>
-                        </View>
-                      </TouchableOpacity>
-                    );
-                  })
-                )}
-              </View>
+                          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <Text style={{ fontSize: 12, color: '#64748b' }}>
+                              Assigned HRs: <Text style={{ fontWeight: '800', color: '#0f172a' }}>{tl.assignedHrsCount || 0}</Text>
+                            </Text>
+                            <Text style={{ fontSize: 12, color: '#0284c7', fontWeight: '700' }}>
+                              View Team HRs ➔
+                            </Text>
+                          </View>
+                        </TouchableOpacity>
+                      );
+                    })
+                  )}
+                </View>
               )}
 
               {/* ===================== TAB 3: BRANCH HRS ===================== */}

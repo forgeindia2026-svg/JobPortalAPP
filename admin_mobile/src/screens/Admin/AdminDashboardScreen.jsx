@@ -16,6 +16,7 @@ import StatusBadge from '../../components/common/StatusBadge';
 import TeamLeadersCard from '../../components/common/TeamLeadersCard';
 import LastWeekTopPerformersCard from '../../components/common/LastWeekTopPerformersCard';
 import HrProfileSpotlightCarousel from '../../components/common/HrProfileSpotlightCarousel';
+import UnlockPendingBanner from '../../components/common/UnlockPendingBanner';
 import UpdateStatusModal from '../../components/modals/UpdateStatusModal';
 import ScheduleInterviewModal from '../../components/modals/ScheduleInterviewModal';
 import reportService from '../../services/reportService';
@@ -2017,6 +2018,7 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab, curren
 
         {/* 4-Slide Hero Carousel (Last Month Close, Upcoming Closures, This Month, Today) */}
         <View style={{ paddingHorizontal: 16, paddingTop: 14 }}>
+          <UnlockPendingBanner userRole="admin" currentUser={currentUser} />
           <HrProfileSpotlightCarousel hrs={hrs} allApplications={allApplications} currentUser={currentUser} showAllBranches={true} autoPlay={false} />
         </View>
 
