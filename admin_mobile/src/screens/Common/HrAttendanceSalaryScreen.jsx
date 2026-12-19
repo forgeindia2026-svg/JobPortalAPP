@@ -20,6 +20,7 @@ import apiClient from '../../services/api';
 import { ACTIVE_API_URL } from '../../constants/config';
 import AutoLogoutUnlockModal from '../../components/common/AutoLogoutUnlockModal';
 import UnlockApprovalsPanel from '../../components/common/UnlockApprovalsPanel';
+import ManageAttendanceAccessModal from '../../components/common/ManageAttendanceAccessModal';
 
 const { GpsCamera } = NativeModules;
 
@@ -170,6 +171,7 @@ export default function HrAttendanceSalaryScreen({
   const [proofModal, setProofModal] = useState(null); // { title, photoUrl, time, lat, lng, address }
   const [unlockModalOpen, setUnlockModalOpen] = useState(false);
   const [unlockRequests, setUnlockRequests] = useState([]);
+  const [accessModalOpen, setAccessModalOpen] = useState(false);
 
   const monthOptions = useMemo(() => getRecentMonthOptions(), []);
 
@@ -557,13 +559,15 @@ export default function HrAttendanceSalaryScreen({
 
                 {(() => {
                   const isCheckedOutToday = !myStatus?.checkedIn && Boolean(myStatus?.checkedOut || myStatus?.todayRecord?.checkOutAt);
+                  const accessDenied = !myStatus?.checkedIn && !isCheckedOutToday && myStatus && myStatus.canAccessAttendance === false;
                   const lockInfo = myStatus?.autoLogoutLock;
-                  const isLockedOut = !myStatus?.checkedIn && !isCheckedOutToday && Boolean(lockInfo?.isLocked && !lockInfo?.canCheckInNow);
-                  const isHalfReady = !myStatus?.checkedIn && !isCheckedOutToday && Boolean(lockInfo?.isLocked && lockInfo?.canCheckInNow);
+                  const isLockedOut = !myStatus?.checkedIn && !isCheckedOutToday && !accessDenied && Boolean(lockInfo?.isLocked && !lockInfo?.canCheckInNow);
+                  const isHalfReady = !myStatus?.checkedIn && !isCheckedOutToday && !accessDenied && Boolean(lockInfo?.isLocked && lockInfo?.canCheckInNow);
                   return (
                     <TouchableOpacity
-                      disabled={actionLoading || isCheckedOutToday}
+                      disabled={actionLoading || isCheckedOutToday || accessDenied}
                       onPress={() => {
+                        if (accessDenied) return;
                         if (isLockedOut) {
                           setUnlockModalOpen(true);
                           return;
@@ -576,17 +580,17 @@ export default function HrAttendanceSalaryScreen({
                         {
                           backgroundColor: isCheckedOutToday
                             ? 'rgba(255, 255, 255, 0.14)'
-                            : isLockedOut
+                            : (isLockedOut || accessDenied)
                               ? '#fef2f2'
                               : myStatus?.checkedIn
                                 ? ((myStatus?.reportRequired && !myStatus?.todayReportSubmitted) ? '#fffbeb' : '#ef4444')
                                 : '#22c55e',
-                          borderWidth: isCheckedOutToday || isLockedOut
+                          borderWidth: isCheckedOutToday || isLockedOut || accessDenied
                             ? 1
                             : (myStatus?.checkedIn && myStatus?.reportRequired && !myStatus?.todayReportSubmitted) ? 1.5 : 0,
                           borderColor: isCheckedOutToday
                             ? 'rgba(148, 163, 184, 0.45)'
-                            : isLockedOut
+                            : (isLockedOut || accessDenied)
                               ? '#fca5a5'
                               : '#f59e0b',
                         },
@@ -598,12 +602,12 @@ export default function HrAttendanceSalaryScreen({
                           {
                             color: isCheckedOutToday
                               ? '#cbd5e1'
-                              : isLockedOut
+                              : (isLockedOut || accessDenied)
                                 ? '#b91c1c'
                                 : myStatus?.checkedIn
                                   ? ((myStatus?.reportRequired && !myStatus?.todayReportSubmitted) ? '#b45309' : '#fff')
                                   : '#052e16',
-                            fontSize: isLockedOut ? 13 : 15,
+                            fontSize: (isLockedOut || accessDenied) ? 12.5 : 15,
                           },
                         ]}
                       >
@@ -611,17 +615,19 @@ export default function HrAttendanceSalaryScreen({
                           ? 'Please wait...'
                           : isCheckedOutToday
                             ? '✓ Checked Out for Today'
-                            : isLockedOut
-                              ? (lockInfo?.unlockRequest?.status === 'approved'
-                                ? '⏳ Approved • Opens 1:00 PM IST'
-                                : '🔒 Locked • Upload Letter & Email')
-                              : myStatus?.checkedIn
-                                ? ((myStatus?.reportRequired && !myStatus?.todayReportSubmitted)
-                                  ? `🔒 Submit ${myStatus?.requiredReportType || 'Daily Report'} to Check Out`
-                                  : '🔴 Logout / Check Out Now')
-                                : isHalfReady
-                                  ? '🟡 Half-Day Check In Now'
-                                  : '🟢 Login / Check In Now'}
+                            : accessDenied
+                              ? '🔒 Attendance Access Disabled by Admin'
+                              : isLockedOut
+                                ? (lockInfo?.unlockRequest?.status === 'approved'
+                                  ? '⏳ Approved • Opens 1:00 PM IST'
+                                  : '🔒 Locked • Upload Letter & Email')
+                                : myStatus?.checkedIn
+                                  ? ((myStatus?.reportRequired && !myStatus?.todayReportSubmitted)
+                                    ? `🔒 Submit ${myStatus?.requiredReportType || 'Daily Report'} to Check Out`
+                                    : '🔴 Logout / Check Out Now')
+                                  : isHalfReady
+                                    ? '🟡 Half-Day Check In Now'
+                                    : '🟢 Login / Check In Now'}
                       </Text>
                     </TouchableOpacity>
                   );
@@ -824,14 +830,25 @@ export default function HrAttendanceSalaryScreen({
                     </TouchableOpacity>
                   ))}
                 </View>
-                <AutoLogoutUnlockModal
-        visible={unlockModalOpen}
-        onClose={() => setUnlockModalOpen(false)}
-        currentUser={currentUser}
-        autoLogoutLock={myStatus?.autoLogoutLock}
-        onSubmitted={loadData}
-      />
-    </ScrollView>
+              </ScrollView>
+
+              {userRole === 'admin' && (
+                <TouchableOpacity
+                  onPress={() => setAccessModalOpen(true)}
+                  style={{
+                    backgroundColor: '#0f172a',
+                    paddingVertical: 10,
+                    paddingHorizontal: 14,
+                    borderRadius: 10,
+                    alignItems: 'center',
+                    marginBottom: 10,
+                  }}
+                >
+                  <Text style={{ color: '#ffffff', fontWeight: '800', fontSize: 13 }}>
+                    ⚙️ Manage Employee Attendance Access ({attListData.hrSummaries?.length || 0})
+                  </Text>
+                </TouchableOpacity>
+              )}
 
               <TextInput
                 style={styles.searchInput}
@@ -839,6 +856,22 @@ export default function HrAttendanceSalaryScreen({
                 value={searchQuery}
                 onChangeText={setSearchQuery}
               />
+
+              {filteredSummaries.length === 0 ? (
+                <View style={styles.rowCard}>
+                  <Text style={[styles.emptyText, { padding: 12 }]}>
+                    No employees with Attendance Access found.
+                  </Text>
+                  {userRole === 'admin' && (
+                    <TouchableOpacity
+                      onPress={() => setAccessModalOpen(true)}
+                      style={{ backgroundColor: '#2563eb', paddingVertical: 10, borderRadius: 10, alignItems: 'center' }}
+                    >
+                      <Text style={{ color: '#fff', fontWeight: '800', fontSize: 13 }}>⚙️ Grant Attendance Access</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              ) : null}
 
               {filteredSummaries.map((h, i) => (
                 <View key={h.hrId} style={styles.rowCard}>
@@ -948,14 +981,25 @@ export default function HrAttendanceSalaryScreen({
                     </TouchableOpacity>
                   ))}
                 </View>
-                <AutoLogoutUnlockModal
-        visible={unlockModalOpen}
-        onClose={() => setUnlockModalOpen(false)}
-        currentUser={currentUser}
-        autoLogoutLock={myStatus?.autoLogoutLock}
-        onSubmitted={loadData}
-      />
-    </ScrollView>
+              </ScrollView>
+
+              {userRole === 'admin' && (
+                <TouchableOpacity
+                  onPress={() => setAccessModalOpen(true)}
+                  style={{
+                    backgroundColor: '#0f172a',
+                    paddingVertical: 10,
+                    paddingHorizontal: 14,
+                    borderRadius: 10,
+                    alignItems: 'center',
+                    marginBottom: 10,
+                  }}
+                >
+                  <Text style={{ color: '#ffffff', fontWeight: '800', fontSize: 13 }}>
+                    ⚙️ Manage Employee Attendance Access ({attListData.hrSummaries?.length || 0})
+                  </Text>
+                </TouchableOpacity>
+              )}
 
               <TextInput
                 style={styles.searchInput}
@@ -963,6 +1007,22 @@ export default function HrAttendanceSalaryScreen({
                 value={searchQuery}
                 onChangeText={setSearchQuery}
               />
+
+              {filteredSummaries.length === 0 ? (
+                <View style={styles.rowCard}>
+                  <Text style={[styles.emptyText, { padding: 12 }]}>
+                    No employees with Attendance Access found.
+                  </Text>
+                  {userRole === 'admin' && (
+                    <TouchableOpacity
+                      onPress={() => setAccessModalOpen(true)}
+                      style={{ backgroundColor: '#2563eb', paddingVertical: 10, borderRadius: 10, alignItems: 'center' }}
+                    >
+                      <Text style={{ color: '#fff', fontWeight: '800', fontSize: 13 }}>⚙️ Grant Attendance Access</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              ) : null}
 
               {filteredSalaries.map((r, i) => (
                 <View key={r.hrId} style={styles.rowCard}>
@@ -1199,6 +1259,12 @@ export default function HrAttendanceSalaryScreen({
         currentUser={currentUser}
         autoLogoutLock={myStatus?.autoLogoutLock}
         onSubmitted={loadData}
+      />
+
+      <ManageAttendanceAccessModal
+        visible={accessModalOpen}
+        onClose={() => setAccessModalOpen(false)}
+        onSaved={loadData}
       />
     </ScrollView>
   );

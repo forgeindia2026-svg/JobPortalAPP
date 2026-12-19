@@ -233,8 +233,9 @@ export default function QuickAttendanceBar({ currentUser, onOpenFullAttendance }
 
   const checkedIn = Boolean(statusData?.checkedIn);
   const checkedOut = Boolean(statusData?.checkedOut);
+  const attendanceAccessDisabled = statusData && statusData.canAccessAttendance === false && !checkedIn && !checkedOut;
   const autoLogoutLock = statusData?.autoLogoutLock || null;
-  const checkInLockedForAutoLogout = !checkedIn && !checkedOut && Boolean(autoLogoutLock?.isLocked && !autoLogoutLock?.canCheckInNow);
+  const checkInLockedForAutoLogout = !checkedIn && !checkedOut && !attendanceAccessDisabled && Boolean(autoLogoutLock?.isLocked && !autoLogoutLock?.canCheckInNow);
   const isHalfDayUnlocked = !checkedIn && !checkedOut && Boolean(autoLogoutLock?.isLocked && autoLogoutLock?.canCheckInNow);
   const todayRec = statusData?.todayRecord;
   const activeBreak = statusData?.activeBreak;
@@ -297,8 +298,9 @@ export default function QuickAttendanceBar({ currentUser, onOpenFullAttendance }
       {/* Main Split IN / CHECK OUT Row */}
       <View style={styles.splitBar}>
         <TouchableOpacity
-          disabled={checkedIn || checkedOut || actionLoading}
+          disabled={checkedIn || checkedOut || actionLoading || attendanceAccessDisabled}
           onPress={() => {
+            if (attendanceAccessDisabled) return;
             if (checkInLockedForAutoLogout) {
               setUnlockModalOpen(true);
               return;
@@ -309,7 +311,7 @@ export default function QuickAttendanceBar({ currentUser, onOpenFullAttendance }
             styles.inBtn,
             (checkedIn || checkedOut)
               ? styles.inBtnDisabled
-              : checkInLockedForAutoLogout
+              : (checkInLockedForAutoLogout || attendanceAccessDisabled)
                 ? { backgroundColor: '#fef2f2', borderWidth: 1, borderColor: '#fca5a5' }
                 : styles.inBtnActive,
           ]}
@@ -319,16 +321,18 @@ export default function QuickAttendanceBar({ currentUser, onOpenFullAttendance }
             style={[
               styles.inBtnText,
               (checkedIn || checkedOut) && { color: '#94a3b8' },
-              checkInLockedForAutoLogout && { color: '#b91c1c', fontSize: 11.5 },
+              (checkInLockedForAutoLogout || attendanceAccessDisabled) && { color: '#b91c1c', fontSize: 11 },
             ]}
           >
             {checkedOut
               ? '✓ CHECKED OUT'
-              : checkInLockedForAutoLogout
-                ? (autoLogoutLock?.unlockRequest?.status === 'approved' ? '⏳ 1 PM+ HALF-DAY' : '🔒 LOCKED (AUTO LOGOUT)')
-                : isHalfDayUnlocked
-                  ? '✓ IN (HALF DAY)'
-                  : '✓ IN'}
+              : attendanceAccessDisabled
+                ? '🔒 NO ACCESS'
+                : checkInLockedForAutoLogout
+                  ? (autoLogoutLock?.unlockRequest?.status === 'approved' ? '⏳ 1 PM+ HALF-DAY' : '🔒 LOCKED (AUTO LOGOUT)')
+                  : isHalfDayUnlocked
+                    ? '✓ IN (HALF DAY)'
+                    : '✓ IN'}
           </Text>
         </TouchableOpacity>
 

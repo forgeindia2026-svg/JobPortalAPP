@@ -62,6 +62,7 @@ export default function AdminEmployeesScreen() {
     designation: 'HR Executive',
     baseSalary: '',
     hrPayType: 'training',
+    canAccessAttendance: false,
   });
 
   const loadEmployees = useCallback(async () => {
@@ -134,6 +135,7 @@ export default function AdminEmployeesScreen() {
       designation: getRoleMeta(defRole).defaultDesig,
       baseSalary: '',
       hrPayType: 'training',
+      canAccessAttendance: false,
     });
     setModalVisible(true);
   };
@@ -154,6 +156,7 @@ export default function AdminEmployeesScreen() {
       designation: emp.designation || getRoleMeta(emp.role).defaultDesig,
       baseSalary: emp.baseSalary ? String(emp.baseSalary) : '',
       hrPayType: emp.hrPayType === 'salary' ? 'salary' : 'training',
+      canAccessAttendance: Boolean(emp.canAccessAttendance),
     });
     setModalVisible(true);
   };
@@ -184,6 +187,7 @@ export default function AdminEmployeesScreen() {
         designation: form.designation.trim() || getRoleMeta(form.role).defaultDesig,
         baseSalary: Number(form.baseSalary) || 0,
         hrPayType: ['hr', 'wfh_hr'].includes(form.role) ? form.hrPayType : 'salary',
+        canAccessAttendance: Boolean(form.canAccessAttendance),
       };
       if (form.password.trim()) payload.password = form.password.trim();
 
@@ -222,6 +226,16 @@ export default function AdminEmployeesScreen() {
         },
       ]
     );
+  };
+
+  const handleToggleAttendanceAccess = async (emp) => {
+    const nextVal = !emp.canAccessAttendance;
+    try {
+      await apiClient.put(`/api/users/employees/${emp.id}`, { canAccessAttendance: nextVal });
+      setEmployees((prev) => prev.map((e) => (e.id === emp.id ? { ...e, canAccessAttendance: nextVal } : e)));
+    } catch (err) {
+      Alert.alert('Error', err?.response?.data?.error || err?.message || 'Failed to toggle attendance access');
+    }
   };
 
   return (
@@ -362,7 +376,20 @@ export default function AdminEmployeesScreen() {
                         </Text>
                       ) : null}
                     </View>
-                    <View style={{ flexDirection: 'row', gap: 8 }}>
+                    <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                      <TouchableOpacity
+                        style={[
+                          styles.editBtn,
+                          emp.canAccessAttendance
+                            ? { backgroundColor: '#dcfce7', borderColor: '#86efac' }
+                            : { backgroundColor: '#f8fafc', borderColor: '#cbd5e1' },
+                        ]}
+                        onPress={() => handleToggleAttendanceAccess(emp)}
+                      >
+                        <Text style={[styles.editBtnText, emp.canAccessAttendance ? { color: '#15803d' } : { color: '#64748b' }]}>
+                          {emp.canAccessAttendance ? '📅 Att ✓' : '📅 Att Off'}
+                        </Text>
+                      </TouchableOpacity>
                       <TouchableOpacity style={styles.editBtn} onPress={() => openEditModal(emp)}>
                         <Text style={styles.editBtnText}>✏️ Edit</Text>
                       </TouchableOpacity>
@@ -532,6 +559,23 @@ export default function AdminEmployeesScreen() {
                   </View>
                 </>
               )}
+
+              <TouchableOpacity
+                onPress={() => setForm((p) => ({ ...p, canAccessAttendance: !p.canAccessAttendance }))}
+                style={[
+                  styles.roleChoice,
+                  {
+                    marginTop: 12,
+                    paddingVertical: 10,
+                    backgroundColor: form.canAccessAttendance ? '#f0fdf4' : '#f8fafc',
+                    borderColor: form.canAccessAttendance ? '#22c55e' : '#cbd5e1',
+                  },
+                ]}
+              >
+                <Text style={[styles.roleChoiceText, { fontWeight: '800', color: form.canAccessAttendance ? '#15803d' : '#475569' }]}>
+                  {form.canAccessAttendance ? '✅ Attendance Access Granted (Show in Attendance)' : '⬜ Grant Attendance Access (OFF)'}
+                </Text>
+              </TouchableOpacity>
 
               <View style={styles.modalActions}>
                 <TouchableOpacity style={styles.cancelBtn} onPress={() => setModalVisible(false)}>
