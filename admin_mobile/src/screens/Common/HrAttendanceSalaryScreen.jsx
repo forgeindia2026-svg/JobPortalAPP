@@ -133,6 +133,7 @@ export default function HrAttendanceSalaryScreen({
   userRole = 'hr',
   branch = '',
   defaultSection = 'attendance',
+  hideSectionToggle = false,
 }) {
   const canManageTeam = ['admin', 'branch_manager', 'hr_manager'].includes(userRole);
   const canToggleSelfView = ['branch_manager', 'hr_manager'].includes(userRole);
@@ -445,24 +446,26 @@ export default function HrAttendanceSalaryScreen({
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); loadData(); }} />}
     >
       {/* Top Section Switcher */}
-      <View style={styles.switchRow}>
-        <TouchableOpacity
-          style={[styles.switchBtn, section === 'attendance' && styles.switchBtnActiveBlue]}
-          onPress={() => setSection('attendance')}
-        >
-          <Text style={[styles.switchText, section === 'attendance' && styles.switchTextActiveBlue]}>
-            ⏰ Login / Attendance
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.switchBtn, section === 'salary' && styles.switchBtnActiveGreen]}
-          onPress={() => setSection('salary')}
-        >
-          <Text style={[styles.switchText, section === 'salary' && styles.switchTextActiveGreen]}>
-            💰 Salary Calculation
-          </Text>
-        </TouchableOpacity>
-      </View>
+      {!hideSectionToggle && (
+        <View style={styles.switchRow}>
+          <TouchableOpacity
+            style={[styles.switchBtn, section === 'attendance' && styles.switchBtnActiveBlue]}
+            onPress={() => setSection('attendance')}
+          >
+            <Text style={[styles.switchText, section === 'attendance' && styles.switchTextActiveBlue]}>
+              ⏰ Login / Attendance
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.switchBtn, section === 'salary' && styles.switchBtnActiveGreen]}
+            onPress={() => setSection('salary')}
+          >
+            <Text style={[styles.switchText, section === 'salary' && styles.switchTextActiveGreen]}>
+              💰 Salary Calculation
+            </Text>
+          </TouchableOpacity>
+        </View>
+      )}
 
       {canToggleSelfView && (
         <View style={{ flexDirection: 'row', gap: 8, marginBottom: 10 }}>
