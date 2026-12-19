@@ -48,6 +48,30 @@ const getCurrentMonthIst = () => {
   return `${ist.getUTCFullYear()}-${String(ist.getUTCMonth() + 1).padStart(2, '0')}`;
 };
 
+const getTodayDateIst = () => {
+  const ist = new Date(Date.now() + 330 * 60 * 1000);
+  return `${ist.getUTCFullYear()}-${String(ist.getUTCMonth() + 1).padStart(2, '0')}-${String(ist.getUTCDate()).padStart(2, '0')}`;
+};
+
+const getYesterdayDateIst = () => {
+  const ist = new Date(Date.now() + 330 * 60 * 1000 - 86400000);
+  return `${ist.getUTCFullYear()}-${String(ist.getUTCMonth() + 1).padStart(2, '0')}-${String(ist.getUTCDate()).padStart(2, '0')}`;
+};
+
+const getMonthDatesList = (monthStr) => {
+  const [y, m] = String(monthStr || '').split('-').map(Number);
+  if (!y || !m || m < 1 || m > 12) return [];
+  const days = new Date(y, m, 0).getDate();
+  const out = [];
+  for (let d = days; d >= 1; d--) {
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    const dateStr = `${monthStr}-${String(d).padStart(2, '0')}`;
+    const weekday = dt.toLocaleDateString('en-IN', { timeZone: 'UTC', weekday: 'short' });
+    out.push({ dateStr, label: `${String(d).padStart(2, '0')} (${weekday})` });
+  }
+  return out;
+};
+
 const getCalendarDaysInMonth = (monthStr) => {
   const [y, m] = String(monthStr || '').split('-').map(Number);
   if (!y || !m || m < 1 || m > 12) return 30;
@@ -151,6 +175,13 @@ export default function HrAttendanceSalaryScreen({
   }, [defaultSection]);
 
   const [selectedMonth, setSelectedMonth] = useState(getCurrentMonthIst());
+  const [selectedDate, setSelectedDate] = useState('');
+  const [selectedHrFilter, setSelectedHrFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [attViewMode, setAttViewMode] = useState('today'); // 'today' | 'logs'
+  const [datePickerOpen, setDatePickerOpen] = useState(false);
+  const [namePickerOpen, setNamePickerOpen] = useState(false);
+  const [namePickerSearch, setNamePickerSearch] = useState('');
   const [branchFilter, setBranchFilter] = useState(lockedBranch || 'all');
   const [roleGroupFilter, setRoleGroupFilter] = useState('all'); // 'all' | 'hr' | 'it'
   const [searchQuery, setSearchQuery] = useState('');
@@ -189,8 +220,9 @@ export default function HrAttendanceSalaryScreen({
             .then((salRes) => { setSalaryData(salRes.data || { records: [], summary: {} }); }),
         ]);
       } else {
+        const dateQ = selectedDate ? `&date=${encodeURIComponent(selectedDate)}` : '';
         await Promise.all([
-          apiClient.get(`/api/hr-ops/attendance/list?month=${selectedMonth}${branchQ}&roleGroup=${roleGroupFilter}`)
+          apiClient.get(`/api/hr-ops/attendance/list?month=${selectedMonth}${dateQ}${branchQ}&roleGroup=${roleGroupFilter}`)
             .then((attRes) => { setAttListData(attRes.data || { records: [], hrSummaries: [], stats: {} }); }),
           apiClient.get(`/api/hr-ops/salary/calculate?month=${selectedMonth}${branchQ}&roleGroup=${roleGroupFilter}`)
             .then((salRes) => { setSalaryData(salRes.data || { records: [], summary: {} }); }),
@@ -205,7 +237,7 @@ export default function HrAttendanceSalaryScreen({
       setLoading(false);
       setRefreshing(false);
     }
-  }, [selectedMonth, branchFilter, roleGroupFilter, lockedBranch, isAdminOrBm, currentUser]);
+  }, [selectedMonth, selectedDate, branchFilter, roleGroupFilter, lockedBranch, isAdminOrBm, currentUser]);
 
   useEffect(() => {
     setLoading(true);
@@ -399,9 +431,16 @@ export default function HrAttendanceSalaryScreen({
 
   const mySalary = !isAdminOrBm ? (salaryData?.records?.[0] || null) : null;
 
+  const nameFilterOptions = useMemo(() => {
+    return [...(attListData.hrSummaries || [])]
+      .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+  }, [attListData.hrSummaries]);
+
   const filteredSummaries = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return (attListData.hrSummaries || []).filter((h) => {
+      if (selectedHrFilter !== 'all' && String(h.hrId) !== String(selectedHrFilter)) return false;
+      if (statusFilter !== 'all' && String(h.todayStatus || '').toLowerCase() !== statusFilter.toLowerCase()) return false;
       if (!q) return true;
       return (
         String(h.name || '').toLowerCase().includes(q) ||
@@ -409,7 +448,28 @@ export default function HrAttendanceSalaryScreen({
         String(h.branch || '').toLowerCase().includes(q)
       );
     });
-  }, [attListData.hrSummaries, searchQuery]);
+  }, [attListData.hrSummaries, searchQuery, selectedHrFilter, statusFilter]);
+
+  const filteredAttLogs = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return (attListData.records || []).filter((r) => {
+      if (selectedDate && r.date !== selectedDate) return false;
+      if (selectedHrFilter !== 'all' && String(r.hrId) !== String(selectedHrFilter)) return false;
+      if (statusFilter !== 'all') {
+        const isRecActive = Boolean(r.checkInAt && !r.checkOutAt);
+        const isRecOut = Boolean(r.checkOutAt);
+        const effSt = isRecActive ? 'Checked In' : isRecOut && statusFilter === 'Checked Out' ? 'Checked Out' : (r.status || 'Present');
+        if (String(effSt).toLowerCase() !== statusFilter.toLowerCase()) return false;
+      }
+      if (!q) return true;
+      return (
+        String(r.hrName || '').toLowerCase().includes(q) ||
+        String(r.referralCode || '').toLowerCase().includes(q) ||
+        String(r.date || '').toLowerCase().includes(q) ||
+        String(r.branch || '').toLowerCase().includes(q)
+      );
+    });
+  }, [attListData.records, searchQuery, selectedDate, selectedHrFilter, statusFilter]);
 
   const filteredSalaries = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -796,13 +856,94 @@ export default function HrAttendanceSalaryScreen({
                 </View>
                 <View style={[styles.kpiBox, { backgroundColor: '#ecfdf5' }]}>
                   <Text style={styles.kpiVal}>{attListData.stats?.checkedInToday || 0}</Text>
-                  <Text style={styles.kpiLbl}>Logged In</Text>
+                  <Text style={styles.kpiLbl}>{selectedDate ? `In (${selectedDate.slice(5)})` : 'Logged In'}</Text>
                 </View>
                 <View style={[styles.kpiBox, { backgroundColor: '#eff6ff' }]}>
                   <Text style={styles.kpiVal}>{attListData.stats?.checkedOutToday || 0}</Text>
-                  <Text style={styles.kpiLbl}>Logged Out</Text>
+                  <Text style={styles.kpiLbl}>{selectedDate ? `Out (${selectedDate.slice(5)})` : 'Logged Out'}</Text>
                 </View>
               </View>
+
+              {/* Day-wise Calendar Pills */}
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }}>
+                <View style={{ flexDirection: 'row', gap: 6 }}>
+                  {[
+                    { id: '', lbl: '📅 All Days' },
+                    { id: getTodayDateIst(), lbl: '🟢 Today' },
+                    { id: getYesterdayDateIst(), lbl: '⏮️ Yesterday' },
+                  ].map((dp) => (
+                    <TouchableOpacity
+                      key={dp.lbl}
+                      onPress={() => setSelectedDate(dp.id)}
+                      style={[styles.monthPill, selectedDate === dp.id && styles.monthPillActive]}
+                    >
+                      <Text style={[styles.monthText, selectedDate === dp.id && styles.monthTextActive]}>{dp.lbl}</Text>
+                    </TouchableOpacity>
+                  ))}
+                  <TouchableOpacity
+                    onPress={() => setDatePickerOpen(true)}
+                    style={[
+                      styles.monthPill,
+                      selectedDate && selectedDate !== getTodayDateIst() && selectedDate !== getYesterdayDateIst() && styles.monthPillActive,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.monthText,
+                        selectedDate && selectedDate !== getTodayDateIst() && selectedDate !== getYesterdayDateIst() && styles.monthTextActive,
+                      ]}
+                    >
+                      🗓️ {selectedDate || 'Pick Date'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </ScrollView>
+
+              {/* Name-wise Picker + View Mode Toggle */}
+              <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
+                <TouchableOpacity
+                  onPress={() => setNamePickerOpen(true)}
+                  style={[
+                    styles.monthPill,
+                    { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+                    selectedHrFilter !== 'all' && styles.monthPillActive,
+                  ]}
+                >
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.monthText, selectedHrFilter !== 'all' && styles.monthTextActive]}
+                  >
+                    👤 {selectedHrFilter === 'all'
+                      ? `All Names (${nameFilterOptions.length})`
+                      : (nameFilterOptions.find((x) => x.hrId === selectedHrFilter)?.name || 'Selected Name')}
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => setAttViewMode((m) => (m === 'today' ? 'logs' : 'today'))}
+                  style={[styles.monthPill, { backgroundColor: '#eff6ff', borderColor: '#2563eb' }]}
+                >
+                  <Text style={[styles.monthText, { color: '#1d4ed8' }]}>
+                    {attViewMode === 'today' ? `📋 Date Logs (${filteredAttLogs.length})` : '👥 Summary'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              {/* Status Filter Pills */}
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }}>
+                <View style={{ flexDirection: 'row', gap: 6 }}>
+                  {['all', 'Checked In', 'Checked Out', 'Not Logged In', 'Present', 'Half Day', 'Absent'].map((st) => (
+                    <TouchableOpacity
+                      key={st}
+                      onPress={() => setStatusFilter(st)}
+                      style={[styles.monthPill, statusFilter === st && styles.monthPillActive]}
+                    >
+                      <Text style={[styles.monthText, statusFilter === st && styles.monthTextActive]}>
+                        {st === 'all' ? '📌 All Status' : st}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </ScrollView>
 
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 10 }}>
                 <View style={{ flexDirection: 'row', gap: 6 }}>
@@ -850,23 +991,25 @@ export default function HrAttendanceSalaryScreen({
                 onChangeText={setSearchQuery}
               />
 
-              {filteredSummaries.length === 0 ? (
-                <View style={styles.rowCard}>
-                  <Text style={[styles.emptyText, { padding: 12 }]}>
-                    No employees with Attendance Access found.
-                  </Text>
-                  {userRole === 'admin' && (
-                    <TouchableOpacity
-                      onPress={() => setAccessModalOpen(true)}
-                      style={{ backgroundColor: '#2563eb', paddingVertical: 10, borderRadius: 10, alignItems: 'center' }}
-                    >
-                      <Text style={{ color: '#fff', fontWeight: '800', fontSize: 13 }}>⚙️ Grant Attendance Access</Text>
-                    </TouchableOpacity>
-                  )}
-                </View>
-              ) : null}
+              {attViewMode === 'today' ? (
+                <>
+                  {filteredSummaries.length === 0 ? (
+                    <View style={styles.rowCard}>
+                      <Text style={[styles.emptyText, { padding: 12 }]}>
+                        No employees match the selected filters / Attendance Access.
+                      </Text>
+                      {userRole === 'admin' && (
+                        <TouchableOpacity
+                          onPress={() => setAccessModalOpen(true)}
+                          style={{ backgroundColor: '#2563eb', paddingVertical: 10, borderRadius: 10, alignItems: 'center' }}
+                        >
+                          <Text style={{ color: '#fff', fontWeight: '800', fontSize: 13 }}>⚙️ Grant Attendance Access</Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                  ) : null}
 
-              {filteredSummaries.map((h, i) => (
+                  {filteredSummaries.map((h, i) => (
                 <View key={h.hrId} style={styles.rowCard}>
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                     <View style={{ flex: 1 }}>
@@ -885,7 +1028,7 @@ export default function HrAttendanceSalaryScreen({
                       onPress={() => setManualModal({
                         hrId: h.hrId,
                         hrName: h.name,
-                        date: attListData.todayDate || '',
+                        date: selectedDate || attListData.todayDate || '',
                         status: 'Present',
                         note: '',
                       })}
@@ -933,7 +1076,45 @@ export default function HrAttendanceSalaryScreen({
                     </View>
                   )}
                 </View>
-              ))}
+                  ))}
+                </>
+              ) : (
+                <>
+                  {filteredAttLogs.length === 0 ? (
+                    <Text style={styles.emptyText}>No date logs found for selected filters.</Text>
+                  ) : (
+                    filteredAttLogs.map((r, i) => (
+                      <View key={r.id || i} style={styles.rowCard}>
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.rowTitle}>#{i + 1} • {r.hrName}</Text>
+                            <Text style={styles.rowSub}>📅 {r.date} • {r.referralCode || r.hrRole} • {r.branch || 'N/A'}</Text>
+                          </View>
+                          {renderBadge(r.status || 'Present')}
+                        </View>
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 8 }}>
+                          <Text style={styles.rowSub}>
+                            In: {formatIstTime(r.checkInAt)} | Out: {formatIstTime(r.checkOutAt)}
+                          </Text>
+                          <TouchableOpacity
+                            onPress={() => setManualModal({
+                              hrId: r.hrId,
+                              hrName: r.hrName,
+                              date: r.date,
+                              status: r.status || 'Present',
+                              note: r.note || '',
+                            })}
+                            style={styles.smallBtn}
+                          >
+                            <Text style={styles.smallBtnText}>✏️ Edit</Text>
+                          </TouchableOpacity>
+                        </View>
+                        {renderBreakLunchSummaryBox(r.breaks, r.activeBreak?.startAt ? r.activeBreak : null)}
+                      </View>
+                    ))
+                  )}
+                </>
+              )}
             </View>
           )}
 
@@ -976,46 +1157,12 @@ export default function HrAttendanceSalaryScreen({
                 </View>
               </ScrollView>
 
-              {userRole === 'admin' && (
-                <TouchableOpacity
-                  onPress={() => setAccessModalOpen(true)}
-                  style={{
-                    backgroundColor: '#0f172a',
-                    paddingVertical: 10,
-                    paddingHorizontal: 14,
-                    borderRadius: 10,
-                    alignItems: 'center',
-                    marginBottom: 10,
-                  }}
-                >
-                  <Text style={{ color: '#ffffff', fontWeight: '800', fontSize: 13 }}>
-                    ⚙️ Manage Employee Attendance Access ({attListData.hrSummaries?.length || 0})
-                  </Text>
-                </TouchableOpacity>
-              )}
-
               <TextInput
                 style={styles.searchInput}
                 placeholder="Search employee name, code, role, branch..."
                 value={searchQuery}
                 onChangeText={setSearchQuery}
               />
-
-              {filteredSummaries.length === 0 ? (
-                <View style={styles.rowCard}>
-                  <Text style={[styles.emptyText, { padding: 12 }]}>
-                    No employees with Attendance Access found.
-                  </Text>
-                  {userRole === 'admin' && (
-                    <TouchableOpacity
-                      onPress={() => setAccessModalOpen(true)}
-                      style={{ backgroundColor: '#2563eb', paddingVertical: 10, borderRadius: 10, alignItems: 'center' }}
-                    >
-                      <Text style={{ color: '#fff', fontWeight: '800', fontSize: 13 }}>⚙️ Grant Attendance Access</Text>
-                    </TouchableOpacity>
-                  )}
-                </View>
-              ) : null}
 
               {filteredSalaries.map((r, i) => (
                 <View key={r.hrId} style={styles.rowCard}>
@@ -1166,13 +1313,13 @@ export default function HrAttendanceSalaryScreen({
               </TouchableOpacity>
             </View>
             <AutoLogoutUnlockModal
-        visible={unlockModalOpen}
-        onClose={() => setUnlockModalOpen(false)}
-        currentUser={currentUser}
-        autoLogoutLock={myStatus?.autoLogoutLock}
-        onSubmitted={loadData}
-      />
-    </ScrollView>
+              visible={unlockModalOpen}
+              onClose={() => setUnlockModalOpen(false)}
+              currentUser={currentUser}
+              autoLogoutLock={myStatus?.autoLogoutLock}
+              onSubmitted={loadData}
+            />
+          </ScrollView>
         </View>
       </Modal>
 
@@ -1259,6 +1406,88 @@ export default function HrAttendanceSalaryScreen({
         onClose={() => setAccessModalOpen(false)}
         onSaved={loadData}
       />
+
+      {/* Calendar Day-wise Picker Modal */}
+      <Modal visible={datePickerOpen} transparent animationType="slide" onRequestClose={() => setDatePickerOpen(false)}>
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalBox, { maxHeight: '78%' }]}>
+            <Text style={styles.modalTitle}>📅 Select Day ({selectedMonth})</Text>
+            <ScrollView style={{ maxHeight: 340 }}>
+              <TouchableOpacity
+                onPress={() => { setSelectedDate(''); setDatePickerOpen(false); }}
+                style={[styles.monthPill, { marginBottom: 8, paddingVertical: 10 }, !selectedDate && styles.monthPillActive]}
+              >
+                <Text style={[styles.monthText, !selectedDate && styles.monthTextActive]}>All Days in {selectedMonth}</Text>
+              </TouchableOpacity>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                {getMonthDatesList(selectedMonth).map((d) => {
+                  const active = selectedDate === d.dateStr;
+                  return (
+                    <TouchableOpacity
+                      key={d.dateStr}
+                      onPress={() => { setSelectedDate(d.dateStr); setDatePickerOpen(false); }}
+                      style={[styles.monthPill, { width: '31%', alignItems: 'center', paddingVertical: 9 }, active && styles.monthPillActive]}
+                    >
+                      <Text style={[styles.monthText, active && styles.monthTextActive]}>{d.label}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </ScrollView>
+            <TouchableOpacity onPress={() => setDatePickerOpen(false)} style={[styles.modalBtn, { backgroundColor: '#e2e8f0', marginTop: 12, flex: 0 }]}>
+              <Text style={{ fontWeight: '700', color: '#334155' }}>Close</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Employee Name-wise Filter Modal */}
+      <Modal visible={namePickerOpen} transparent animationType="slide" onRequestClose={() => setNamePickerOpen(false)}>
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalBox, { maxHeight: '78%' }]}>
+            <Text style={styles.modalTitle}>👤 Filter by Employee Name</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="Search name or code..."
+              value={namePickerSearch}
+              onChangeText={setNamePickerSearch}
+            />
+            <ScrollView style={{ maxHeight: 320 }}>
+              <TouchableOpacity
+                onPress={() => { setSelectedHrFilter('all'); setNamePickerOpen(false); }}
+                style={[styles.monthPill, { marginBottom: 8, paddingVertical: 10 }, selectedHrFilter === 'all' && styles.monthPillActive]}
+              >
+                <Text style={[styles.monthText, selectedHrFilter === 'all' && styles.monthTextActive]}>
+                  All Employees ({nameFilterOptions.length})
+                </Text>
+              </TouchableOpacity>
+              {nameFilterOptions
+                .filter((x) => {
+                  const q = namePickerSearch.trim().toLowerCase();
+                  if (!q) return true;
+                  return String(x.name || '').toLowerCase().includes(q) || String(x.referralCode || '').toLowerCase().includes(q);
+                })
+                .map((h) => {
+                  const active = selectedHrFilter === h.hrId;
+                  return (
+                    <TouchableOpacity
+                      key={h.hrId}
+                      onPress={() => { setSelectedHrFilter(h.hrId); setNamePickerOpen(false); }}
+                      style={[styles.monthPill, { marginBottom: 6, paddingVertical: 10 }, active && styles.monthPillActive]}
+                    >
+                      <Text style={[styles.monthText, active && styles.monthTextActive]}>
+                        {h.name} {h.referralCode ? `(${h.referralCode})` : ''} • {h.branch || 'N/A'}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+            </ScrollView>
+            <TouchableOpacity onPress={() => setNamePickerOpen(false)} style={[styles.modalBtn, { backgroundColor: '#e2e8f0', marginTop: 12, flex: 0 }]}>
+              <Text style={{ fontWeight: '700', color: '#334155' }}>Close</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </ScrollView>
   );
 }

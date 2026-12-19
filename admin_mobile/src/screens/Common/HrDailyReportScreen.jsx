@@ -12,6 +12,7 @@ import {
   Alert,
 } from 'react-native';
 import apiClient from '../../services/api';
+import CalendarRangeModal, { formatShortDate } from '../../components/common/CalendarRangeModal';
 
 const getTodayYMD = (offsetDays = 0) => {
   const ist = new Date(Date.now() + 5.5 * 60 * 60 * 1000 + offsetDays * 86400000);
@@ -87,9 +88,14 @@ const EMPTY_FORM = {
 export default function HrDailyReportScreen({ currentUser = {}, userRole = 'admin' }) {
   const isHr = userRole === 'hr' || userRole === 'wfh_hr';
   const [selectedDate, setSelectedDate] = useState(() => getTodayYMD(0));
+  const [dateMode, setDateMode] = useState('single'); // 'single' | 'range'
+  const [rangeStart, setRangeStart] = useState('');
+  const [rangeEnd, setRangeEnd] = useState('');
   const [selectedMonth, setSelectedMonth] = useState(() => getTodayYMD(0).slice(0, 7));
   const [viewMode, setViewMode] = useState('daily');
   const [branchFilter, setBranchFilter] = useState('all');
+  const [calendarVisible, setCalendarVisible] = useState(false);
+  const [calendarDateCounts, setCalendarDateCounts] = useState({});
 
   const [reports, setReports] = useState([]);
   const [hrSummary, setHrSummary] = useState([]);
@@ -133,8 +139,16 @@ export default function HrDailyReportScreen({ currentUser = {}, userRole = 'admi
         }
       } else {
         const params = new URLSearchParams();
-        if (viewMode === 'daily') params.append('date', selectedDate);
-        else params.append('month', selectedMonth);
+        if (viewMode === 'daily') {
+          if (dateMode === 'range' && rangeStart && rangeEnd) {
+            params.append('startDate', rangeStart);
+            params.append('endDate', rangeEnd);
+          } else {
+            params.append('date', selectedDate);
+          }
+        } else {
+          params.append('month', selectedMonth);
+        }
         if (branchFilter !== 'all') params.append('branch', branchFilter);
         if (userRole === 'team_leader' && currentUser?.id) params.append('teamLeaderId', currentUser.id);
         const res = await apiClient.get(`/api/hr-reports?${params.toString()}`);
@@ -148,7 +162,26 @@ export default function HrDailyReportScreen({ currentUser = {}, userRole = 'admi
     } finally {
       setLoading(false);
     }
-  }, [isHr, currentUser?.id, selectedDate, selectedMonth, viewMode, branchFilter, userRole]);
+  }, [isHr, currentUser?.id, selectedDate, dateMode, rangeStart, rangeEnd, selectedMonth, viewMode, branchFilter, userRole]);
+
+  const fetchCalendarCounts = useCallback(async (ym) => {
+    if (isHr || !ym) return;
+    try {
+      const params = new URLSearchParams();
+      params.append('month', ym);
+      if (branchFilter !== 'all') params.append('branch', branchFilter);
+      if (userRole === 'team_leader' && currentUser?.id) params.append('teamLeaderId', currentUser.id);
+      const res = await apiClient.get(`/api/hr-reports?${params.toString()}`);
+      const list = Array.isArray(res?.data?.reports) ? res.data.reports : [];
+      const counts = {};
+      list.forEach((r) => {
+        if (r?.date) counts[r.date] = (counts[r.date] || 0) + 1;
+      });
+      setCalendarDateCounts((prev) => ({ ...prev, ...counts }));
+    } catch {
+      // ignore calendar badge fetch failure
+    }
+  }, [isHr, branchFilter, userRole, currentUser?.id]);
 
   useEffect(() => {
     loadData();
@@ -222,7 +255,10 @@ export default function HrDailyReportScreen({ currentUser = {}, userRole = 'admi
         lines.push('');
       }
 
-      lines.push(`"DAILY ENTRIES (${viewMode === 'daily' && !isHr ? selectedDate : selectedMonth})"`);
+      const periodLabel = viewMode === 'daily' && !isHr
+        ? (dateMode === 'range' && rangeStart && rangeEnd ? `${rangeStart} to ${rangeEnd}` : selectedDate)
+        : selectedMonth;
+      lines.push(`"DAILY ENTRIES (${periodLabel})"`);
       lines.push([
         'Date', 'HR Name', 'Branch', 'Leads', 'Calls', 'Link Shared',
         'Applied', 'Not Response', 'Rejected', 'Closer', 'Doc Submitted', 'Interviews', 'Notes',
@@ -252,19 +288,10 @@ export default function HrDailyReportScreen({ currentUser = {}, userRole = 'admi
       contentContainerStyle={styles.content}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
     >
-      {/* MONTH PICKER & EXPORT */}
+      {/* HEADER & EXPORT (Month stepper only when HR self-view or Admin Month Summary) */}
       <View style={styles.topCard}>
         <View style={styles.rowBetween}>
-          <Text style={styles.title}>{isHr ? '📝 My HR Daily & Monthly Report' : '📊 HR Daily & Month-End Reports'}</Text>
-        </View>
-        <View style={styles.monthRow}>
-          <TouchableOpacity onPress={() => setSelectedMonth((m) => shiftYM(m, -1))} style={styles.stepBtn}>
-            <Text style={styles.stepBtnTxt}>◀</Text>
-          </TouchableOpacity>
-          <Text style={styles.monthLabel}>📅 Month: {selectedMonth}</Text>
-          <TouchableOpacity onPress={() => setSelectedMonth((m) => shiftYM(m, 1))} style={styles.stepBtn}>
-            <Text style={styles.stepBtnTxt}>▶</Text>
-          </TouchableOpacity>
+          <Text style={styles.title}>{isHr ? '📝 My HR Daily & Monthly Report' : '📊 HR Reports'}</Text>
           <TouchableOpacity
             onPress={handleExportMonthCsv}
             disabled={reports.length === 0 && hrSummary.length === 0}
@@ -273,6 +300,17 @@ export default function HrDailyReportScreen({ currentUser = {}, userRole = 'admi
             <Text style={styles.exportBtnTxt}>📥 Export CSV</Text>
           </TouchableOpacity>
         </View>
+        {(isHr || viewMode === 'month_summary') && (
+          <View style={styles.monthRow}>
+            <TouchableOpacity onPress={() => setSelectedMonth((m) => shiftYM(m, -1))} style={styles.stepBtn}>
+              <Text style={styles.stepBtnTxt}>◀</Text>
+            </TouchableOpacity>
+            <Text style={styles.monthLabel}>📅 Month: {selectedMonth}</Text>
+            <TouchableOpacity onPress={() => setSelectedMonth((m) => shiftYM(m, 1))} style={styles.stepBtn}>
+              <Text style={styles.stepBtnTxt}>▶</Text>
+            </TouchableOpacity>
+          </View>
+        )}
       </View>
 
       {/* HR DAILY FORM */}
@@ -403,7 +441,7 @@ export default function HrDailyReportScreen({ currentUser = {}, userRole = 'admi
               style={[styles.pillTab, viewMode === 'daily' && styles.pillTabActive]}
             >
               <Text style={[styles.pillTabTxt, viewMode === 'daily' && { color: '#fff' }]}>
-                📆 Today / Daily
+                📆 Daily / Range
               </Text>
             </TouchableOpacity>
             <TouchableOpacity
@@ -417,15 +455,21 @@ export default function HrDailyReportScreen({ currentUser = {}, userRole = 'admi
           </View>
 
           {viewMode === 'daily' && (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-              <TouchableOpacity onPress={() => setSelectedDate((d) => shiftYMD(d, -1))} style={styles.stepBtn}>
-                <Text style={styles.stepBtnTxt}>◀</Text>
-              </TouchableOpacity>
-              <Text style={styles.datePill}>Date: {selectedDate}</Text>
-              <TouchableOpacity onPress={() => setSelectedDate((d) => shiftYMD(d, 1))} style={styles.stepBtn}>
-                <Text style={styles.stepBtnTxt}>▶</Text>
-              </TouchableOpacity>
-            </View>
+            <TouchableOpacity
+              onPress={() => setCalendarVisible(true)}
+              style={styles.calendarTriggerBtn}
+              activeOpacity={0.75}
+            >
+              <Text style={styles.calendarTriggerText}>
+                📅{' '}
+                {dateMode === 'range' && rangeStart && rangeEnd
+                  ? `${formatShortDate(rangeStart)} → ${formatShortDate(rangeEnd)}`
+                  : `${formatShortDate(selectedDate)}${selectedDate === getTodayYMD(0) ? ' (Today)' : ''}`}
+              </Text>
+              <View style={styles.calendarTriggerBadge}>
+                <Text style={styles.calendarTriggerBadgeTxt}>Select Date / Range ▾</Text>
+              </View>
+            </TouchableOpacity>
           )}
 
           <ScrollView horizontal showsHorizontalScrollIndicator={false}>
@@ -452,7 +496,9 @@ export default function HrDailyReportScreen({ currentUser = {}, userRole = 'admi
           style={styles.totalHeaderRow}
         >
           <Text style={[styles.sectionHeading, { marginTop: 0, marginBottom: 0, flex: 1 }]}>
-            📈 Total Counts ({viewMode === 'daily' && !isHr ? selectedDate : selectedMonth}) • {totals.reportCount || reports.length} Report(s)
+            📈 Total Counts ({viewMode === 'daily' && !isHr
+              ? (dateMode === 'range' && rangeStart && rangeEnd ? `${formatShortDate(rangeStart)} - ${formatShortDate(rangeEnd)}` : selectedDate)
+              : selectedMonth}) • {totals.reportCount || reports.length} Report(s)
           </Text>
           <View style={styles.collapseToggleBtn}>
             <Text style={styles.collapseToggleTxt}>{totalCountsOpen ? '^' : '⌄'}</Text>
@@ -536,6 +582,32 @@ export default function HrDailyReportScreen({ currentUser = {}, userRole = 'admi
           )}
         </View>
       )}
+      {/* CALENDAR MODAL FOR ADMIN / TL */}
+      {!isHr && (
+        <CalendarRangeModal
+          visible={calendarVisible}
+          onClose={() => setCalendarVisible(false)}
+          mode={dateMode}
+          selectedDate={selectedDate}
+          rangeStart={rangeStart}
+          rangeEnd={rangeEnd}
+          dateCounts={calendarDateCounts}
+          onMonthChange={fetchCalendarCounts}
+          subtitle="Filter HR reports by specific day or range"
+          itemLabel="HR Report(s)"
+          onApply={({ mode, selectedDate: sDate, rangeStart: rStart, rangeEnd: rEnd }) => {
+            setDateMode(mode === 'range' ? 'range' : 'single');
+            if (mode === 'range') {
+              setRangeStart(rStart);
+              setRangeEnd(rEnd);
+            } else {
+              setSelectedDate(sDate);
+              setRangeStart('');
+              setRangeEnd('');
+            }
+          }}
+        />
+      )}
     </ScrollView>
   );
 }
@@ -554,6 +626,22 @@ const styles = StyleSheet.create({
   exportBtn: { marginLeft: 'auto', backgroundColor: '#059669', borderRadius: 8, paddingHorizontal: 11, paddingVertical: 6 },
   exportBtnTxt: { color: '#ffffff', fontSize: 11.5, fontWeight: '800' },
   datePill: { fontSize: 12.5, fontWeight: '800', color: '#1e293b' },
+  calendarTriggerBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#f8fafc',
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    marginBottom: 8,
+    gap: 8,
+  },
+  calendarTriggerText: { fontSize: 12.5, fontWeight: '800', color: '#0f172a', flex: 1 },
+  calendarTriggerBadge: { backgroundColor: '#eff6ff', borderRadius: 8, paddingHorizontal: 9, paddingVertical: 4, borderWidth: 1, borderColor: '#bfdbfe' },
+  calendarTriggerBadgeTxt: { fontSize: 11, fontWeight: '800', color: '#1d4ed8' },
   badge: { borderRadius: 12, paddingHorizontal: 8, paddingVertical: 3 },
   sectionHeading: { fontSize: 12, fontWeight: '800', color: '#334155', marginTop: 10, marginBottom: 6 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

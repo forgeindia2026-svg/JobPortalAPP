@@ -11,6 +11,7 @@ import {
   Alert,
 } from 'react-native';
 import apiClient from '../../services/api';
+import CalendarRangeModal, { formatShortDate } from '../../components/common/CalendarRangeModal';
 
 const getTodayStr = (offsetDays = 0) => {
   const d = new Date();
@@ -53,6 +54,11 @@ const BRANCH_FILTERS = [
 
 export default function AdminTlReportsScreen({ onClose }) {
   const [selectedDate, setSelectedDate] = useState(getTodayStr(0));
+  const [dateMode, setDateMode] = useState('single'); // 'single' | 'range'
+  const [rangeStart, setRangeStart] = useState('');
+  const [rangeEnd, setRangeEnd] = useState('');
+  const [calendarVisible, setCalendarVisible] = useState(false);
+  const [calendarDateCounts, setCalendarDateCounts] = useState({});
   const [branchFilter, setBranchFilter] = useState('all');
   const [reports, setReports] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -62,7 +68,12 @@ export default function AdminTlReportsScreen({ onClose }) {
     setLoading(true);
     try {
       const params = new URLSearchParams();
-      if (selectedDate) params.append('date', selectedDate);
+      if (dateMode === 'range' && rangeStart && rangeEnd) {
+        params.append('startDate', rangeStart);
+        params.append('endDate', rangeEnd);
+      } else if (selectedDate) {
+        params.append('date', selectedDate);
+      }
       if (branchFilter && branchFilter !== 'all') params.append('branch', branchFilter);
       const res = await apiClient.get(`/api/tl-reports?${params.toString()}`);
       setReports(Array.isArray(res.data) ? res.data : res.data?.reports || []);
@@ -71,7 +82,25 @@ export default function AdminTlReportsScreen({ onClose }) {
     } finally {
       setLoading(false);
     }
-  }, [selectedDate, branchFilter]);
+  }, [selectedDate, dateMode, rangeStart, rangeEnd, branchFilter]);
+
+  const fetchCalendarCounts = useCallback(async (ym) => {
+    if (!ym) return;
+    try {
+      const params = new URLSearchParams();
+      params.append('month', ym);
+      if (branchFilter && branchFilter !== 'all') params.append('branch', branchFilter);
+      const res = await apiClient.get(`/api/tl-reports?${params.toString()}`);
+      const list = Array.isArray(res.data) ? res.data : res.data?.reports || [];
+      const counts = {};
+      list.forEach((r) => {
+        if (r?.date) counts[r.date] = (counts[r.date] || 0) + 1;
+      });
+      setCalendarDateCounts((prev) => ({ ...prev, ...counts }));
+    } catch {
+      // ignore
+    }
+  }, [branchFilter]);
 
   useEffect(() => {
     fetchReports();
@@ -116,21 +145,22 @@ export default function AdminTlReportsScreen({ onClose }) {
         )}
       </View>
 
-      {/* Date Navigator */}
+      {/* Calendar Date / Range Selector */}
       <View style={styles.dateBar}>
-        <TouchableOpacity style={styles.dateArrowBtn} onPress={() => shiftDate(-1)}>
-          <Text style={styles.dateArrowText}>◀ Prev</Text>
-        </TouchableOpacity>
         <TouchableOpacity
-          style={styles.dateCenterBtn}
-          onPress={() => setSelectedDate(getTodayStr(0))}
+          style={styles.calendarTriggerBtn}
+          onPress={() => setCalendarVisible(true)}
+          activeOpacity={0.75}
         >
-          <Text style={styles.dateCenterText}>
-            📅 {selectedDate} {selectedDate === getTodayStr(0) ? '(Today)' : ''}
+          <Text style={styles.dateCenterText} numberOfLines={1}>
+            📅{' '}
+            {dateMode === 'range' && rangeStart && rangeEnd
+              ? `${formatShortDate(rangeStart)} → ${formatShortDate(rangeEnd)}`
+              : `${formatShortDate(selectedDate)}${selectedDate === getTodayStr(0) ? ' (Today)' : ''}`}
           </Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.dateArrowBtn} onPress={() => shiftDate(1)}>
-          <Text style={styles.dateArrowText}>Next ▶</Text>
+          <View style={styles.calendarChangePill}>
+            <Text style={styles.calendarChangePillText}>Select Date / Range ▾</Text>
+          </View>
         </TouchableOpacity>
       </View>
 
@@ -169,7 +199,10 @@ export default function AdminTlReportsScreen({ onClose }) {
               <Text style={styles.emptyEmoji}>📭</Text>
               <Text style={styles.emptyTitle}>No TL Reports Found</Text>
               <Text style={styles.emptySub}>
-                No team leaders have submitted a daily report for {selectedDate}.
+                No team leaders submitted a daily report for{' '}
+                {dateMode === 'range' && rangeStart && rangeEnd
+                  ? `${formatShortDate(rangeStart)} → ${formatShortDate(rangeEnd)}`
+                  : selectedDate}.
               </Text>
             </View>
           ) : (
@@ -253,6 +286,29 @@ export default function AdminTlReportsScreen({ onClose }) {
           )}
         </ScrollView>
       )}
+      <CalendarRangeModal
+        visible={calendarVisible}
+        onClose={() => setCalendarVisible(false)}
+        mode={dateMode}
+        selectedDate={selectedDate}
+        rangeStart={rangeStart}
+        rangeEnd={rangeEnd}
+        dateCounts={calendarDateCounts}
+        onMonthChange={fetchCalendarCounts}
+        subtitle="Filter TL reports by specific day or range"
+        itemLabel="TL Report(s)"
+        onApply={({ mode, selectedDate: sDate, rangeStart: rStart, rangeEnd: rEnd }) => {
+          setDateMode(mode === 'range' ? 'range' : 'single');
+          if (mode === 'range') {
+            setRangeStart(rStart);
+            setRangeEnd(rEnd);
+          } else {
+            setSelectedDate(sDate);
+            setRangeStart('');
+            setRangeEnd('');
+          }
+        }}
+      />
     </View>
   );
 }
@@ -297,7 +353,29 @@ const styles = StyleSheet.create({
   },
   dateArrowText: { fontSize: 12, fontWeight: '700', color: '#334155' },
   dateCenterBtn: { paddingHorizontal: 10, paddingVertical: 4 },
-  dateCenterText: { fontSize: 13, fontWeight: '800', color: '#1e3a8a' },
+  dateCenterText: { fontSize: 13, fontWeight: '800', color: '#1e3a8a', flex: 1 },
+  calendarTriggerBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#f8fafc',
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    gap: 8,
+  },
+  calendarChangePill: {
+    backgroundColor: '#eff6ff',
+    borderRadius: 8,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderWidth: 1,
+    borderColor: '#bfdbfe',
+  },
+  calendarChangePillText: { fontSize: 11, fontWeight: '800', color: '#1d4ed8' },
 
   filterRow: {
     flexDirection: 'row',

@@ -115,7 +115,7 @@ export default function AssetsScreen({ currentUser, userRole = 'admin', branch =
     try {
       const params = {};
       if (lockedBranch) params.branch = lockedBranch;
-      const res = await apiClient.get('/assets', { params });
+      const res = await apiClient.get('/api/assets', { params });
       const data = res.data || {};
       setAssets(Array.isArray(data.assets) ? data.assets : []);
       if (Array.isArray(data.branches) && data.branches.length > 0) {
@@ -223,9 +223,9 @@ export default function AssetsScreen({ currentUser, userRole = 'admin', branch =
       };
 
       if (editingAsset) {
-        await apiClient.put(`/assets/${editingAsset.id}`, payload);
+        await apiClient.put(`/api/assets/${editingAsset.id}`, payload);
       } else {
-        await apiClient.post('/assets', payload);
+        await apiClient.post('/api/assets', payload);
       }
 
       setModalVisible(false);
@@ -250,7 +250,7 @@ export default function AssetsScreen({ currentUser, userRole = 'admin', branch =
           style: 'destructive',
           onPress: async () => {
             try {
-              await apiClient.delete(`/assets/${asset.id}`);
+              await apiClient.delete(`/api/assets/${asset.id}`);
               fetchAssets(false);
             } catch (err) {
               Alert.alert('Error', err.message || 'Failed to delete asset');

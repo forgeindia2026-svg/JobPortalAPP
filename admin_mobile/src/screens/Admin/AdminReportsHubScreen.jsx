@@ -42,7 +42,7 @@ export default function AdminReportsHubScreen({ currentUser, initialTab = 'hr' }
       <View style={styles.body}>
         {activeSubTab === 'hr' && <HrDailyReportScreen currentUser={currentUser} userRole="admin" />}
         {activeSubTab === 'tl' && <AdminTlReportsScreen />}
-        {activeSubTab === 'it' && <ItTeamAdminScreen currentUser={currentUser} userRole="admin" />}
+        {activeSubTab === 'it' && <ItTeamAdminScreen currentUser={currentUser} userRole="admin" reportsOnly />}
         {activeSubTab === 'bm' && <AdminBranchReportsScreen />}
       </View>
     </View>
