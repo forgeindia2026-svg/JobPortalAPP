@@ -799,12 +799,15 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
             mobile: app.candidateMobile || app.candidateDetails?.mobile || 'N/A',
             jobTitle: app.jobTitle || matchedJob?.title || 'N/A',
             hrName,
+            status: String(app.status || 'Applied').trim(),
           });
         });
 
         if (sections.size === 0) return null;
 
         const lines = [];
+        const statusCountsMap = new Map();
+        let totalRows = 0;
         const omitAppNo = Boolean(!useHrName && !keepBranch && targetTag === 'Cracket');
         const fifthColHeader = useHrName ? 'HR Name' : 'Application No';
         const padCols = omitAppNo ? ',,' : ',,,';
@@ -819,17 +822,65 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
                 lines.push(`,,${bankTitle}${padCols}`);
                 lines.push(omitAppNo ? 'S.NO,Name,Mobile,Job Title,Status' : `S.NO,Name,Mobile,Job Title,${fifthColHeader},Status`);
                 rows.forEach((r, idx) => {
+                  totalRows += 1;
+                  const stLabel = r.status || 'Applied';
+                  statusCountsMap.set(stLabel, (statusCountsMap.get(stLabel) || 0) + 1);
                   const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
                   if (omitAppNo) {
-                    lines.push(`${idx + 1},${esc(r.name)},${esc(r.mobile)},${esc(r.jobTitle)},""`);
+                    lines.push(`${idx + 1},${esc(r.name)},${esc(r.mobile)},${esc(r.jobTitle)},${esc(stLabel)}`);
                   } else {
                     const fifthVal = useHrName ? esc(r.hrName) : '""';
-                    lines.push(`${idx + 1},${esc(r.name)},${esc(r.mobile)},${esc(r.jobTitle)},${fifthVal},""`);
+                    lines.push(`${idx + 1},${esc(r.name)},${esc(r.mobile)},${esc(r.jobTitle)},${fifthVal},${esc(stLabel)}`);
                   }
                 });
                 lines.push(spacerLine);
               });
           });
+
+        if (statusCountsMap.size > 0) {
+          lines.push(`Status Breakdown Summary (Total: ${totalRows})${spacerLine}`);
+          lines.push('S.NO,Status,Count');
+          Array.from(statusCountsMap.entries())
+            .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+            .forEach(([st, cnt], i) => {
+              const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+              lines.push(`${i + 1},${esc(st)},${cnt}`);
+            });
+          lines.push(spacerLine);
+        }
+
+        // Branch-Wise Bank & Job Breakdown Summary
+        const sortedSecs = Array.from(sections.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+        if (sortedSecs.length > 0) {
+          lines.push(`Branch-Wise Bank & Job Breakdown (Total: ${totalRows})${spacerLine}`);
+          sortedSecs.forEach(([secTitle, bankMap]) => {
+            let brTotal = 0;
+            const bankBlocks = [];
+            Array.from(bankMap.entries())
+              .sort((a, b) => a[0].localeCompare(b[0]))
+              .forEach(([bankTitle, rows]) => {
+                const jobMap = new Map();
+                rows.forEach((r) => {
+                  const jt = String(r.jobTitle || 'N/A').trim() || 'N/A';
+                  jobMap.set(jt, (jobMap.get(jt) || 0) + 1);
+                  brTotal += 1;
+                });
+                bankBlocks.push({ bankTitle, bankTotal: rows.length, jobs: Array.from(jobMap.entries()).sort((a, b) => b[1] - a[1]) });
+              });
+            lines.push(`${secTitle} (Total: ${brTotal})`);
+            lines.push('S.NO,Bank Name,Job Title,Count');
+            let n = 0;
+            bankBlocks.forEach((b) => {
+              b.jobs.forEach(([jt, cnt]) => {
+                n += 1;
+                const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+                lines.push(`${n},${esc(`${b.bankTitle} (${b.bankTotal})`)},${esc(jt)},${cnt}`);
+              });
+            });
+            lines.push(`,,Branch Total,${brTotal}`);
+            lines.push(spacerLine);
+          });
+        }
 
         return lines.join('\n');
       };
