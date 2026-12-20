@@ -14,6 +14,7 @@ import {
 import { theme } from '../../styles/theme';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { APPLICATION_STATUSES, HR_PIPELINE_STATUSES, WALLET_APPROVER_ROLES } from '../../constants/config';
+import { DOCUMENT_STAGE_STATUSES } from '../../constants/leaderboardHelper';
 import applicationService from '../../services/applicationService';
 import apiClient from '../../services/api';
 
@@ -203,21 +204,45 @@ export default function UpdateStatusModal({
 
             <Text style={styles.label}>Application Status *</Text>
             <View style={styles.statusChipsGrid}>
-              {availableStatuses.map((st) => {
-                const isSelected = selectedStatus === st;
-                return (
-                  <TouchableOpacity
-                    key={st}
-                    style={[styles.statusChip, isSelected && styles.statusChipSelected]}
-                    onPress={() => setSelectedStatus(st)}
-                    activeOpacity={0.7}
-                  >
-                    <Text style={[styles.statusChipText, isSelected && styles.statusChipTextSelected]}>
-                      {st}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
+              {availableStatuses
+                .filter((st) => !DOCUMENT_STAGE_STATUSES.includes(st))
+                .map((st) => {
+                  const isSelected = selectedStatus === st;
+                  return (
+                    <TouchableOpacity
+                      key={st}
+                      style={[styles.statusChip, isSelected && styles.statusChipSelected]}
+                      onPress={() => setSelectedStatus(st)}
+                      activeOpacity={0.7}
+                    >
+                      <Text style={[styles.statusChipText, isSelected && styles.statusChipTextSelected]}>
+                        {st}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+            </View>
+
+            {/* Document Submitted Stages (Stays under Document Submitted) */}
+            <View style={styles.docStagesBox}>
+              <Text style={styles.docStagesTitle}>📄 Document Submitted Statuses (Stays under Document Submitted)</Text>
+              <View style={styles.statusChipsGrid}>
+                {DOCUMENT_STAGE_STATUSES.map((st) => {
+                  const isSelected = selectedStatus === st;
+                  return (
+                    <TouchableOpacity
+                      key={st}
+                      style={[styles.docStageChip, isSelected && styles.docStageChipSelected]}
+                      onPress={() => setSelectedStatus(st)}
+                      activeOpacity={0.7}
+                    >
+                      <Text style={[styles.docStageChipText, isSelected && styles.docStageChipTextSelected]}>
+                        ↳ {st}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
             </View>
             {!canApproveWallet && (
               <Text style={{ fontSize: 11, color: '#64748b', marginTop: 4, marginBottom: 6 }}>
@@ -581,6 +606,41 @@ const styles = StyleSheet.create({
   saveText: {
     fontSize: 13,
     fontWeight: '700',
+    color: '#ffffff',
+  },
+  docStagesBox: {
+    backgroundColor: '#ecfeff',
+    borderWidth: 1,
+    borderColor: '#67e8f9',
+    borderRadius: 10,
+    padding: 10,
+    marginTop: 8,
+    marginBottom: 8,
+  },
+  docStagesTitle: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: '#0e7490',
+    marginBottom: 8,
+  },
+  docStageChip: {
+    backgroundColor: '#ffffff',
+    borderWidth: 1,
+    borderColor: '#a5f3fc',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  docStageChipSelected: {
+    backgroundColor: '#0891b2',
+    borderColor: '#0891b2',
+  },
+  docStageChipText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#0e7490',
+  },
+  docStageChipTextSelected: {
     color: '#ffffff',
   },
 });

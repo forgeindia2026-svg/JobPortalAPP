@@ -13,6 +13,64 @@ export const CANONICAL_CLOSED_STATUSES = [
   'joined in cracked training',
 ];
 
+export const DOCUMENT_STAGE_STATUSES = [
+  'CRM Applied',
+  'CRM Not Applied',
+  'L1 Finished',
+  'L2 Finished',
+  'Enrollment Waiting',
+];
+
+export const CANONICAL_DOCUMENT_STATUSES = [
+  'document submission',
+  'document submitted',
+  'documents submitted',
+  'documents submission',
+  'document verification',
+  'crm applied',
+  'crm not applied',
+  'l1 finished',
+  'l1 fininshed',
+  'l2 finished',
+  'l2 fininshed',
+  'enrollment waiting',
+  'enrollement waiting',
+];
+
+export function matchesDocumentStage(status, stage) {
+  const s = String(status || '').toLowerCase().trim();
+  const t = String(stage || '').toLowerCase().trim();
+  if (!s || !t) return false;
+  if (t === 'l1 finished' || t === 'l1 fininshed') return s === 'l1 finished' || s === 'l1 fininshed';
+  if (t === 'l2 finished' || t === 'l2 fininshed') return s === 'l2 finished' || s === 'l2 fininshed';
+  if (t === 'enrollment waiting' || t === 'enrollement waiting') return s === 'enrollment waiting' || s === 'enrollement waiting';
+  return s === t;
+}
+
+export function isApplicationDocumentSubmitted(app, interviews = []) {
+  if (!app) return false;
+  const s = String(app.status || '').toLowerCase().trim();
+  const TERMINAL = [
+    'rejected', 'not interested', 'cancelled', 'loan process dropped',
+    'training dropped', 'selected', 'closed', 'joined', 'joined manipal',
+    'converted', 'hired', 'enrollment',
+  ];
+  if (TERMINAL.includes(s) || s.includes('reject') || s.includes('drop') || s.includes('select') || s.includes('close') || s.includes('join')) {
+    return false;
+  }
+  if (CANONICAL_DOCUMENT_STATUSES.includes(s) || s.includes('document')) {
+    return true;
+  }
+  if (Array.isArray(interviews) && interviews.length > 0) {
+    return interviews.some((int) =>
+      ((int.applicationId && (String(int.applicationId) === String(app.id) || String(int.applicationId) === String(app._id))) ||
+       (int.candidateId && app.candidateId && String(int.candidateId) === String(app.candidateId))) &&
+      String(int.status || '').toLowerCase().includes('document')
+    );
+  }
+  return false;
+}
+
 /**
  * Filter valid applications by excluding Payment Pending and unpaid
  */

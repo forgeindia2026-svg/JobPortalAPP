@@ -18,7 +18,13 @@ import hrService from '../../services/hrService';
 import applicationService from '../../services/applicationService';
 import { extractOffer } from '../OffersTargets/OfferLettersScreen';
 import FicClosedSeal, { isCandidateSelected } from '../../components/common/FicClosedSeal';
-import { isApplicationSelected, isApplicationClosed } from '../../constants/leaderboardHelper';
+import {
+  isApplicationSelected,
+  isApplicationClosed,
+  DOCUMENT_STAGE_STATUSES,
+  matchesDocumentStage,
+  isApplicationDocumentSubmitted,
+} from '../../constants/leaderboardHelper';
 
 const STATUS_OPTIONS = [
   'All',
@@ -29,6 +35,11 @@ const STATUS_OPTIONS = [
   'HR Screening',
   'Interview Scheduled',
   'Document Submission',
+  'CRM Applied',
+  'CRM Not Applied',
+  'L1 Finished',
+  'L2 Finished',
+  'Enrollment Waiting',
   'Enrollment',
   'Selected',
   'Joined in Manipal Training',
@@ -214,6 +225,10 @@ export default function HrAppliedScreen({ currentUser, initialFilter = 'All', pa
           if (!isApplicationSelected(app)) return false;
         } else if (f === 'closed') {
           if (!isApplicationClosed(app)) return false;
+        } else if (f === 'document submission' || f === 'document submitted' || f === 'document') {
+          if (!isApplicationDocumentSubmitted(app)) return false;
+        } else if (DOCUMENT_STAGE_STATUSES.some((st) => st.toLowerCase() === f)) {
+          if (!matchesDocumentStage(app.status, f)) return false;
         } else if (s !== f && !s.includes(f)) {
           return false;
         }

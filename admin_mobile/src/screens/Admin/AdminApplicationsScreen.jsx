@@ -18,7 +18,13 @@ import {
 } from 'react-native';
 import StatusBadge from '../../components/common/StatusBadge';
 import FicClosedSeal, { isCandidateSelected } from '../../components/common/FicClosedSeal';
-import { isApplicationSelected, isApplicationClosed } from '../../constants/leaderboardHelper';
+import {
+  isApplicationSelected,
+  isApplicationClosed,
+  DOCUMENT_STAGE_STATUSES,
+  matchesDocumentStage,
+  isApplicationDocumentSubmitted,
+} from '../../constants/leaderboardHelper';
 import UpdateStatusModal from '../../components/modals/UpdateStatusModal';
 import ChangeJobModal from '../../components/modals/ChangeJobModal';
 import ScheduleInterviewModal from '../../components/modals/ScheduleInterviewModal';
@@ -67,6 +73,11 @@ const STATUS_OPTIONS = [
   'HR Screening',
   'Interview Scheduled',
   'Document Submission',
+  'CRM Applied',
+  'CRM Not Applied',
+  'L1 Finished',
+  'L2 Finished',
+  'Enrollment Waiting',
   'Enrollment',
   'Selected',
   'Joined in Manipal Training',
@@ -636,16 +647,15 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
         const f = statusFilter.toLowerCase().trim();
         if (f === 'processing') {
           const procStatuses = ['applied', 'shortlisted', 'follow up', 'under review', 'hr screening', 'processing', 'pending'];
-          if (!procStatuses.includes(s) || s.includes('interview') || s.includes('document')) return false;
+          if (!procStatuses.includes(s) || s.includes('interview') || isApplicationDocumentSubmitted(app)) return false;
         } else if (f === 'selected') {
           if (!isApplicationSelected(app)) return false;
         } else if (f === 'closed') {
           if (!isApplicationClosed(app)) return false;
-        } else if (f === 'document submission' || f === 'document') {
-          const TERMINAL = ['rejected', 'not interested', 'cancelled', 'loan process dropped', 'training dropped', 'selected', 'closed', 'joined', 'joined manipal', 'converted', 'hired', 'enrollment'];
-          if (TERMINAL.includes(s) || s.includes('reject') || s.includes('drop') || s.includes('select') || s.includes('close') || s.includes('join')) return false;
-          const isDoc = ['document submission', 'document submitted', 'documents submitted', 'documents submission', 'document verification'].includes(s) || s.includes('document');
-          if (!isDoc) return false;
+        } else if (f === 'document submission' || f === 'document submitted' || f === 'document') {
+          if (!isApplicationDocumentSubmitted(app)) return false;
+        } else if (DOCUMENT_STAGE_STATUSES.some((st) => st.toLowerCase() === f)) {
+          if (!matchesDocumentStage(app.status, f)) return false;
         } else if (f === 'rejected') {
           if (!s.includes('reject') && !s.includes('not interested')) return false;
         } else {
@@ -1215,6 +1225,48 @@ export default function AdminApplicationsScreen({ currentUser, initialFilter = '
           <Text style={styles.dropdownChevron}>⌄</Text>
         </TouchableOpacity>
       </View>
+
+      {/* Document Submitted Hierarchy Stages Quick Filter (Shown when Document Submission or sub-stage active) */}
+      {(String(statusFilter || '').toLowerCase().includes('document') ||
+        DOCUMENT_STAGE_STATUSES.some((st) => st.toLowerCase() === String(statusFilter || '').toLowerCase().trim())) && (
+        <View style={styles.docSubFilterBox}>
+          <TouchableOpacity
+            style={[
+              styles.docParentPill,
+              String(statusFilter || '').toLowerCase().includes('document') && styles.docParentPillActive,
+            ]}
+            onPress={() => setStatusFilter('Document Submission')}
+            activeOpacity={0.8}
+          >
+            <Text
+              style={[
+                styles.docParentPillText,
+                String(statusFilter || '').toLowerCase().includes('document') && { color: '#ffffff' },
+              ]}
+            >
+              📄 Document Submitted ({branchScopedApplications.filter((a) => isApplicationDocumentSubmitted(a)).length})
+            </Text>
+          </TouchableOpacity>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingTop: 6 }}>
+            {DOCUMENT_STAGE_STATUSES.map((st) => {
+              const active = String(statusFilter || '').toLowerCase().trim() === st.toLowerCase();
+              const cnt = branchScopedApplications.filter((a) => matchesDocumentStage(a.status, st)).length;
+              return (
+                <TouchableOpacity
+                  key={st}
+                  style={[styles.docChildChip, active && styles.docChildChipActive]}
+                  onPress={() => setStatusFilter(st)}
+                  activeOpacity={0.75}
+                >
+                  <Text style={[styles.docChildChipText, active && { color: '#ffffff' }]}>
+                    {st} ({cnt})
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+        </View>
+      )}
     </View>
   );
 
@@ -3548,5 +3600,47 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '800',
     color: '#ffffff',
+  },
+  docSubFilterBox: {
+    backgroundColor: '#ecfeff',
+    borderWidth: 1,
+    borderColor: '#67e8f9',
+    borderRadius: 10,
+    padding: 8,
+    marginTop: 8,
+  },
+  docParentPill: {
+    backgroundColor: '#ffffff',
+    borderWidth: 1,
+    borderColor: '#0891b2',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    alignSelf: 'flex-start',
+  },
+  docParentPillActive: {
+    backgroundColor: '#0891b2',
+  },
+  docParentPillText: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: '#0e7490',
+  },
+  docChildChip: {
+    backgroundColor: '#ffffff',
+    borderWidth: 1,
+    borderColor: '#a5f3fc',
+    borderRadius: 7,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+  },
+  docChildChipActive: {
+    backgroundColor: '#0e7490',
+    borderColor: '#0e7490',
+  },
+  docChildChipText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#0e7490',
   },
 });

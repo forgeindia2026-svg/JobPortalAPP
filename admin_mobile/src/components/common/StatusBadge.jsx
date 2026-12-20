@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { theme } from '../../styles/theme';
 import FicClosedSeal, { isCandidateSelected } from './FicClosedSeal';
+import { CANONICAL_DOCUMENT_STATUSES } from '../../constants/leaderboardHelper';
 
 export default function StatusBadge({ status, size = 'normal', app }) {
   if (app && isCandidateSelected(status || app.status)) {
@@ -17,6 +18,10 @@ export default function StatusBadge({ status, size = 'normal', app }) {
     bgColor = theme.colors.statusSelectedBg;
     textColor = theme.colors.statusSelected;
     symbol = '✓';
+  } else if (CANONICAL_DOCUMENT_STATUSES.includes(s.trim()) || s.includes('document')) {
+    bgColor = '#ecfeff';
+    textColor = '#0e7490';
+    symbol = '📄';
   } else if (s.includes('interview') || s === 'shortlisted') {
     bgColor = s.includes('interview') ? theme.colors.statusInterviewBg : theme.colors.statusShortlistedBg;
     textColor = s.includes('interview') ? theme.colors.statusInterview : theme.colors.statusShortlisted;

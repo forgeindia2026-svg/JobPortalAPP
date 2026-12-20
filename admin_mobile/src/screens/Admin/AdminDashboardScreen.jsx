@@ -37,6 +37,9 @@ import {
   isTrainingProcessApp,
   isApplicationSelected,
   isApplicationClosed,
+  DOCUMENT_STAGE_STATUSES,
+  matchesDocumentStage,
+  isApplicationDocumentSubmitted,
 } from '../../constants/leaderboardHelper';
 import AdminTlReportsScreen from './AdminTlReportsScreen';
 import AdminWfhScreen from './AdminWfhScreen';
@@ -128,16 +131,8 @@ const getBankAppCategoryStatus = (app, interviewsList = []) => {
   // 3. Selected
   if (!s.includes('l1') && !s.includes('l2') && (['selected', 'final selected'].includes(s) || (s.includes('select') && !s.includes('l1') && !s.includes('l2')))) return 'selected';
 
-  // 4. Document Submission / Verification
-  const hasDocInterview = (interviewsList || []).some((i) => {
-    const match =
-      (i.applicationId && (String(i.applicationId) === String(app.id) || String(i.applicationId) === String(app._id))) ||
-      (i.candidateId && String(i.candidateId) === String(app.candidateId));
-    if (!match) return false;
-    const intStatus = String(i.status || '').toLowerCase().trim();
-    return intStatus.includes('document');
-  });
-  if (s.includes('document') || s === 'document submission' || s === 'document submitted' || hasDocInterview) {
+  // 4. Document Submission / Verification (includes CRM Applied, CRM Not Applied, L1/L2 Finished, Enrollment Waiting)
+  if (isApplicationDocumentSubmitted(app, interviewsList)) {
     return 'document';
   }
 
@@ -299,10 +294,10 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab, curren
       return (
         !['selected', 'converted', 'rejected', 'not interested', 'interview scheduled'].includes(s) &&
         !s.includes('interview') &&
-        !s.includes('document')
+        !isApplicationDocumentSubmitted(a, interviews)
       );
     }).length;
-  }, [validApplications]);
+  }, [validApplications, interviews]);
 
   // Active Interviews
   const activeInterviews = useMemo(() => {
@@ -310,7 +305,7 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab, curren
       const intStatus = String(int.status || '').toLowerCase().trim();
       if (['rejected', 'not interested', 'cancelled'].includes(intStatus)) return false;
       if (['selected', 'hired', 'converted'].includes(intStatus)) return false;
-      if (intStatus.includes('document')) return false;
+      if (isApplicationDocumentSubmitted({ status: intStatus })) return false;
 
       const app = validApplications.find(
         (a) =>
@@ -322,46 +317,28 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab, curren
         const appStatus = String(app.status || '').toLowerCase().trim();
         if (appStatus === 'payment pending' || appStatus === 'unpaid') return false;
         if (['rejected', 'not interested'].includes(appStatus)) return false;
-        if (appStatus.includes('document')) return false;
+        if (isApplicationDocumentSubmitted({ status: appStatus })) return false;
         if (CLOSED_STATUSES.includes(appStatus)) return false;
       }
       return true;
     });
   }, [interviews, validApplications]);
 
-  // Document Submission Count
+  // Document Submission Count (includes CRM Applied, CRM Not Applied, L1/L2 Finished, Enrollment Waiting)
   const docSubmissionCount = useMemo(() => {
-    const ids = new Set();
-    const TERMINAL = ['rejected', 'not interested', 'cancelled', 'selected', 'closed', 'joined', 'joined manipal', 'converted', 'hired', 'enrollment'];
-    validApplications.forEach((a) => {
-      const s = String(a.status || '').toLowerCase().trim();
-      if (TERMINAL.includes(s) || s.includes('reject') || s.includes('select') || s.includes('close') || s.includes('join')) return;
-      if (
-        ['document submission', 'document submitted', 'documents submitted', 'document verification'].includes(s) ||
-        s.includes('document')
-      ) {
-        ids.add(a.id || a._id);
-      }
-    });
-    (interviews || []).forEach((int) => {
-      const s = String(int.status || '').toLowerCase().trim();
-      if (
-        ['document submission', 'document submitted', 'documents submitted', 'document verification'].includes(s) ||
-        s.includes('document')
-      ) {
-        if (int.applicationId) {
-          const app = validApplications.find(a => String(a.id || a._id) === String(int.applicationId));
-          if (app) {
-            const appS = String(app.status || '').toLowerCase().trim();
-            if (!TERMINAL.includes(appS) && !appS.includes('reject') && !appS.includes('select') && !appS.includes('close') && !appS.includes('join')) {
-              ids.add(app.id || app._id);
-            }
-          }
-        }
-      }
-    });
-    return ids.size;
+    return validApplications.filter((a) => isApplicationDocumentSubmitted(a, interviews)).length;
   }, [validApplications, interviews]);
+
+  const docStageCounts = useMemo(() => {
+    const counts = {};
+    DOCUMENT_STAGE_STATUSES.forEach((st) => { counts[st] = 0; });
+    validApplications.forEach((a) => {
+      DOCUMENT_STAGE_STATUSES.forEach((st) => {
+        if (matchesDocumentStage(a.status, st)) counts[st] += 1;
+      });
+    });
+    return counts;
+  }, [validApplications]);
 
   // Selected Count
   const selectedCount = useMemo(() => {
@@ -2056,6 +2033,43 @@ export default function AdminDashboardScreen({ navigation, onNavigateTab, curren
               {row.length === 1 && <View style={{ flex: 1 }} />}
             </View>
           ))}
+        </View>
+
+        {/* Hierarchical Document Submitted Stages Card (Mela Document Submitted -> Kela Sub-Statuses) */}
+        <View style={styles.docStagesPanel}>
+          <TouchableOpacity
+            style={styles.docStagesHeader}
+            onPress={() => onNavigateTab && onNavigateTab('applications', 'Document Submission')}
+            activeOpacity={0.75}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <View style={styles.docStagesIconBox}>
+                <Text style={{ fontSize: 16 }}>📄</Text>
+              </View>
+              <View>
+                <Text style={styles.docStagesHeaderTitle}>Document Submitted Statuses</Text>
+                <Text style={styles.docStagesHeaderSub}>All stages stay inside Document Submitted</Text>
+              </View>
+            </View>
+            <View style={styles.docStagesTotalPill}>
+              <Text style={styles.docStagesTotalText}>{docSubmissionCount}</Text>
+            </View>
+          </TouchableOpacity>
+          <View style={styles.docStagesChipWrap}>
+            {DOCUMENT_STAGE_STATUSES.map((st) => (
+              <TouchableOpacity
+                key={st}
+                style={styles.docStagePill}
+                onPress={() => onNavigateTab && onNavigateTab('applications', st)}
+                activeOpacity={0.75}
+              >
+                <Text style={styles.docStagePillText}>{st}</Text>
+                <View style={styles.docStageCountBadge}>
+                  <Text style={styles.docStageCountText}>{docStageCounts[st] || 0}</Text>
+                </View>
+              </TouchableOpacity>
+            ))}
+          </View>
         </View>
 
         {/* 🏢 Branch Operations & Squad Performance (Matching Screenshot & HR Manager View) */}
@@ -4505,5 +4519,84 @@ const styles = StyleSheet.create({
   },
   monthChipTextActive: {
     color: '#ffffff',
+  },
+  docStagesPanel: {
+    marginHorizontal: 16,
+    marginBottom: 14,
+    backgroundColor: '#ecfeff',
+    borderWidth: 1,
+    borderColor: '#67e8f9',
+    borderRadius: 14,
+    padding: 12,
+  },
+  docStagesHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingBottom: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#a5f3fc',
+  },
+  docStagesIconBox: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: '#cffafe',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  docStagesHeaderTitle: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: '#164e63',
+  },
+  docStagesHeaderSub: {
+    fontSize: 10.5,
+    fontWeight: '600',
+    color: '#0e7490',
+  },
+  docStagesTotalPill: {
+    backgroundColor: '#0891b2',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  docStagesTotalText: {
+    fontSize: 13,
+    fontWeight: '900',
+    color: '#ffffff',
+  },
+  docStagesChipWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    paddingTop: 10,
+  },
+  docStagePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#ffffff',
+    borderWidth: 1,
+    borderColor: '#a5f3fc',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  docStagePillText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#0e7490',
+  },
+  docStageCountBadge: {
+    backgroundColor: '#cffafe',
+    borderRadius: 999,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+  },
+  docStageCountText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#155e75',
   },
 });

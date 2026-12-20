@@ -858,6 +858,7 @@ export default function AppNavigator() {
       { key: 'salary_hub', label: 'Salary', icon: '💰' },
       { key: 'all_employees', label: 'Employees', icon: '👥' },
       { key: 'offer_letters', label: 'Offer Letter', icon: '📄' },
+      { key: 'ads', label: 'Ads & Campaigns', icon: '📢' },
       { key: 'interviews_hub', label: `Interview (${counts.interviews})`, icon: '📅' },
       { key: 'partners', label: 'Partner', icon: '🤝' },
       { key: 'enquiries', label: 'Enquiry', icon: '📩' },

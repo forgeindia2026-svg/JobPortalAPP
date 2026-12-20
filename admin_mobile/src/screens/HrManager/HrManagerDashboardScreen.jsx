@@ -34,6 +34,9 @@ import {
   computeBranchLeaderboardStats,
   isApplicationSelected,
   isApplicationClosed,
+  DOCUMENT_STAGE_STATUSES,
+  matchesDocumentStage,
+  isApplicationDocumentSubmitted,
 } from '../../constants/leaderboardHelper';
 
 const BANK_BRAND_STYLES = {
@@ -327,7 +330,7 @@ export default function HrManagerDashboardScreen({ currentUser, onLogout }) {
         const f = statusFilter.toLowerCase().trim();
         const isSel = ['selected', 'hired', 'joined', 'converted'].includes(s);
         const isInt = s.includes('interview');
-        const isDoc = s.includes('document') || ['under review', 'offer released', 'onboarding'].includes(s);
+        const isDoc = isApplicationDocumentSubmitted(app) || ['under review', 'offer released', 'onboarding'].includes(s);
         const isRej = ['rejected', 'not interested', 'cancelled'].includes(s);
         if (f === 'selected') {
           if (!isApplicationSelected(app)) return false;
@@ -337,8 +340,10 @@ export default function HrManagerDashboardScreen({ currentUser, onLogout }) {
           if (!isInt) return false;
         } else if (f === 'processing' || f === 'in_screening') {
           if (isSel || isRej || isInt || isDoc) return false;
-        } else if (f === 'document submission') {
+        } else if (f === 'document submission' || f === 'document submitted') {
           if (!isDoc) return false;
+        } else if (DOCUMENT_STAGE_STATUSES.some((st) => st.toLowerCase() === f)) {
+          if (!matchesDocumentStage(app.status, f)) return false;
         } else if (f === 'rejected') {
           if (!isRej && !s.includes('reject')) return false;
         } else if (s !== f) {
@@ -1845,6 +1850,11 @@ export default function HrManagerDashboardScreen({ currentUser, onLogout }) {
                 'HR Screening',
                 'Interview Scheduled',
                 'Document Submission',
+                'CRM Applied',
+                'CRM Not Applied',
+                'L1 Finished',
+                'L2 Finished',
+                'Enrollment Waiting',
                 'Enrollment',
                 'Selected',
                 'Loan Process Dropped',
