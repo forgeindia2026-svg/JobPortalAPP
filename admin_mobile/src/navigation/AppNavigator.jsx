@@ -9,6 +9,7 @@ import {
   ActivityIndicator,
   Image,
   DeviceEventEmitter,
+  Linking,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { theme } from '../styles/theme';
@@ -22,6 +23,7 @@ import itTrainingService from '../services/itTrainingService';
 import companyService from '../services/companyService';
 import {
   initAdminPushNotifications,
+  initHrPushNotifications,
   requestStartupNotificationPermission,
   displayLocalAdminNotification,
 } from '../services/pushNotificationService';
@@ -504,6 +506,64 @@ export default function AppNavigator() {
   const [hrMenuOpen, setHrMenuOpen] = useState(false);
   const [hrAppliedFilter, setHrAppliedFilter] = useState('All');
   const [liveHrPayType, setLiveHrPayType] = useState('training');
+  const [hrCallRequests, setHrCallRequests] = useState([]);
+  const [hrNotifOpen, setHrNotifOpen] = useState(false);
+  const [hrLiveBanner, setHrLiveBanner] = useState(null);
+  const [resolvingCallReqId, setResolvingCallReqId] = useState('');
+  const lastHrCallReqIdRef = useRef(null);
+  const hrBannerTimerRef = useRef(null);
+
+  const showHrLiveBanner = useCallback((notif) => {
+    if (!notif) return;
+    setHrLiveBanner(notif);
+    if (hrBannerTimerRef.current) clearTimeout(hrBannerTimerRef.current);
+    hrBannerTimerRef.current = setTimeout(() => {
+      setHrLiveBanner(null);
+    }, 7000);
+  }, []);
+
+  const loadHrCallRequests = useCallback(async (isInitial = false) => {
+    if (!currentUser || !['hr', 'wfh_hr', 'agent'].includes(currentUser.role)) return;
+    try {
+      const qs = new URLSearchParams();
+      if (currentUser?.id || currentUser?._id) qs.set('hrId', currentUser.id || currentUser._id);
+      if (currentUser?.referralCode) qs.set('referralCode', currentUser.referralCode);
+      const res = await api.get(`/api/applications/call-requests?${qs.toString()}`);
+      const list = Array.isArray(res?.data?.callRequests) ? res.data.callRequests : [];
+      setHrCallRequests(list);
+
+      const pendingTop = list.find((r) => r.status === 'Pending');
+      if (pendingTop) {
+        if (!isInitial && lastHrCallReqIdRef.current && pendingTop.id !== lastHrCallReqIdRef.current) {
+          const title = '📞 Candidate Call Request!';
+          const body = `${pendingTop.candidateName}${pendingTop.candidateMobile ? ` (${pendingTop.candidateMobile})` : ''} requested a callback for ${pendingTop.jobTitle || 'Job'}`;
+          showHrLiveBanner({ title, body, req: pendingTop });
+          displayLocalAdminNotification({
+            title,
+            body,
+            data: { type: 'call_request', callRequestId: pendingTop.id },
+          });
+        }
+        lastHrCallReqIdRef.current = pendingTop.id;
+      }
+    } catch {}
+  }, [currentUser, showHrLiveBanner]);
+
+  const resolveHrCallRequest = useCallback(async (reqId) => {
+    if (!reqId) return;
+    setResolvingCallReqId(reqId);
+    try {
+      const res = await api.put(`/api/applications/call-requests/${encodeURIComponent(reqId)}/resolve`, {
+        resolvedBy: currentUser?.name || currentUser?.referralCode || 'HR',
+      });
+      const updated = res?.data?.callRequest || { status: 'Called' };
+      setHrCallRequests((prev) =>
+        prev.map((item) => (item.id === reqId ? { ...item, ...updated } : item))
+      );
+    } catch {} finally {
+      setResolvingCallReqId('');
+    }
+  }, [currentUser]);
 
   const checkSession = async () => {
     try {
@@ -621,9 +681,24 @@ export default function AppNavigator() {
         } catch {}
       };
       const poll = setInterval(syncPayMode, 30000);
-      return () => clearInterval(poll);
+      loadHrCallRequests(true);
+      const callPoll = setInterval(() => loadHrCallRequests(false), 10000);
+      const subHrPush = DeviceEventEmitter.addListener('hr_notification_received', (payload) => {
+        if (payload?.title) showHrLiveBanner(payload);
+        loadHrCallRequests(true);
+      });
+      const unsubHrPush = initHrPushNotifications(currentUser, () => {
+        setHrNotifOpen(true);
+      });
+      return () => {
+        clearInterval(poll);
+        clearInterval(callPoll);
+        if (hrBannerTimerRef.current) clearTimeout(hrBannerTimerRef.current);
+        subHrPush.remove();
+        if (typeof unsubHrPush === 'function') unsubHrPush();
+      };
     }
-  }, [currentUser]);
+  }, [currentUser, loadHrCallRequests, showHrLiveBanner]);
 
   const isSalaryHrUser =
     ['hr', 'wfh_hr'].includes(currentUser?.role) &&
@@ -1470,6 +1545,9 @@ export default function AppNavigator() {
           content: (
             <HrOverviewScreen
               currentUser={currentUser}
+              hrCallRequests={hrCallRequests}
+              onResolveCallRequest={resolveHrCallRequest}
+              onRefreshCallRequests={() => loadHrCallRequests(true)}
               onNavigateTab={(tab, filter) => {
                 setHrTab(tab);
                 if (filter) setHrAppliedFilter(filter);
@@ -1482,6 +1560,7 @@ export default function AppNavigator() {
   };
 
   const hrScreen = getHrScreenInfo();
+  const hrPendingCallCount = (hrCallRequests || []).filter((r) => r.status === 'Pending').length;
 
   return (
     <View style={styles.appContainer}>
@@ -1489,7 +1568,58 @@ export default function AppNavigator() {
         currentUser={currentUser}
         onLogout={handleLogout}
         onOpenMenu={() => setHrMenuOpen(true)}
+        unreadCount={hrPendingCallCount}
+        onOpenNotifications={() => {
+          loadHrCallRequests(true);
+          setHrNotifOpen(true);
+        }}
       />
+
+      {/* Live Floating HR Call Request Banner */}
+      {hrLiveBanner && (
+        <TouchableOpacity
+          activeOpacity={0.9}
+          onPress={() => {
+            setHrLiveBanner(null);
+            setHrNotifOpen(true);
+          }}
+          style={{
+            position: 'absolute',
+            top: Math.max(insets.top, 12) + 64,
+            left: 12,
+            right: 12,
+            zIndex: 9999,
+            backgroundColor: '#0f172a',
+            borderRadius: 14,
+            paddingHorizontal: 14,
+            paddingVertical: 12,
+            borderLeftWidth: 4,
+            borderLeftColor: '#ef4444',
+            shadowColor: '#000',
+            shadowOpacity: 0.28,
+            shadowRadius: 10,
+            elevation: 8,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+          }}
+        >
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: '#fca5a5', fontWeight: '900', fontSize: 13 }} numberOfLines={1}>
+              {hrLiveBanner.title || '📞 Candidate Call Request'}
+            </Text>
+            {hrLiveBanner.body ? (
+              <Text style={{ color: '#e2e8f0', fontSize: 11.5, marginTop: 2 }} numberOfLines={2}>
+                {hrLiveBanner.body}
+              </Text>
+            ) : null}
+          </View>
+          <TouchableOpacity onPress={() => setHrLiveBanner(null)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+            <Text style={{ color: '#94a3b8', fontWeight: '800', fontSize: 15 }}>✕</Text>
+          </TouchableOpacity>
+        </TouchableOpacity>
+      )}
 
       <View style={styles.screenWrapper}>{hrScreen.content}</View>
 
@@ -1700,6 +1830,116 @@ export default function AppNavigator() {
             activeOpacity={1}
             onPress={() => setHrMenuOpen(false)}
           />
+        </View>
+      </Modal>
+
+      {/* HR Candidate Call Requests & Alerts Modal */}
+      <Modal
+        visible={hrNotifOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setHrNotifOpen(false)}
+      >
+        <View style={{ flex: 1, backgroundColor: 'rgba(15,23,42,0.55)', justifyContent: 'flex-end' }}>
+          <View style={{ backgroundColor: '#ffffff', borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: '80%', paddingBottom: Math.max(insets.bottom, 14) }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16, backgroundColor: '#0f172a', borderTopLeftRadius: 20, borderTopRightRadius: 20 }}>
+              <View>
+                <Text style={{ color: '#fff', fontSize: 16, fontWeight: '800' }}>
+                  📞 Candidate Call Requests {hrPendingCallCount > 0 ? `(${hrPendingCallCount})` : ''}
+                </Text>
+                <Text style={{ color: '#94a3b8', fontSize: 11, marginTop: 2 }}>
+                  Callbacks requested by your referred candidates
+                </Text>
+              </View>
+              <TouchableOpacity onPress={() => setHrNotifOpen(false)} style={{ padding: 4 }}>
+                <Text style={{ color: '#cbd5e1', fontSize: 18, fontWeight: '700' }}>✕</Text>
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView style={{ padding: 12 }}>
+              {(!hrCallRequests || hrCallRequests.length === 0) ? (
+                <View style={{ paddingVertical: 36, alignItems: 'center' }}>
+                  <Text style={{ color: '#64748b', fontSize: 13, textAlign: 'center' }}>
+                    No candidate call requests yet. When a candidate clicks Call Request on Status Portal, it appears here immediately.
+                  </Text>
+                </View>
+              ) : (
+                hrCallRequests.map((req) => {
+                  const isPending = req.status === 'Pending';
+                  return (
+                    <View
+                      key={req.id}
+                      style={{
+                        backgroundColor: isPending ? '#fef2f2' : '#f8fafc',
+                        borderWidth: 1,
+                        borderColor: isPending ? '#fecaca' : '#e2e8f0',
+                        borderRadius: 12,
+                        padding: 12,
+                        marginBottom: 10,
+                      }}
+                    >
+                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                        <Text style={{ fontSize: 14, fontWeight: '800', color: '#0f172a', flex: 1 }}>
+                          {req.candidateName} {req.applicationNumber ? `(${req.applicationNumber})` : ''}
+                        </Text>
+                        <View
+                          style={{
+                            backgroundColor: isPending ? '#ef4444' : '#10b981',
+                            paddingHorizontal: 8,
+                            paddingVertical: 2,
+                            borderRadius: 6,
+                          }}
+                        >
+                          <Text style={{ color: '#fff', fontSize: 10, fontWeight: '800' }}>
+                            {isPending ? 'PENDING' : 'CALLED'}
+                          </Text>
+                        </View>
+                      </View>
+                      <Text style={{ fontSize: 12, color: '#475569', marginBottom: 4 }}>
+                        {req.jobTitle}{req.companyName ? ` • ${req.companyName}` : ''}
+                      </Text>
+                      <Text style={{ fontSize: 11.5, color: '#64748b', marginBottom: isPending ? 10 : 0 }}>
+                        📱 {req.candidateMobile || 'N/A'} • {req.createdAt ? new Date(req.createdAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}
+                      </Text>
+                      {isPending && (
+                        <View style={{ flexDirection: 'row', gap: 8 }}>
+                          {req.candidateMobile ? (
+                            <TouchableOpacity
+                              onPress={() => Linking.openURL(`tel:${req.candidateMobile}`)}
+                              style={{
+                                flex: 1,
+                                backgroundColor: '#2563eb',
+                                paddingVertical: 8,
+                                borderRadius: 8,
+                                alignItems: 'center',
+                              }}
+                            >
+                              <Text style={{ color: '#fff', fontSize: 12, fontWeight: '800' }}>📞 Call Now</Text>
+                            </TouchableOpacity>
+                          ) : null}
+                          <TouchableOpacity
+                            onPress={() => resolveHrCallRequest(req.id)}
+                            disabled={resolvingCallReqId === req.id}
+                            style={{
+                              flex: 1,
+                              backgroundColor: resolvingCallReqId === req.id ? '#94a3b8' : '#10b981',
+                              paddingVertical: 8,
+                              borderRadius: 8,
+                              alignItems: 'center',
+                            }}
+                          >
+                            <Text style={{ color: '#fff', fontSize: 12, fontWeight: '800' }}>
+                              {resolvingCallReqId === req.id ? 'Saving...' : '✅ Mark Called'}
+                            </Text>
+                          </TouchableOpacity>
+                        </View>
+                      )}
+                    </View>
+                  );
+                })
+              )}
+            </ScrollView>
+          </View>
         </View>
       </Modal>
     </View>

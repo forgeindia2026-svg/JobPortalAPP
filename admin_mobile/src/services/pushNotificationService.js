@@ -95,10 +95,10 @@ async function requestPushPermission(messagingInstance) {
   return authStatus === AUTH_AUTHORIZED || authStatus === AUTH_PROVISIONAL;
 }
 
-async function syncTokenToServer(token, role) {
-  if (!token || role !== 'admin') return;
+async function syncTokenToServer(token, role, userId) {
+  if (!token || !['admin', 'hr', 'wfh_hr', 'agent'].includes(role)) return;
   try {
-    await api.post('/api/users/fcm-token', { token, role });
+    await api.post('/api/users/fcm-token', { token, role, userId });
   } catch (err) {
     console.warn('Failed to sync FCM token:', err?.message || err);
   }
@@ -156,7 +156,7 @@ export function initAdminPushNotifications(currentUser, onNavigateTab) {
       try {
         const token = await getToken(messagingInstance);
         if (token && isMounted) {
-          await syncTokenToServer(token, currentUser.role);
+          await syncTokenToServer(token, currentUser.role, currentUser.id || currentUser._id);
         }
       } catch (tokErr) {
         console.warn('FCM getToken error:', tokErr?.message || tokErr);
@@ -165,7 +165,7 @@ export function initAdminPushNotifications(currentUser, onNavigateTab) {
       if (!granted || !isMounted) return;
 
       unsubTokenRefresh = onTokenRefresh(messagingInstance, newToken => {
-        syncTokenToServer(newToken, currentUser.role);
+        syncTokenToServer(newToken, currentUser.role, currentUser.id || currentUser._id);
       });
 
       unsubMessage = onMessage(messagingInstance, async remoteMessage => {
@@ -205,6 +205,91 @@ export function initAdminPushNotifications(currentUser, onNavigateTab) {
       });
     } catch (err) {
       console.warn('Push notification init error:', err?.message || err);
+    }
+  })();
+
+  return () => {
+    isMounted = false;
+    unsubMessage();
+    unsubTokenRefresh();
+    unsubOpened();
+    unsubNotifee();
+  };
+}
+
+export function initHrPushNotifications(currentUser, onNotificationTap) {
+  if (!currentUser || !['hr', 'wfh_hr', 'agent'].includes(currentUser.role)) {
+    return () => {};
+  }
+
+  const uid = currentUser.id || currentUser._id;
+  let unsubMessage = () => {};
+  let unsubTokenRefresh = () => {};
+  let unsubOpened = () => {};
+  let unsubNotifee = () => {};
+  let isMounted = true;
+
+  (async () => {
+    try {
+      await new Promise(resolve => setTimeout(resolve, 900));
+      if (!isMounted) return;
+      const messagingInstance = getMessaging();
+      await ensureNotificationChannel();
+      const granted = await requestPushPermission(messagingInstance);
+      if (!isMounted) return;
+
+      try {
+        const token = await getToken(messagingInstance);
+        if (token && isMounted && uid) {
+          await syncTokenToServer(token, currentUser.role, uid);
+        }
+      } catch (tokErr) {
+        console.warn('HR FCM getToken error:', tokErr?.message || tokErr);
+      }
+
+      if (!granted || !isMounted) return;
+
+      unsubTokenRefresh = onTokenRefresh(messagingInstance, newToken => {
+        if (uid) syncTokenToServer(newToken, currentUser.role, uid);
+      });
+
+      unsubMessage = onMessage(messagingInstance, async remoteMessage => {
+        const title =
+          remoteMessage?.notification?.title ||
+          remoteMessage?.data?.title ||
+          '📞 Candidate Call Request';
+        const body =
+          remoteMessage?.notification?.body ||
+          remoteMessage?.data?.body ||
+          'A candidate requested a callback.';
+        const data = remoteMessage?.data || {};
+
+        DeviceEventEmitter.emit('hr_notification_received', {
+          title,
+          body,
+          data,
+          type: data?.type || 'call_request',
+        });
+
+        await displayLocalAdminNotification({ title, body, data });
+      });
+
+      unsubOpened = onNotificationOpenedApp(messagingInstance, remoteMessage => {
+        if (onNotificationTap) onNotificationTap(remoteMessage?.data);
+      });
+
+      const initialMsg = await getInitialNotification(messagingInstance);
+      if (initialMsg?.data && onNotificationTap) {
+        onNotificationTap(initialMsg.data);
+      }
+
+      unsubNotifee = notifee.onForegroundEvent(({ type, detail }) => {
+        if (type === EventType.PRESS && detail?.notification?.data && onNotificationTap) {
+          onNotificationTap(detail.notification.data);
+        }
+      });
+    } catch (err) {
+      console.warn('HR Push notification init error:', err?.message || err);
     }
   })();
 

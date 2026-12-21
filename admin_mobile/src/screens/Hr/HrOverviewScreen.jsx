@@ -62,7 +62,14 @@ const getMonToSatWeekRange = (dateInput = new Date()) => {
   return { label: `${shortLabel} ${sat.getFullYear()}`, shortLabel };
 };
 
-export default function HrOverviewScreen({ currentUser, onNavigateTab, isSalaryHr: propIsSalaryHr = false }) {
+export default function HrOverviewScreen({
+  currentUser,
+  onNavigateTab,
+  isSalaryHr: propIsSalaryHr = false,
+  hrCallRequests: propCallRequests = null,
+  onResolveCallRequest = null,
+  onRefreshCallRequests = null,
+}) {
   const [stats, setStats] = useState(null);
   const [jobsList, setJobsList] = useState([]);
   const [leaderboardHrs, setLeaderboardHrs] = useState([]);
@@ -73,6 +80,8 @@ export default function HrOverviewScreen({ currentUser, onNavigateTab, isSalaryH
   const [refreshing, setRefreshing] = useState(false);
   const [copied, setCopied] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
+  const [localCallRequests, setLocalCallRequests] = useState([]);
+  const [resolvingCallReqId, setResolvingCallReqId] = useState('');
   const [showTlHistory, setShowTlHistory] = useState(false);
   const [showTlHistoryModal, setShowTlHistoryModal] = useState(false);
   const [tlHistoryBranchFilter, setTlHistoryBranchFilter] = useState('all');
@@ -135,8 +144,54 @@ export default function HrOverviewScreen({ currentUser, onNavigateTab, isSalaryH
     }
   }, [currentUser]);
 
+  const effectiveCallRequests = useMemo(
+    () => (Array.isArray(propCallRequests) ? propCallRequests : localCallRequests),
+    [propCallRequests, localCallRequests]
+  );
+
+  const pendingCallRequests = useMemo(
+    () => effectiveCallRequests.filter((r) => r.status === 'Pending'),
+    [effectiveCallRequests]
+  );
+
+  const fetchCallRequestsLocal = useCallback(async () => {
+    if (onRefreshCallRequests) {
+      onRefreshCallRequests();
+    }
+    if (!currentUser?.id && !currentUser?.referralCode) return;
+    try {
+      const qs = new URLSearchParams();
+      if (currentUser?.id || currentUser?._id) qs.set('hrId', currentUser.id || currentUser._id);
+      if (currentUser?.referralCode) qs.set('referralCode', currentUser.referralCode);
+      const res = await apiClient.get(`/api/applications/call-requests?${qs.toString()}`);
+      const list = Array.isArray(res?.data?.callRequests) ? res.data.callRequests : [];
+      setLocalCallRequests(list);
+    } catch {}
+  }, [currentUser, onRefreshCallRequests]);
+
+  const handleResolveCallReq = async (reqId) => {
+    if (!reqId) return;
+    setResolvingCallReqId(reqId);
+    try {
+      if (onResolveCallRequest) {
+        await onResolveCallRequest(reqId);
+      } else {
+        const res = await apiClient.put(`/api/applications/call-requests/${encodeURIComponent(reqId)}/resolve`, {
+          resolvedBy: currentUser?.name || currentUser?.referralCode || 'HR',
+        });
+        const updated = res?.data?.callRequest || { status: 'Called' };
+        setLocalCallRequests((prev) =>
+          prev.map((item) => (item.id === reqId ? { ...item, ...updated } : item))
+        );
+      }
+    } catch {} finally {
+      setResolvingCallReqId('');
+    }
+  };
+
   const loadData = useCallback(async () => {
     loadLeaderboard();
+    fetchCallRequestsLocal();
     try {
       const [dashData, jobsData] = await Promise.all([
         referralCode ? hrService.getHrDashboard(referralCode) : Promise.resolve(null),
@@ -150,7 +205,7 @@ export default function HrOverviewScreen({ currentUser, onNavigateTab, isSalaryH
       setLoading(false);
       setRefreshing(false);
     }
-  }, [referralCode]);
+  }, [referralCode, fetchCallRequestsLocal]);
 
   useEffect(() => {
     loadData();
@@ -494,15 +549,90 @@ export default function HrOverviewScreen({ currentUser, onNavigateTab, isSalaryH
               activeOpacity={0.7}
             >
               <Text style={styles.bellIcon}>🔔</Text>
-              {recentNotifications.length > 0 && (
+              {(pendingCallRequests.length > 0 || recentNotifications.length > 0) && (
                 <View style={styles.bellBadge}>
                   <Text style={styles.bellBadgeText}>
-                    {Math.min(recentNotifications.length, 9)}
+                    {Math.min(pendingCallRequests.length > 0 ? pendingCallRequests.length : recentNotifications.length, 99)}
                   </Text>
                 </View>
               )}
             </TouchableOpacity>
           </View>
+
+          {/* Pending Candidate Call Requests Alert Card */}
+          {pendingCallRequests.length > 0 && (
+            <View
+              style={{
+                backgroundColor: '#fef2f2',
+                borderWidth: 1.5,
+                borderColor: '#fca5a5',
+                borderRadius: 14,
+                padding: 12,
+                marginBottom: 12,
+              }}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8, gap: 8 }}>
+                <Text style={{ fontSize: 18 }}>📞</Text>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 13.5, fontWeight: '800', color: '#991b1b' }}>
+                    Candidate Call Requests ({pendingCallRequests.length} Pending)
+                  </Text>
+                  <Text style={{ fontSize: 11, color: '#b91c1c' }}>
+                    Tap Call Now to speak with candidate & mark Called
+                  </Text>
+                </View>
+              </View>
+
+              {pendingCallRequests.map((req) => (
+                <View
+                  key={req.id}
+                  style={{
+                    backgroundColor: '#ffffff',
+                    borderWidth: 1,
+                    borderColor: '#fecaca',
+                    borderRadius: 10,
+                    padding: 10,
+                    marginBottom: 8,
+                  }}
+                >
+                  <Text style={{ fontSize: 13, fontWeight: '800', color: '#0f172a' }}>
+                    {req.candidateName} {req.applicationNumber ? `(${req.applicationNumber})` : ''}
+                  </Text>
+                  <Text style={{ fontSize: 11.5, color: '#475569', marginTop: 2 }}>
+                    {req.jobTitle}{req.companyName ? ` • ${req.companyName}` : ''}
+                  </Text>
+                  <Text style={{ fontSize: 11, color: '#64748b', marginTop: 2, marginBottom: 8 }}>
+                    📱 {req.candidateMobile || 'N/A'} • {req.createdAt ? new Date(req.createdAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}
+                  </Text>
+                  <View style={{ flexDirection: 'row', gap: 8 }}>
+                    {req.candidateMobile ? (
+                      <TouchableOpacity
+                        onPress={() => Linking.openURL(`tel:${req.candidateMobile}`)}
+                        style={{ flex: 1, backgroundColor: '#2563eb', paddingVertical: 7, borderRadius: 8, alignItems: 'center' }}
+                      >
+                        <Text style={{ color: '#fff', fontSize: 11.5, fontWeight: '800' }}>📞 Call Now</Text>
+                      </TouchableOpacity>
+                    ) : null}
+                    <TouchableOpacity
+                      onPress={() => handleResolveCallReq(req.id)}
+                      disabled={resolvingCallReqId === req.id}
+                      style={{
+                        flex: 1,
+                        backgroundColor: resolvingCallReqId === req.id ? '#94a3b8' : '#10b981',
+                        paddingVertical: 7,
+                        borderRadius: 8,
+                        alignItems: 'center',
+                      }}
+                    >
+                      <Text style={{ color: '#fff', fontSize: 11.5, fontWeight: '800' }}>
+                        {resolvingCallReqId === req.id ? 'Saving...' : '✅ Mark Called'}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              ))}
+            </View>
+          )}
 
           {/* 1.5 Quick Check-In / Check-Out / Break / Lunch Bar (Always Right at Top) */}
           {!isPartner && (
@@ -1581,11 +1711,12 @@ export default function HrOverviewScreen({ currentUser, onNavigateTab, isSalaryH
         animationType="fade"
         onRequestClose={() => setShowNotifications(false)}
       >
-        <TouchableOpacity
-          style={styles.notifBackdrop}
-          activeOpacity={1}
-          onPress={() => setShowNotifications(false)}
-        >
+        <View style={styles.notifBackdrop}>
+          <TouchableOpacity
+            style={StyleSheet.absoluteFill}
+            activeOpacity={1}
+            onPress={() => setShowNotifications(false)}
+          />
           <View style={styles.notifPanel}>
             <View style={styles.notifHeader}>
               <Text style={styles.notifHeaderTitle}>Recent Activity</Text>
@@ -1594,25 +1725,74 @@ export default function HrOverviewScreen({ currentUser, onNavigateTab, isSalaryH
               </TouchableOpacity>
             </View>
 
-            {recentNotifications.length === 0 ? (
-              <View style={{ padding: 20, alignItems: 'center' }}>
-                <Text style={{ color: '#94a3b8' }}>No recent activity</Text>
-              </View>
-            ) : (
-              recentNotifications.map((notif, idx) => (
-                <View key={idx} style={styles.notifItem}>
-                  <View style={styles.notifIconBox}>
-                    <Text style={{ fontSize: 16 }}>👤</Text>
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.notifText}>{notif.text}</Text>
-                    <Text style={styles.notifTime}>{notif.time}</Text>
-                  </View>
+            <ScrollView style={{ maxHeight: 380 }}>
+              {pendingCallRequests.length > 0 && (
+                <View style={{ marginBottom: 10 }}>
+                  <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#dc2626', marginBottom: 6 }}>
+                    📞 PENDING CALL REQUESTS ({pendingCallRequests.length})
+                  </Text>
+                  {pendingCallRequests.map((req) => (
+                    <View
+                      key={req.id}
+                      style={{
+                        backgroundColor: '#fef2f2',
+                        borderWidth: 1,
+                        borderColor: '#fecaca',
+                        borderRadius: 10,
+                        padding: 10,
+                        marginBottom: 8,
+                      }}
+                    >
+                      <Text style={{ fontSize: 13, fontWeight: '800', color: '#0f172a' }}>
+                        {req.candidateName} {req.applicationNumber ? `(${req.applicationNumber})` : ''}
+                      </Text>
+                      <Text style={{ fontSize: 11.5, color: '#475569', marginTop: 2 }}>
+                        {req.jobTitle} • 📱 {req.candidateMobile || 'N/A'}
+                      </Text>
+                      <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+                        {req.candidateMobile ? (
+                          <TouchableOpacity
+                            onPress={() => Linking.openURL(`tel:${req.candidateMobile}`)}
+                            style={{ flex: 1, backgroundColor: '#2563eb', paddingVertical: 6, borderRadius: 7, alignItems: 'center' }}
+                          >
+                            <Text style={{ color: '#fff', fontSize: 11, fontWeight: '800' }}>📞 Call</Text>
+                          </TouchableOpacity>
+                        ) : null}
+                        <TouchableOpacity
+                          onPress={() => handleResolveCallReq(req.id)}
+                          disabled={resolvingCallReqId === req.id}
+                          style={{ flex: 1, backgroundColor: '#10b981', paddingVertical: 6, borderRadius: 7, alignItems: 'center' }}
+                        >
+                          <Text style={{ color: '#fff', fontSize: 11, fontWeight: '800' }}>
+                            {resolvingCallReqId === req.id ? 'Saving...' : '✅ Called'}
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  ))}
                 </View>
-              ))
-            )}
+              )}
+
+              {recentNotifications.length === 0 && pendingCallRequests.length === 0 ? (
+                <View style={{ padding: 20, alignItems: 'center' }}>
+                  <Text style={{ color: '#94a3b8' }}>No recent activity</Text>
+                </View>
+              ) : (
+                recentNotifications.map((notif, idx) => (
+                  <View key={idx} style={styles.notifItem}>
+                    <View style={styles.notifIconBox}>
+                      <Text style={{ fontSize: 16 }}>👤</Text>
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.notifText}>{notif.text}</Text>
+                      <Text style={styles.notifTime}>{notif.time}</Text>
+                    </View>
+                  </View>
+                ))
+              )}
+            </ScrollView>
           </View>
-        </TouchableOpacity>
+        </View>
       </Modal>
 
       {/* Status Modal */}
