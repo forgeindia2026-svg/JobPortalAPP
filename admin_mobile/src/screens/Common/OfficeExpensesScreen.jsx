@@ -27,6 +27,15 @@ const CATEGORIES = [
   'Other',
 ];
 
+const INCOME_CATEGORIES = [
+  'Candidate Fee',
+  'Client / Placement Commission',
+  'Branch Fund Received',
+  'Training / Registration Fee',
+  'Refund / Adjustment',
+  'Other Income',
+];
+
 const PAYMENT_MODES = ['Cash', 'UPI', 'Bank Transfer', 'Card'];
 const BRANCHES = ['Krishnagiri', 'Bengaluru', 'Tirupattur', 'Work From Home'];
 
@@ -64,11 +73,12 @@ export default function OfficeExpensesScreen({ currentUser, userRole = 'hr', bra
   const lockedBranch = isBranchManager ? normalizeBranch(branch || currentUser?.branch || '') : '';
 
   const [expenses, setExpenses] = useState([]);
-  const [stats, setStats] = useState({ count: 0, totalAmount: 0, approvedAmount: 0, pendingAmount: 0, paidAmount: 0 });
+  const [stats, setStats] = useState({ count: 0, totalAmount: 0, totalIncome: 0, totalExpense: 0, netBalance: 0, approvedAmount: 0, pendingAmount: 0, paidAmount: 0 });
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
   const [monthFilter, setMonthFilter] = useState(getCurrentMonthIst());
+  const [typeFilter, setTypeFilter] = useState('all'); // 'all' | 'income' | 'expense'
   const [statusFilter, setStatusFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -78,6 +88,7 @@ export default function OfficeExpensesScreen({ currentUser, userRole = 'hr', bra
   const [previewReceipt, setPreviewReceipt] = useState('');
 
   const [form, setForm] = useState({
+    entryType: 'expense',
     title: '',
     category: 'Office Supplies',
     amount: '',
@@ -91,6 +102,7 @@ export default function OfficeExpensesScreen({ currentUser, userRole = 'hr', bra
     try {
       const params = new URLSearchParams();
       if (monthFilter) params.append('month', monthFilter);
+      if (typeFilter && typeFilter !== 'all') params.append('entryType', typeFilter);
       if (lockedBranch) params.append('branch', lockedBranch);
       if (statusFilter && statusFilter !== 'all') params.append('status', statusFilter);
       if (!isAdminOrBm && currentUser?.id) params.append('addedById', currentUser.id);
@@ -104,18 +116,20 @@ export default function OfficeExpensesScreen({ currentUser, userRole = 'hr', bra
       setLoading(false);
       setRefreshing(false);
     }
-  }, [monthFilter, lockedBranch, statusFilter, isAdminOrBm, currentUser?.id]);
+  }, [monthFilter, typeFilter, lockedBranch, statusFilter, isAdminOrBm, currentUser?.id]);
 
   useEffect(() => {
     setLoading(true);
     loadExpenses();
   }, [loadExpenses]);
 
-  const openAdd = () => {
+  const openAdd = (defaultType = 'expense') => {
+    const isInc = defaultType === 'income';
     setEditingExpense(null);
     setForm({
+      entryType: isInc ? 'income' : 'expense',
       title: '',
-      category: 'Office Supplies',
+      category: isInc ? 'Candidate Fee' : 'Office Supplies',
       amount: '',
       expenseDate: getTodayDateIst(),
       branch: lockedBranch || normalizeBranch(currentUser?.branch) || (currentUser?.role === 'wfh_hr' ? 'Work From Home' : 'Krishnagiri'),
@@ -126,10 +140,12 @@ export default function OfficeExpensesScreen({ currentUser, userRole = 'hr', bra
   };
 
   const openEdit = (exp) => {
+    const expType = String(exp.entryType || 'expense').toLowerCase() === 'income' ? 'income' : 'expense';
     setEditingExpense(exp);
     setForm({
+      entryType: expType,
       title: exp.title || '',
-      category: exp.category || 'Office Supplies',
+      category: exp.category || (expType === 'income' ? 'Candidate Fee' : 'Office Supplies'),
       amount: String(exp.amount || ''),
       expenseDate: exp.expenseDate || getTodayDateIst(),
       branch: exp.branch || lockedBranch || 'Krishnagiri',
@@ -159,7 +175,8 @@ export default function OfficeExpensesScreen({ currentUser, userRole = 'hr', bra
         await apiClient.post('/api/hr-ops/expenses', payload);
       }
       setModalVisible(false);
-      Alert.alert('Success 🧾', editingExpense ? 'Expense updated.' : 'Office expense added!');
+      const isInc = form.entryType === 'income';
+      Alert.alert(isInc ? 'Success 💰' : 'Success 🧾', editingExpense ? 'Entry updated.' : (isInc ? 'Office income added!' : 'Office expense added!'));
       await loadExpenses();
     } catch (err) {
       Alert.alert('Error', err.message);
@@ -218,28 +235,53 @@ export default function OfficeExpensesScreen({ currentUser, userRole = 'hr', bra
     >
       <View style={styles.headerRow}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.title}>🧾 Office Expenses</Text>
-          <Text style={styles.sub}>{lockedBranch || 'All Branches'} • Track & Manage Bills</Text>
+          <Text style={styles.title}>🧾 Office Income &amp; Expenses</Text>
+          <Text style={styles.sub}>{lockedBranch || 'All Branches'} • Track Income, Bills &amp; Net Balance</Text>
         </View>
-        <TouchableOpacity style={styles.addBtn} onPress={openAdd}>
+      </View>
+
+      <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
+        <TouchableOpacity style={[styles.addBtn, { flex: 1, backgroundColor: '#059669', alignItems: 'center' }]} onPress={() => openAdd('income')}>
+          <Text style={styles.addBtnText}>+ Add Income</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={[styles.addBtn, { flex: 1, alignItems: 'center' }]} onPress={() => openAdd('expense')}>
           <Text style={styles.addBtnText}>+ Add Expense</Text>
         </TouchableOpacity>
       </View>
 
       {/* KPI Cards */}
       <View style={styles.kpiRow}>
-        <View style={[styles.kpiBox, { backgroundColor: '#fff7ed' }]}>
-          <Text style={styles.kpiVal}>₹{(stats.totalAmount || 0).toLocaleString('en-IN')}</Text>
-          <Text style={styles.kpiLbl}>Total ({stats.count || 0})</Text>
+        <View style={[styles.kpiBox, { backgroundColor: '#ecfdf5', borderColor: '#6ee7b7' }]}>
+          <Text style={[styles.kpiVal, { color: '#047857' }]}>+₹{(stats.totalIncome || 0).toLocaleString('en-IN')}</Text>
+          <Text style={styles.kpiLbl}>Income ({stats.incomeCount || 0})</Text>
         </View>
-        <View style={[styles.kpiBox, { backgroundColor: '#fffbeb' }]}>
-          <Text style={styles.kpiVal}>₹{(stats.pendingAmount || 0).toLocaleString('en-IN')}</Text>
-          <Text style={styles.kpiLbl}>Pending</Text>
+        <View style={[styles.kpiBox, { backgroundColor: '#fff7ed', borderColor: '#fed7aa' }]}>
+          <Text style={[styles.kpiVal, { color: '#c2410c' }]}>-₹{(stats.totalExpense ?? stats.totalAmount ?? 0).toLocaleString('en-IN')}</Text>
+          <Text style={styles.kpiLbl}>Expense ({stats.expenseCount || 0})</Text>
         </View>
-        <View style={[styles.kpiBox, { backgroundColor: '#ecfdf5' }]}>
-          <Text style={styles.kpiVal}>₹{(stats.approvedAmount || 0).toLocaleString('en-IN')}</Text>
-          <Text style={styles.kpiLbl}>Approved / Paid</Text>
+        <View style={[styles.kpiBox, { backgroundColor: (stats.netBalance || 0) >= 0 ? '#eff6ff' : '#fef2f2' }]}>
+          <Text style={[styles.kpiVal, { color: (stats.netBalance || 0) >= 0 ? '#1d4ed8' : '#b91c1c' }]}>
+            {(stats.netBalance || 0) < 0 ? '-' : ''}₹{Math.abs(stats.netBalance || 0).toLocaleString('en-IN')}
+          </Text>
+          <Text style={styles.kpiLbl}>Net Balance</Text>
         </View>
+      </View>
+
+      {/* Entry Type Filter */}
+      <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
+        {[
+          { id: 'all', label: 'All' },
+          { id: 'income', label: '💰 Income' },
+          { id: 'expense', label: '🧾 Expense' },
+        ].map((tp) => (
+          <TouchableOpacity
+            key={tp.id}
+            onPress={() => setTypeFilter(tp.id)}
+            style={[styles.pill, typeFilter === tp.id && styles.pillActive]}
+          >
+            <Text style={[styles.pillText, typeFilter === tp.id && styles.pillTextActive]}>{tp.label}</Text>
+          </TouchableOpacity>
+        ))}
       </View>
 
       {/* Filters */}
@@ -269,15 +311,21 @@ export default function OfficeExpensesScreen({ currentUser, userRole = 'hr', bra
       ) : (
         filtered.map((exp, idx) => {
           const st = STATUS_STYLE[exp.status] || STATUS_STYLE.Pending;
+          const isInc = String(exp.entryType || 'expense').toLowerCase() === 'income';
           const canEditSelf = exp.addedById === currentUser?.id && exp.status === 'Pending';
           const receiptUri = exp.receiptUrl
             ? (exp.receiptUrl.startsWith('http') || exp.receiptUrl.startsWith('data:') ? exp.receiptUrl : `${ACTIVE_API_URL}${exp.receiptUrl}`)
             : '';
 
           return (
-            <View key={exp.id || idx} style={styles.card}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <View key={exp.id || idx} style={[styles.card, isInc && { borderColor: '#6ee7b7', backgroundColor: '#f0fdf4' }]}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                 <Text style={styles.cardTitle}>#{idx + 1} • {exp.title}</Text>
+                <View style={[styles.badge, { backgroundColor: isInc ? '#dcfce7' : '#ffedd5' }]}>
+                  <Text style={[styles.badgeText, { color: isInc ? '#047857' : '#c2410c' }]}>
+                    {isInc ? '💰 Income' : '🧾 Expense'}
+                  </Text>
+                </View>
                 <View style={[styles.badge, { backgroundColor: st.bg }]}>
                   <Text style={[styles.badgeText, { color: st.text }]}>{exp.status}</Text>
                 </View>
@@ -288,8 +336,8 @@ export default function OfficeExpensesScreen({ currentUser, userRole = 'hr', bra
               <Text style={styles.cardSub}>Added by: {exp.addedByName || 'Staff'}</Text>
 
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 8 }}>
-                <Text style={{ fontWeight: '900', fontSize: 16, color: '#0f172a' }}>
-                  ₹{(Number(exp.amount) || 0).toLocaleString('en-IN')}
+                <Text style={{ fontWeight: '900', fontSize: 16, color: isInc ? '#047857' : '#c2410c' }}>
+                  {isInc ? '+' : '-'}₹{(Number(exp.amount) || 0).toLocaleString('en-IN')}
                 </Text>
                 <View style={{ flexDirection: 'row', gap: 6 }}>
                   {receiptUri ? (
@@ -333,12 +381,31 @@ export default function OfficeExpensesScreen({ currentUser, userRole = 'hr', bra
       <Modal visible={modalVisible} transparent animationType="slide">
         <View style={styles.modalOverlay}>
           <ScrollView contentContainerStyle={styles.modalBox}>
-            <Text style={styles.modalTitle}>{editingExpense ? 'Edit Office Expense' : 'Add Office Expense'}</Text>
+            <Text style={styles.modalTitle}>
+              {editingExpense
+                ? (form.entryType === 'income' ? 'Edit Income Entry' : 'Edit Office Expense')
+                : (form.entryType === 'income' ? '💰 Add Office Income' : '🧾 Add Office Expense')}
+            </Text>
 
-            <Text style={styles.fieldLbl}>Title *</Text>
+            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
+              <TouchableOpacity
+                onPress={() => setForm((p) => ({ ...p, entryType: 'income', category: INCOME_CATEGORIES[0] }))}
+                style={[styles.pill, { flex: 1, alignItems: 'center', paddingVertical: 8 }, form.entryType === 'income' && { backgroundColor: '#059669', borderColor: '#059669' }]}
+              >
+                <Text style={[styles.pillText, form.entryType === 'income' && styles.pillTextActive]}>💰 Income</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => setForm((p) => ({ ...p, entryType: 'expense', category: CATEGORIES[0] }))}
+                style={[styles.pill, { flex: 1, alignItems: 'center', paddingVertical: 8 }, form.entryType !== 'income' && { backgroundColor: '#ea580c', borderColor: '#ea580c' }]}
+              >
+                <Text style={[styles.pillText, form.entryType !== 'income' && styles.pillTextActive]}>🧾 Expense</Text>
+              </TouchableOpacity>
+            </View>
+
+            <Text style={styles.fieldLbl}>{form.entryType === 'income' ? 'Income Title *' : 'Title *'}</Text>
             <TextInput
               style={styles.input}
-              placeholder="e.g. Tea & Snacks, Wi-Fi Bill..."
+              placeholder={form.entryType === 'income' ? 'e.g. Candidate Fee, Client Commission...' : 'e.g. Tea & Snacks, Wi-Fi Bill...'}
               value={form.title}
               onChangeText={(v) => setForm((p) => ({ ...p, title: v }))}
             />
@@ -354,7 +421,7 @@ export default function OfficeExpensesScreen({ currentUser, userRole = 'hr', bra
 
             <Text style={styles.fieldLbl}>Category</Text>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
-              {CATEGORIES.map((c) => (
+              {(form.entryType === 'income' ? INCOME_CATEGORIES : CATEGORIES).map((c) => (
                 <TouchableOpacity
                   key={c}
                   onPress={() => setForm((p) => ({ ...p, category: c }))}
@@ -414,7 +481,7 @@ export default function OfficeExpensesScreen({ currentUser, userRole = 'hr', bra
               <TouchableOpacity onPress={() => setModalVisible(false)} style={[styles.modalBtn, { backgroundColor: '#e2e8f0' }]}>
                 <Text style={{ fontWeight: '700', color: '#334155' }}>Cancel</Text>
               </TouchableOpacity>
-              <TouchableOpacity disabled={saving} onPress={handleSave} style={[styles.modalBtn, { backgroundColor: '#ea580c' }]}>
+              <TouchableOpacity disabled={saving} onPress={handleSave} style={[styles.modalBtn, { backgroundColor: form.entryType === 'income' ? '#059669' : '#ea580c' }]}>
                 <Text style={{ fontWeight: '800', color: '#fff' }}>{saving ? 'Saving...' : 'Submit'}</Text>
               </TouchableOpacity>
             </View>

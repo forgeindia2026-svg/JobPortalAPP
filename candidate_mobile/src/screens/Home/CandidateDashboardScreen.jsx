@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -10,10 +10,33 @@ import {
   RefreshControl,
   StatusBar,
   Alert,
+  Linking,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { fetchCandidateApplications } from '../../services/applicationService';
+import { fetchCandidateApplications, sendCallRequest } from '../../services/applicationService';
+
+const DOC_SUB_STAGES = [
+  'document submission',
+  'document submitted',
+  'documents submitted',
+  'documents submission',
+  'document verification',
+  'crm applied',
+  'crm not applied',
+  'l1 finished',
+  'l1 fininshed',
+  'l1 result waiting',
+  'l1 reject',
+  'l1 rejected',
+  'l2 finished',
+  'l2 fininshed',
+  'l2 result waiting',
+  'l2 reject',
+  'l2 rejected',
+  'enrollment waiting',
+  'enrollement waiting',
+];
 
 export const CandidateDashboardScreen = ({ navigation }) => {
   const insets = useSafeAreaInsets();
@@ -23,6 +46,8 @@ export const CandidateDashboardScreen = ({ navigation }) => {
   const [applications, setApplications] = useState([]);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [requestingAppId, setRequestingAppId] = useState('');
+  const [callReqFeedback, setCallReqFeedback] = useState({});
 
   // Auto-load saved candidate mobile on mount
   useEffect(() => {
@@ -79,17 +104,73 @@ export const CandidateDashboardScreen = ({ navigation }) => {
     setInputMobile('');
     setCandidateName('');
     setApplications([]);
+    setCallReqFeedback({});
     await AsyncStorage.removeItem('candidate_mobile');
     await AsyncStorage.removeItem('candidate_name');
   };
 
+  const handleCallRequest = async (app) => {
+    const appId = app?.id || app?._id;
+    if (!appId) return;
+    setRequestingAppId(appId);
+    setCallReqFeedback((prev) => ({ ...prev, [appId]: null }));
+    try {
+      const result = await sendCallRequest(appId, 'Requested a callback from Candidate Mobile App');
+      if (!result.success) {
+        setCallReqFeedback((prev) => ({
+          ...prev,
+          [appId]: { type: 'error', text: result.error || 'Unable to send call request.' },
+        }));
+        return;
+      }
+      if (result.callRequest) {
+        setApplications((prev) =>
+          prev.map((item) =>
+            (item.id || item._id) === appId ? { ...item, callRequest: result.callRequest } : item
+          )
+        );
+      }
+      setCallReqFeedback((prev) => ({
+        ...prev,
+        [appId]: {
+          type: 'success',
+          text: result.alreadyPending
+            ? 'Call request is already active. Your HR will call you shortly.'
+            : 'Call Request sent! Your HR has been notified.',
+        },
+      }));
+    } finally {
+      setRequestingAppId('');
+    }
+  };
+
   const getStatusStyle = (status) => {
-    const s = (status || '').toLowerCase();
-    if (s.includes('selected')) return { bg: '#DCFCE7', text: '#15803D' };
-    if (s.includes('interview')) return { bg: '#FEF3C7', text: '#B45309' };
-    if (s.includes('shortlisted')) return { bg: '#E0F2FE', text: '#0369A1' };
-    if (s.includes('rejected')) return { bg: '#FEE2E2', text: '#B91C1C' };
-    return { bg: '#EFF6FF', text: '#1D4ED8' };
+    const s = String(status || '').toLowerCase().trim();
+    if (['rejected', 'not interested', 'cancelled'].includes(s) || s.includes('reject')) {
+      return { bg: '#FEE2E2', text: '#B91C1C', icon: '✕' };
+    }
+    if (s.includes('drop')) {
+      return { bg: '#FFEDD5', text: '#C2410C', icon: '⚠️' };
+    }
+    if (['joined in manipal training', 'joined in cracket training', 'joined in cracked training', 'closed', 'joined manipal', 'joined', 'hired', 'converted'].includes(s)) {
+      return { bg: '#DCFCE7', text: '#047857', icon: '🎉' };
+    }
+    if (['selected', 'final selected', 'loan process finished'].includes(s) || (s.includes('select') && !s.includes('l1') && !s.includes('l2'))) {
+      return { bg: '#DCFCE7', text: '#15803D', icon: '✅' };
+    }
+    if (s === 'enrollment') {
+      return { bg: '#E0E7FF', text: '#4338CA', icon: '📝' };
+    }
+    if (DOC_SUB_STAGES.includes(s) || s.includes('document')) {
+      return { bg: '#CFFAFE', text: '#0E7490', icon: '📄' };
+    }
+    if (s.includes('interview') || s.includes('l1') || s.includes('l2')) {
+      return { bg: '#FEF3C7', text: '#B45309', icon: '📅' };
+    }
+    if (s === 'shortlisted' || s === 'hr screening') {
+      return { bg: '#E0F2FE', text: '#0369A1', icon: '★' };
+    }
+    return { bg: '#EFF6FF', text: '#1D4ED8', icon: '●' };
   };
 
   return (
@@ -102,16 +183,23 @@ export const CandidateDashboardScreen = ({ navigation }) => {
           { paddingTop: Math.max(insets.top, StatusBar.currentHeight || 0, 36) + 8 },
         ]}
       >
+        <TouchableOpacity
+          style={styles.backBtn}
+          onPress={() => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Home'))}
+          activeOpacity={0.8}
+        >
+          <Text style={styles.backBtnText}>←</Text>
+        </TouchableOpacity>
         <View style={{ flex: 1 }}>
-          <Text style={styles.headerTitle}>My Applications</Text>
+          <Text style={styles.headerTitle}>Check Application Status</Text>
           <Text style={styles.headerSub}>
-            {candidateName ? `Welcome back, ${candidateName}` : 'Track your applied job statuses'}
+            {candidateName ? `Candidate: ${candidateName}` : 'Enter your 10-digit phone number'}
           </Text>
         </View>
 
         {candidateMobile ? (
           <TouchableOpacity style={styles.switchBtn} onPress={handleClear}>
-            <Text style={styles.switchBtnText}>Change Number</Text>
+            <Text style={styles.switchBtnText}>Clear</Text>
           </TouchableOpacity>
         ) : null}
       </View>
@@ -157,17 +245,20 @@ export const CandidateDashboardScreen = ({ navigation }) => {
           <View style={styles.kpiRow}>
             <View style={styles.kpiCard}>
               <Text style={styles.kpiVal}>{applications.length}</Text>
-              <Text style={styles.kpiLabel}>Total Applied</Text>
+              <Text style={styles.kpiLabel}>Applied</Text>
             </View>
             <View style={styles.kpiCard}>
               <Text style={[styles.kpiVal, { color: '#B45309' }]}>
-                {applications.filter((a) => (a.status || '').toLowerCase().includes('interview')).length}
+                {applications.reduce((sum, a) => sum + (Array.isArray(a.interviews) ? a.interviews.length : 0), 0)}
               </Text>
               <Text style={styles.kpiLabel}>Interviews</Text>
             </View>
             <View style={styles.kpiCard}>
               <Text style={[styles.kpiVal, { color: '#15803D' }]}>
-                {applications.filter((a) => (a.status || '').toLowerCase().includes('selected')).length}
+                {applications.filter((a) => {
+                  const s = (a.status || '').toLowerCase();
+                  return s.includes('selected') || s.includes('joined') || s.includes('closed') || s.includes('finished');
+                }).length}
               </Text>
               <Text style={styles.kpiLabel}>Selected</Text>
             </View>
@@ -181,33 +272,133 @@ export const CandidateDashboardScreen = ({ navigation }) => {
           <View style={{ marginTop: 8 }}>
             <Text style={styles.sectionHeader}>Applications on Record ({applications.length})</Text>
             {applications.map((app) => {
+              const appId = app.id || app._id;
               const statusStyle = getStatusStyle(app.status);
+              const isCallPending = app.callRequest?.status === 'Pending';
+              const fb = callReqFeedback[appId];
               return (
-                <View key={app.id || app._id} style={styles.appCard}>
+                <View key={appId} style={styles.appCard}>
                   <View style={styles.appHeader}>
                     <View style={{ flex: 1, paddingRight: 8 }}>
                       <Text style={styles.appTitle}>{app.jobTitle || 'Job Role'}</Text>
-                      <Text style={styles.appCompany}>{app.companyName || 'FIC Partner Company'}</Text>
+                      <Text style={styles.appCompany}>
+                        {app.companyName || 'FIC Partner Company'} • {new Date(app.appliedAt || app.createdAt || Date.now()).toLocaleDateString('en-IN')}
+                      </Text>
+                      <View style={styles.metaTagRow}>
+                        {app.applicationNumber ? (
+                          <View style={styles.idPill}>
+                            <Text style={styles.idPillText}>ID: {app.applicationNumber}</Text>
+                          </View>
+                        ) : null}
+                        {app.referredHrName && app.referredHrName !== 'Direct' ? (
+                          <Text style={styles.hrTag}>👤 HR: {app.referredHrName}</Text>
+                        ) : null}
+                      </View>
                     </View>
                     <View style={[styles.statusBadge, { backgroundColor: statusStyle.bg }]}>
                       <Text style={[styles.statusText, { color: statusStyle.text }]}>
-                        {app.status || 'Applied'}
+                        {statusStyle.icon} {app.status || 'Applied'}
                       </Text>
                     </View>
                   </View>
 
-                  <View style={styles.appFooter}>
-                    <Text style={styles.appNumber}>
-                      App #{app.applicationNumber || app.id?.slice(-8) || 'N/A'}
-                    </Text>
-                    <Text style={styles.appDate}>
-                      {new Date(app.appliedAt || app.createdAt || Date.now()).toLocaleDateString('en-IN', {
-                        day: 'numeric',
-                        month: 'short',
-                        year: 'numeric',
-                      })}
-                    </Text>
+                  {app.rejectionReason ? (
+                    <View style={styles.rejectNoteBox}>
+                      <Text style={styles.rejectNoteText}>Update Note: {app.rejectionReason}</Text>
+                    </View>
+                  ) : null}
+
+                  {app.adminNotes ? (
+                    <View style={styles.adminNoteBox}>
+                      <Text style={styles.adminNoteText}>Recruiter Note: {app.adminNotes}</Text>
+                    </View>
+                  ) : null}
+
+                  {app.offerLetterUrl ? (
+                    <View style={styles.offerBox}>
+                      <View style={{ flex: 1, paddingRight: 8 }}>
+                        <Text style={styles.offerTitle}>🎉 Offer Details Ready</Text>
+                        <Text style={styles.offerSub}>
+                          {app.offeredCtc ? `CTC: ${app.offeredCtc} ` : ''}
+                          {app.offerJoiningDate ? `• Joining: ${app.offerJoiningDate}` : ''}
+                        </Text>
+                      </View>
+                      <TouchableOpacity
+                        style={styles.offerBtn}
+                        onPress={() => Linking.openURL(app.offerLetterUrl)}
+                      >
+                        <Text style={styles.offerBtnText}>View Offer</Text>
+                      </TouchableOpacity>
+                    </View>
+                  ) : null}
+
+                  {/* Candidate Call Request Action (Notifies referring HR directly) */}
+                  <View style={styles.callReqSection}>
+                    {isCallPending ? (
+                      <View style={styles.callPendingBanner}>
+                        <Text style={styles.callPendingText}>
+                          ✅ Call Requested — Waiting for HR Callback
+                        </Text>
+                        {app.callRequest?.createdAt ? (
+                          <Text style={styles.callPendingTime}>
+                            {new Date(app.callRequest.createdAt).toLocaleString('en-IN', {
+                              day: '2-digit',
+                              month: 'short',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </Text>
+                        ) : null}
+                      </View>
+                    ) : (
+                      <View style={styles.callReqRow}>
+                        <Text style={styles.callReqHint}>
+                          {app.callRequest?.status === 'Called' && app.callRequest?.resolvedAt
+                            ? `Called on ${new Date(app.callRequest.resolvedAt).toLocaleDateString('en-IN')}`
+                            : 'Need a status update from your HR?'}
+                        </Text>
+                        <TouchableOpacity
+                          style={[styles.callReqBtn, requestingAppId === appId && { backgroundColor: '#94A3B8' }]}
+                          onPress={() => handleCallRequest(app)}
+                          disabled={requestingAppId === appId}
+                          activeOpacity={0.8}
+                        >
+                          <Text style={styles.callReqBtnText}>
+                            {requestingAppId === appId ? 'Sending...' : '📞 Call Request'}
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+                    )}
+
+                    {fb?.text && !isCallPending ? (
+                      <Text style={[styles.fbText, fb.type === 'error' ? { color: '#DC2626' } : { color: '#059669' }]}>
+                        {fb.text}
+                      </Text>
+                    ) : null}
                   </View>
+
+                  {(app.interviews || []).map((int) => (
+                    <View key={int.id} style={styles.interviewBox}>
+                      <Text style={styles.interviewTitle}>
+                        📅 Interview Scheduled: {int.round}
+                      </Text>
+                      <Text style={styles.interviewLine}>
+                        Date & Time: {int.date} {int.time ? `at ${int.time}` : ''}
+                      </Text>
+                      <Text style={styles.interviewLine}>Mode: {int.mode}</Text>
+                      <Text style={styles.interviewLine}>Interviewer: {int.interviewer}</Text>
+                      {int.meetingLink ? (
+                        <TouchableOpacity onPress={() => Linking.openURL(int.meetingLink)}>
+                          <Text style={[styles.interviewLine, { color: '#2563EB', textDecorationLine: 'underline' }]}>
+                            Meeting Link: {int.meetingLink}
+                          </Text>
+                        </TouchableOpacity>
+                      ) : null}
+                      {int.location ? (
+                        <Text style={styles.interviewLine}>Location: {int.location}</Text>
+                      ) : null}
+                    </View>
+                  ))}
                 </View>
               );
             })}
@@ -221,7 +412,7 @@ export const CandidateDashboardScreen = ({ navigation }) => {
             </Text>
             <TouchableOpacity
               style={styles.browseBtn}
-              onPress={() => navigation.navigate('JobsTab')}
+              onPress={() => navigation.navigate('Home')}
             >
               <Text style={styles.browseBtnText}>Browse Available Jobs</Text>
             </TouchableOpacity>
@@ -231,11 +422,11 @@ export const CandidateDashboardScreen = ({ navigation }) => {
             <Text style={{ fontSize: 36, marginBottom: 8 }}>💼</Text>
             <Text style={styles.emptyTitle}>View Your Applications</Text>
             <Text style={styles.emptySub}>
-              Enter your mobile number above to see all the jobs you have applied for, interview schedules, and application numbers.
+              Enter your mobile number above to see all the jobs you have applied for, interview schedules, and request a call from your HR.
             </Text>
             <TouchableOpacity
               style={styles.browseBtn}
-              onPress={() => navigation.navigate('JobsTab')}
+              onPress={() => navigation.navigate('Home')}
             >
               <Text style={styles.browseBtnText}>Browse Open Jobs</Text>
             </TouchableOpacity>
@@ -449,5 +640,177 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontWeight: '800',
     fontSize: 13,
+  },
+  backBtn: {
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 10,
+  },
+  backBtnText: {
+    color: '#FFFFFF',
+    fontSize: 18,
+    fontWeight: '800',
+  },
+  metaTagRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 6,
+  },
+  idPill: {
+    backgroundColor: '#EFF6FF',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  idPillText: {
+    color: '#1E40AF',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  hrTag: {
+    color: '#047857',
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  rejectNoteBox: {
+    backgroundColor: '#FEF2F2',
+    borderColor: '#FECACA',
+    borderWidth: 1,
+    borderRadius: 8,
+    padding: 9,
+    marginTop: 6,
+  },
+  rejectNoteText: {
+    fontSize: 12,
+    color: '#B91C1C',
+    fontWeight: '600',
+  },
+  adminNoteBox: {
+    backgroundColor: '#FFFBEB',
+    borderColor: '#FDE68A',
+    borderWidth: 1,
+    borderRadius: 8,
+    padding: 9,
+    marginTop: 6,
+  },
+  adminNoteText: {
+    fontSize: 12,
+    color: '#B45309',
+    fontWeight: '600',
+  },
+  offerBox: {
+    backgroundColor: '#ECFDF5',
+    borderColor: '#6EE7B7',
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 10,
+    marginTop: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  offerTitle: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: '#065F46',
+  },
+  offerSub: {
+    fontSize: 11.5,
+    color: '#047857',
+    marginTop: 2,
+  },
+  offerBtn: {
+    backgroundColor: '#059669',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 7,
+  },
+  offerBtnText: {
+    color: '#FFFFFF',
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  callReqSection: {
+    marginTop: 10,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: '#E2E8F0',
+  },
+  callReqRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    flexWrap: 'wrap',
+  },
+  callReqHint: {
+    fontSize: 11.5,
+    color: '#64748B',
+    flex: 1,
+  },
+  callReqBtn: {
+    backgroundColor: '#2563EB',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 9,
+  },
+  callReqBtnText: {
+    color: '#FFFFFF',
+    fontSize: 12.5,
+    fontWeight: '800',
+  },
+  callPendingBanner: {
+    backgroundColor: '#ECFDF5',
+    borderColor: '#6EE7B7',
+    borderWidth: 1,
+    borderRadius: 9,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  callPendingText: {
+    color: '#047857',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  callPendingTime: {
+    color: '#059669',
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  fbText: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    marginTop: 6,
+  },
+  interviewBox: {
+    marginTop: 10,
+    backgroundColor: '#EFF6FF',
+    borderColor: '#BFDBFE',
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 10,
+  },
+  interviewTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#1D4ED8',
+    marginBottom: 4,
+  },
+  interviewLine: {
+    fontSize: 12,
+    color: '#1E3A8A',
+    marginTop: 2,
+    fontWeight: '500',
   },
 });

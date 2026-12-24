@@ -224,6 +224,14 @@ export const HomeScreen = ({ navigation }) => {
             <Text style={styles.brandSubtitle}>Candidate Portal</Text>
           </View>
         </View>
+
+        <TouchableOpacity
+          style={styles.checkStatusHeaderBtn}
+          onPress={() => navigation.navigate('CandidateDashboard')}
+          activeOpacity={0.85}
+        >
+          <Text style={styles.checkStatusHeaderBtnText}>📋 Check Status</Text>
+        </TouchableOpacity>
       </View>
 
       {/* Main Content Scroll Area */}
@@ -509,6 +517,18 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+  },
+  checkStatusHeaderBtn: {
+    backgroundColor: '#F59E0B',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    elevation: 2,
+  },
+  checkStatusHeaderBtnText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '800',
   },
   logoContainer: {
     flexDirection: 'row',

@@ -268,12 +268,57 @@ export const FicTrainingDetailsScreen = ({ route, navigation }) => {
                       <View style={styles.costPeriodGrid}>
                         <View style={styles.costBox}>
                           <Text style={styles.costBoxLabel}>💰 FIC TRAINING COST</Text>
-                          <Text style={styles.costBoxValue}>
-                            {job.interviewCrackFee ||
-                              job.trainingFee ||
-                              selectedBank.trainingFee ||
-                              '2,20,000'}
-                          </Text>
+                          {(() => {
+                            const cleanEnd = String(job.ficTrainingOfferEndDate || '').trim();
+                            const endMatch = cleanEnd.match(/^(\d{4})-(\d{2})-(\d{2})/);
+                            const istNow = new Date(Date.now() + 330 * 60 * 1000);
+                            const todayStr = `${istNow.getUTCFullYear()}-${String(istNow.getUTCMonth() + 1).padStart(2, '0')}-${String(istNow.getUTCDate()).padStart(2, '0')}`;
+                            const daysLeft = endMatch ? Math.round((Date.parse(`${endMatch[0]}T00:00:00+05:30`) - Date.parse(`${todayStr}T00:00:00+05:30`)) / 86400000) : null;
+                            const isExpired = daysLeft !== null && !isNaN(daysLeft) && daysLeft < 0;
+                            const showOffer = Boolean(job.ficTrainingOfferEnabled && String(job.ficTrainingOfferFee || '').trim() && !isExpired);
+                            if (!showOffer) {
+                              return (
+                                <Text style={styles.costBoxValue}>
+                                  {job.interviewCrackFee ||
+                                    job.trainingFee ||
+                                    selectedBank.trainingFee ||
+                                    '2,20,000'}
+                                </Text>
+                              );
+                            }
+                            const fmtEnd = endMatch
+                              ? new Date(Date.parse(`${endMatch[0]}T00:00:00+05:30`)).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })
+                              : '';
+                            const countdownText = daysLeft === 0
+                              ? `⏳ Ends Today (${fmtEnd})`
+                              : daysLeft === 1
+                              ? `⏳ 1 Day Left • Ends ${fmtEnd}`
+                              : `⏳ ${daysLeft} Days Left • Ends ${fmtEnd}`;
+                            return (
+                              <View style={{ marginTop: 2 }}>
+                                <View style={{ alignSelf: 'flex-start', backgroundColor: '#EA580C', borderRadius: 10, paddingHorizontal: 7, paddingVertical: 2, marginBottom: 3 }}>
+                                  <Text style={{ color: '#FFFFFF', fontSize: 10, fontWeight: '800' }}>
+                                    🎁 {job.ficTrainingOfferLabel || 'Special Offer'}
+                                  </Text>
+                                </View>
+                                <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                                  <Text style={{ fontSize: 12, color: '#64748B', textDecorationLine: 'line-through', fontWeight: '700' }}>
+                                    {job.interviewCrackFee || job.trainingFee || selectedBank.trainingFee || '2,20,000'}
+                                  </Text>
+                                  <Text style={[styles.costBoxValue, { color: '#15803D' }]}>
+                                    {job.ficTrainingOfferFee}
+                                  </Text>
+                                </View>
+                                {endMatch ? (
+                                  <View style={{ alignSelf: 'flex-start', backgroundColor: daysLeft <= 1 ? '#FEE2E2' : '#FFFBEB', borderColor: daysLeft <= 1 ? '#FECACA' : '#FDE68A', borderWidth: 1, borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2, marginTop: 4 }}>
+                                    <Text style={{ fontSize: 10, fontWeight: '800', color: daysLeft <= 1 ? '#DC2626' : '#B45309' }}>
+                                      {countdownText}
+                                    </Text>
+                                  </View>
+                                ) : null}
+                              </View>
+                            );
+                          })()}
                         </View>
                         <View style={styles.periodBox}>
                           <Text style={styles.periodBoxLabel}>⏱️ FIC TRAINING PERIOD</Text>

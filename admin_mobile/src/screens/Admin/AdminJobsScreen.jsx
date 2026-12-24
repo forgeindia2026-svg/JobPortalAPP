@@ -18,6 +18,11 @@ import JobFormModal from '../../components/modals/JobFormModal';
 import jobService from '../../services/jobService';
 import categoryService from '../../services/categoryService';
 import companyService from '../../services/companyService';
+import {
+  computeOfferFromLabel,
+  extractOfferPercent,
+  parseFeeAmount,
+} from '../../utils/ficOfferHelper';
 
 export default function AdminJobsScreen() {
   const [jobs, setJobs] = useState([]);
@@ -33,6 +38,30 @@ export default function AdminJobsScreen() {
   const [jobToEdit, setJobToEdit] = useState(null);
   const [statusModalJob, setStatusModalJob] = useState(null);
   const [updatingStatusId, setUpdatingStatusId] = useState(null);
+
+  // FIC Training Fee Offer Modal (Bulk/Selective)
+  const [offerModalVisible, setOfferModalVisible] = useState(false);
+  const [offerSelectedIds, setOfferSelectedIds] = useState([]);
+  const [offerFeeInput, setOfferFeeInput] = useState('');
+  const [offerLabelInput, setOfferLabelInput] = useState('Special Offer');
+  const [offerEndDateInput, setOfferEndDateInput] = useState('');
+  const [savingOffer, setSavingOffer] = useState(false);
+
+  const getIstDatePlusDays = (days = 0) => {
+    const d = new Date(Date.now() + 330 * 60 * 1000 + days * 86400000);
+    return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+  };
+
+  const getRemainingLabel = (endStr = '') => {
+    const clean = String(endStr || '').trim();
+    if (!clean) return '';
+    const diff = Math.round((Date.parse(`${clean}T00:00:00+05:30`) - Date.parse(`${getIstDatePlusDays(0)}T00:00:00+05:30`)) / 86400000);
+    if (isNaN(diff)) return '';
+    if (diff < 0) return 'Expired';
+    if (diff === 0) return 'Ends Today';
+    if (diff === 1) return '1 Day Left';
+    return `${diff} Days Left`;
+  };
 
   const handleUpdateJobStatus = async (job, newStatus) => {
     if (!job) return;
@@ -290,6 +319,18 @@ export default function AdminJobsScreen() {
           />
         </View>
         <TouchableOpacity
+          style={[styles.createBtn, { backgroundColor: '#ea580c' }]}
+          onPress={() => {
+            setOfferSelectedIds([]);
+            setOfferFeeInput('');
+            setOfferLabelInput('Special Offer');
+            setOfferEndDateInput(getIstDatePlusDays(7));
+            setOfferModalVisible(true);
+          }}
+        >
+          <Text style={styles.createBtnText}>🎁 Offers</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
           style={styles.createBtn}
           onPress={() => {
             setJobToEdit(null);
@@ -469,6 +510,254 @@ export default function AdminJobsScreen() {
             </View>
           </View>
         </TouchableOpacity>
+      </Modal>
+
+      {/* FIC TRAINING FEE OFFERS MODAL (SELECT ROLES & APPLY OFFER) */}
+      <Modal
+        visible={offerModalVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setOfferModalVisible(false)}
+      >
+        <View style={{ flex: 1, backgroundColor: 'rgba(15,23,42,0.58)', justifyContent: 'flex-end' }}>
+          <View style={{ backgroundColor: '#ffffff', borderTopLeftRadius: 18, borderTopRightRadius: 18, maxHeight: '88%', overflow: 'hidden' }}>
+            <View style={{ backgroundColor: '#9a3412', padding: 14, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: '#fff', fontSize: 15, fontWeight: '800' }}>🎁 FIC Training Fee Offers</Text>
+                <Text style={{ color: '#ffedd5', fontSize: 11.5, marginTop: 2 }}>
+                  Select specific roles &amp; apply offer training cost
+                </Text>
+              </View>
+              <TouchableOpacity onPress={() => setOfferModalVisible(false)}>
+                <Text style={{ color: '#fff', fontSize: 18, fontWeight: '800', paddingHorizontal: 6 }}>✕</Text>
+              </TouchableOpacity>
+            </View>
+
+            <View style={{ padding: 12, backgroundColor: '#fff7ed', borderBottomWidth: 1, borderBottomColor: '#fed7aa' }}>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <TextInput
+                  style={{ flex: 1, borderWidth: 1, borderColor: '#fdba74', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 7, backgroundColor: '#fff', fontSize: 13, color: '#0f172a' }}
+                  placeholder={extractOfferPercent(offerLabelInput) ? `Auto (${extractOfferPercent(offerLabelInput)}% OFF)` : 'Offer Fee (e.g. 1,50,000)'}
+                  placeholderTextColor="#94a3b8"
+                  value={offerFeeInput}
+                  onChangeText={setOfferFeeInput}
+                />
+                <TextInput
+                  style={{ flex: 1, borderWidth: 1, borderColor: '#fdba74', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 7, backgroundColor: '#fff', fontSize: 13, color: '#0f172a' }}
+                  placeholder="Tag or % (e.g. 20%)"
+                  placeholderTextColor="#94a3b8"
+                  value={offerLabelInput}
+                  onChangeText={(nextLbl) => {
+                    setOfferLabelInput(nextLbl);
+                    const pct = extractOfferPercent(nextLbl);
+                    if (pct) {
+                      const pool = offerSelectedIds.length > 0
+                        ? jobs.filter((j) => offerSelectedIds.includes(j.id))
+                        : jobs.filter((j) => j.companyId !== 'comp_fic_hr');
+                      const fees = Array.from(new Set(
+                        pool
+                          .map((j) => computeOfferFromLabel(j.interviewCrackFee || j.trainingFee || '', nextLbl))
+                          .filter(Boolean)
+                          .map((r) => r.formattedOfferFee)
+                      ));
+                      setOfferFeeInput(fees.length === 1 ? fees[0] : '');
+                    }
+                  }}
+                />
+              </View>
+              <View style={{ flexDirection: 'row', gap: 5, alignItems: 'center', marginTop: 6, flexWrap: 'wrap' }}>
+                {['10% OFF', '15% OFF', '20% OFF', '25% OFF', '30% OFF', '50% OFF'].map((lbl) => (
+                  <TouchableOpacity
+                    key={lbl}
+                    onPress={() => {
+                      setOfferLabelInput(lbl);
+                      const pool = offerSelectedIds.length > 0
+                        ? jobs.filter((j) => offerSelectedIds.includes(j.id))
+                        : jobs.filter((j) => j.companyId !== 'comp_fic_hr');
+                      const fees = Array.from(new Set(
+                        pool
+                          .map((j) => computeOfferFromLabel(j.interviewCrackFee || j.trainingFee || '', lbl))
+                          .filter(Boolean)
+                          .map((r) => r.formattedOfferFee)
+                      ));
+                      setOfferFeeInput(fees.length === 1 ? fees[0] : '');
+                    }}
+                    style={{
+                      backgroundColor: offerLabelInput === lbl ? '#ea580c' : '#ffffff',
+                      borderWidth: 1,
+                      borderColor: '#fdba74',
+                      paddingHorizontal: 7,
+                      paddingVertical: 3,
+                      borderRadius: 10,
+                    }}
+                  >
+                    <Text style={{ fontSize: 10.5, fontWeight: '800', color: offerLabelInput === lbl ? '#ffffff' : '#9a3412' }}>
+                      {lbl}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+              <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center', marginTop: 8, flexWrap: 'wrap' }}>
+                <TextInput
+                  style={{ width: 120, borderWidth: 1, borderColor: '#fdba74', borderRadius: 8, paddingHorizontal: 9, paddingVertical: 6, backgroundColor: '#fff', fontSize: 12.5, color: '#0f172a' }}
+                  placeholder="YYYY-MM-DD"
+                  placeholderTextColor="#94a3b8"
+                  value={offerEndDateInput}
+                  onChangeText={setOfferEndDateInput}
+                />
+                {[3, 7, 15, 30].map((days) => {
+                  const target = getIstDatePlusDays(days);
+                  const active = offerEndDateInput === target;
+                  return (
+                    <TouchableOpacity
+                      key={days}
+                      onPress={() => setOfferEndDateInput(target)}
+                      style={{
+                        backgroundColor: active ? '#ea580c' : '#ffffff',
+                        borderWidth: 1,
+                        borderColor: '#fdba74',
+                        paddingHorizontal: 8,
+                        paddingVertical: 5,
+                        borderRadius: 12,
+                      }}
+                    >
+                      <Text style={{ fontSize: 11, fontWeight: '800', color: active ? '#ffffff' : '#9a3412' }}>
+                        +{days}d
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+                {offerEndDateInput ? (
+                  <Text style={{ fontSize: 11, fontWeight: '800', color: '#b45309' }}>
+                    ⏳ {getRemainingLabel(offerEndDateInput)}
+                  </Text>
+                ) : null}
+              </View>
+              <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+                <TouchableOpacity
+                  disabled={savingOffer || offerSelectedIds.length === 0}
+                  onPress={async () => {
+                    const activePctVal = extractOfferPercent(offerLabelInput);
+                    if (!offerFeeInput.trim() && !activePctVal) {
+                      Alert.alert('Required', 'Please enter Offer Training Fee (e.g. 1,50,000) or a discount % (e.g. 20% OFF).');
+                      return;
+                    }
+                    setSavingOffer(true);
+                    try {
+                      await jobService.updateFicTrainingOffersBulk({
+                        jobIds: offerSelectedIds,
+                        offerEnabled: true,
+                        offerFee: offerFeeInput.trim(),
+                        offerLabel: offerLabelInput.trim() || 'Special Offer',
+                        offerEndDate: offerEndDateInput.trim(),
+                        discountPercent: !offerFeeInput.trim() && activePctVal ? activePctVal : null,
+                      });
+                      setOfferSelectedIds([]);
+                      await loadData();
+                      Alert.alert('Success', 'Offer applied to selected roles!');
+                    } catch (err) {
+                      Alert.alert('Error', err?.message || 'Failed to apply offer');
+                    } finally {
+                      setSavingOffer(false);
+                    }
+                  }}
+                  style={{
+                    flex: 1,
+                    backgroundColor: offerSelectedIds.length === 0 ? '#cbd5e1' : '#ea580c',
+                    paddingVertical: 9,
+                    borderRadius: 8,
+                    alignItems: 'center',
+                  }}
+                >
+                  <Text style={{ color: '#fff', fontWeight: '800', fontSize: 12.5 }}>
+                    {savingOffer ? 'Saving...' : `Apply Offer (${offerSelectedIds.length})`}
+                  </Text>
+                </TouchableOpacity>
+                {offerSelectedIds.length > 0 && (
+                  <TouchableOpacity
+                    disabled={savingOffer}
+                    onPress={async () => {
+                      setSavingOffer(true);
+                      try {
+                        await jobService.updateFicTrainingOffersBulk({
+                          jobIds: offerSelectedIds,
+                          offerEnabled: false,
+                        });
+                        setOfferSelectedIds([]);
+                        await loadData();
+                        Alert.alert('Removed', 'Offer removed from selected roles.');
+                      } catch (err) {
+                        Alert.alert('Error', err?.message || 'Failed to remove offer');
+                      } finally {
+                        setSavingOffer(false);
+                      }
+                    }}
+                    style={{ backgroundColor: '#fee2e2', borderWidth: 1, borderColor: '#fca5a5', paddingHorizontal: 12, borderRadius: 8, justifyContent: 'center' }}
+                  >
+                    <Text style={{ color: '#b91c1c', fontWeight: '800', fontSize: 12 }}>Clear</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            </View>
+
+            <ScrollView style={{ padding: 12 }}>
+              {jobs.filter((j) => j.companyId !== 'comp_fic_hr').map((j) => {
+                const isSel = offerSelectedIds.includes(j.id);
+                const hasOffer = Boolean(j.ficTrainingOfferEnabled && j.ficTrainingOfferFee);
+                return (
+                  <TouchableOpacity
+                    key={j.id}
+                    onPress={() => setOfferSelectedIds((prev) => prev.includes(j.id) ? prev.filter((x) => x !== j.id) : [...prev, j.id])}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      padding: 10,
+                      borderRadius: 10,
+                      borderWidth: 1.5,
+                      borderColor: isSel ? '#ea580c' : '#e2e8f0',
+                      backgroundColor: isSel ? '#fff7ed' : '#ffffff',
+                      marginBottom: 8,
+                    }}
+                  >
+                    <Text style={{ fontSize: 16, marginRight: 10 }}>{isSel ? '☑️' : '⬜'}</Text>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontSize: 13.5, fontWeight: '800', color: '#0f172a' }}>{j.title}</Text>
+                      <Text style={{ fontSize: 11.5, color: '#64748b', marginTop: 1 }}>
+                        {j.companyName || 'Company'} • Base Fee: {j.interviewCrackFee || j.trainingFee || '2,20,000'}
+                        {isSel && !offerFeeInput.trim() && extractOfferPercent(offerLabelInput) && computeOfferFromLabel(j.interviewCrackFee || j.trainingFee || '', offerLabelInput)
+                          ? ` → 🎁 ${computeOfferFromLabel(j.interviewCrackFee || j.trainingFee || '', offerLabelInput).formattedOfferFee}`
+                          : ''}
+                      </Text>
+                      {hasOffer && (
+                        <Text style={{ fontSize: 11.5, fontWeight: '800', color: getRemainingLabel(j.ficTrainingOfferEndDate) === 'Expired' ? '#dc2626' : '#15803d', marginTop: 2 }}>
+                          🎁 Offer: {j.ficTrainingOfferFee} ({j.ficTrainingOfferLabel || 'Special Offer'})
+                          {j.ficTrainingOfferEndDate ? ` • ⏳ ${getRemainingLabel(j.ficTrainingOfferEndDate)}` : ''}
+                        </Text>
+                      )}
+                    </View>
+                    {hasOffer && (
+                      <TouchableOpacity
+                        onPress={async () => {
+                          setSavingOffer(true);
+                          try {
+                            await jobService.updateFicTrainingOffersBulk({ jobIds: [j.id], offerEnabled: false });
+                            await loadData();
+                          } finally {
+                            setSavingOffer(false);
+                          }
+                        }}
+                        style={{ backgroundColor: '#fef2f2', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, borderWidth: 1, borderColor: '#fecaca' }}
+                      >
+                        <Text style={{ color: '#dc2626', fontSize: 11, fontWeight: '800' }}>Remove</Text>
+                      </TouchableOpacity>
+                    )}
+                  </TouchableOpacity>
+                );
+              })}
+              <View style={{ height: 24 }} />
+            </ScrollView>
+          </View>
+        </View>
       </Modal>
     </View>
   );

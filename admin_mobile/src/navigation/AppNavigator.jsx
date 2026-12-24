@@ -74,6 +74,7 @@ import AssetsScreen from '../screens/Common/AssetsScreen';
 import HrAttendanceSalaryScreen from '../screens/Common/HrAttendanceSalaryScreen';
 import OfficeExpensesScreen from '../screens/Common/OfficeExpensesScreen';
 import ItTeamAdminScreen from '../screens/Common/ItTeamAdminScreen';
+import ProjectsManagerScreen from '../screens/Common/ProjectsManagerScreen';
 import HrDailyReportScreen from '../screens/Common/HrDailyReportScreen';
 import MonthlyTargetsScreen from '../screens/Common/MonthlyTargetsScreen';
 import ItTeamDashboardScreen from '../screens/ItTeam/ItTeamDashboardScreen';
@@ -901,6 +902,11 @@ export default function AppNavigator() {
             title: 'Reports',
             content: <AdminReportsHubScreen currentUser={currentUser} initialTab="it" />,
           };
+        case 'projects':
+          return {
+            title: 'Projects 🚀',
+            content: <ProjectsManagerScreen currentUser={currentUser} userRole="admin" />,
+          };
         case 'hr_daily_reports':
           return {
             title: 'Reports',
@@ -926,9 +932,8 @@ export default function AppNavigator() {
 
     const currentScreen = getAdminScreenInfo();
 
-    // Menu list in exact user-specified order
+    // Menu list in exact user-specified order (Report & Projects sit side-by-side at the top)
     const navItems = [
-      { key: 'reports_hub', label: 'Report', icon: '📊' },
       { key: 'hr_attendance', label: 'Attendance', icon: '⏰' },
       { key: 'salary_hub', label: 'Salary', icon: '💰' },
       { key: 'all_employees', label: 'Employees', icon: '👥' },
@@ -1129,6 +1134,70 @@ export default function AppNavigator() {
 
               {/* Nav List with Live Counts & Website Pill Styling */}
               <ScrollView style={styles.drawerListScroll} showsVerticalScrollIndicator={false}>
+                {/* Top Split Row: Report | Projects */}
+                <View style={styles.drawerSplitRow}>
+                  <TouchableOpacity
+                    style={[
+                      styles.drawerSplitItem,
+                      ['reports_hub', 'hr_daily_reports', 'it_team_reports'].includes(adminTab) && styles.sidebarItemActive,
+                    ]}
+                    onPress={() => {
+                      setAdminReportsSubTab('hr');
+                      setAdminTab('reports_hub');
+                      setMenuOpen(false);
+                    }}
+                    activeOpacity={0.7}
+                  >
+                    <Text
+                      style={[
+                        styles.drawerSplitIcon,
+                        ['reports_hub', 'hr_daily_reports', 'it_team_reports'].includes(adminTab) && styles.sidebarItemIconActive,
+                      ]}
+                    >
+                      📊
+                    </Text>
+                    <Text
+                      style={[
+                        styles.drawerSplitLabel,
+                        ['reports_hub', 'hr_daily_reports', 'it_team_reports'].includes(adminTab) && styles.sidebarItemLabelActive,
+                      ]}
+                      numberOfLines={1}
+                    >
+                      Report
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[
+                      styles.drawerSplitItem,
+                      adminTab === 'projects' && styles.sidebarItemActive,
+                    ]}
+                    onPress={() => {
+                      setAdminTab('projects');
+                      setMenuOpen(false);
+                    }}
+                    activeOpacity={0.7}
+                  >
+                    <Text
+                      style={[
+                        styles.drawerSplitIcon,
+                        adminTab === 'projects' && styles.sidebarItemIconActive,
+                      ]}
+                    >
+                      🚀
+                    </Text>
+                    <Text
+                      style={[
+                        styles.drawerSplitLabel,
+                        adminTab === 'projects' && styles.sidebarItemLabelActive,
+                      ]}
+                      numberOfLines={1}
+                    >
+                      Projects
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
                 {navItems.map((item) => {
                   const isSelected =
                     adminTab === item.key ||
@@ -2113,6 +2182,37 @@ const styles = StyleSheet.create({
   },
   sidebarItemActive: {
     backgroundColor: '#2563eb', // exact vibrant blue pill from web portal in Image 1
+    borderColor: '#2563eb',
+  },
+  drawerSplitRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginHorizontal: 10,
+    marginTop: 2,
+    marginBottom: 6,
+    gap: 8,
+  },
+  drawerSplitItem: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 10,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    backgroundColor: 'rgba(30, 41, 59, 0.45)',
+    borderWidth: 1,
+    borderColor: 'rgba(148, 163, 184, 0.16)',
+  },
+  drawerSplitIcon: {
+    fontSize: 15,
+    color: '#94a3b8',
+    marginRight: 6,
+  },
+  drawerSplitLabel: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: '#cbd5e1',
   },
   sidebarItemIcon: {
     fontSize: 16,

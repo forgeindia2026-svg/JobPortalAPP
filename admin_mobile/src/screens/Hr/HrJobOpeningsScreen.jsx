@@ -519,9 +519,20 @@ export default function HrJobOpeningsScreen({ currentUser, initialTab = 'banking
                                   >
                                     <Text style={{ color: '#ffffff', fontSize: 12, fontWeight: '700' }}>
                                       • {roleJob.title}
-                                      {(roleJob.interviewCrackFee || roleJob.trainingFee)
-                                        ? ` (${roleJob.interviewCrackFee || roleJob.trainingFee})`
-                                        : ''}
+                                      {(() => {
+                                        const endD = String(roleJob.ficTrainingOfferEndDate || '').trim();
+                                        const istN = new Date(Date.now() + 330 * 60 * 1000);
+                                        const tStr = `${istN.getUTCFullYear()}-${String(istN.getUTCMonth() + 1).padStart(2, '0')}-${String(istN.getUTCDate()).padStart(2, '0')}`;
+                                        const daysLeft = endD ? Math.round((Date.parse(`${endD}T00:00:00+05:30`) - Date.parse(`${tStr}T00:00:00+05:30`)) / 86400000) : null;
+                                        const offerValid = Boolean(roleJob.ficTrainingOfferEnabled && roleJob.ficTrainingOfferFee && (daysLeft === null || isNaN(daysLeft) || daysLeft >= 0));
+                                        if (offerValid) {
+                                          const rem = daysLeft !== null && !isNaN(daysLeft) ? ` • ${daysLeft === 0 ? 'Ends Today' : `${daysLeft}d left`}` : '';
+                                          return ` (🎁 Offer: ${roleJob.ficTrainingOfferFee}${rem})`;
+                                        }
+                                        return (roleJob.interviewCrackFee || roleJob.trainingFee)
+                                          ? ` (${roleJob.interviewCrackFee || roleJob.trainingFee})`
+                                          : '';
+                                      })()}
                                     </Text>
                                     <View style={{ flexDirection: 'row', gap: 6 }}>
                                       <TouchableOpacity

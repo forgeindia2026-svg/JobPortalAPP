@@ -24,6 +24,7 @@ import AssetsScreen from '../Common/AssetsScreen';
 import HrAttendanceSalaryScreen from '../Common/HrAttendanceSalaryScreen';
 import OfficeExpensesScreen from '../Common/OfficeExpensesScreen';
 import ItTeamAdminScreen from '../Common/ItTeamAdminScreen';
+import ProjectsManagerScreen from '../Common/ProjectsManagerScreen';
 import HrDailyReportScreen from '../Common/HrDailyReportScreen';
 import QuickAttendanceBar from '../../components/common/QuickAttendanceBar';
 import UnlockPendingBanner from '../../components/common/UnlockPendingBanner';
@@ -520,6 +521,7 @@ export default function BranchManagerDashboardScreen({ currentUser, onLogout }) 
                 { key: 'hr_daily_reports', icon: '📊', label: 'HR Reports 📊' },
                 { key: 'interviews', icon: '📅', label: `Interviews (${interviewsList.length})` },
                 { key: 'it_projects', icon: '💻', label: 'IT Team & Projects' },
+                { key: 'projects', icon: '🚀', label: 'Projects 🚀' },
                 { key: 'bank_proofs', icon: '💳', label: 'FIC Bank Proofs' },
                 { key: 'incentives', icon: '🎁', label: 'Incentives & Payouts' },
                 { key: 'offers_targets', icon: '🔥', label: 'Offers & Targets' },
@@ -581,6 +583,7 @@ export default function BranchManagerDashboardScreen({ currentUser, onLogout }) 
             { key: 'tls', label: `👔 Team Leaders (${tls.length})` },
             { key: 'hrs', label: `👥 Branch HRs (${hrs.length})` },
             { key: 'it_projects', label: '💻 IT Team' },
+            { key: 'projects', label: '🚀 Projects' },
             { key: 'bank_proofs', label: '💳 Bank Proofs' },
             { key: 'ads', label: adSuggestions.length > 0 ? `📢 Branch Ads (${adSuggestions.length} New)` : '📢 Branch Ads' },
             { key: 'assets', label: '📦 Assets' },
@@ -632,6 +635,12 @@ export default function BranchManagerDashboardScreen({ currentUser, onLogout }) 
           currentUser={currentUser}
           userRole="branch_manager"
           branch={currentUser?.branch || cleanManagerBranch}
+        />
+      ) : activeTab === 'projects' ? (
+        <ProjectsManagerScreen
+          currentUser={currentUser}
+          userRole="branch_manager"
+          lockedBranch={currentUser?.branch || cleanManagerBranch}
         />
       ) : activeTab === 'hr_daily_reports' ? (
         <HrDailyReportScreen
@@ -2069,7 +2078,11 @@ export default function BranchManagerDashboardScreen({ currentUser, onLogout }) 
                 'CRM Applied',
                 'CRM Not Applied',
                 'L1 Finished',
+                'L1 Result Waiting',
+                'L1 Reject',
                 'L2 Finished',
+                'L2 Result Waiting',
+                'L2 Reject',
                 'Enrollment Waiting',
                 'Enrollment',
                 'Selected',

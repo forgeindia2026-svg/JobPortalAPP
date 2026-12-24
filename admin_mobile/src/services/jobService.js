@@ -20,6 +20,18 @@ export const jobService = {
     const response = await apiClient.delete(`/api/jobs/${id}`);
     return response.data;
   },
+
+  async updateFicTrainingOffersBulk({ jobIds, offerEnabled, offerFee, offerLabel, offerEndDate, discountPercent = null }) {
+    const response = await apiClient.put('/api/jobs/fic-training-offers/bulk', {
+      jobIds,
+      offerEnabled,
+      offerFee,
+      offerLabel,
+      offerEndDate,
+      discountPercent,
+    });
+    return response.data;
+  },
 };
 
 export default jobService;

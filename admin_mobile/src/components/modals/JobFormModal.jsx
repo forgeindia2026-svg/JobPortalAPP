@@ -11,6 +11,12 @@ import {
 } from 'react-native';
 import { theme } from '../../styles/theme';
 import jobService from '../../services/jobService';
+import {
+  computeOfferFromLabel,
+  computeDiscountSummary,
+  extractOfferPercent,
+  parseFeeAmount,
+} from '../../utils/ficOfferHelper';
 
 export default function JobFormModal({
   visible,
@@ -32,6 +38,8 @@ export default function JobFormModal({
   const [salary, setSalary] = useState('');
   const [salarySubtext, setSalarySubtext] = useState('');
   const [locationSubtext, setLocationSubtext] = useState('');
+  const [bondPeriod, setBondPeriod] = useState('');
+  const [originalsRequired, setOriginalsRequired] = useState('');
 
   // Training fields
   const [hasTraining, setHasTraining] = useState('Yes');
@@ -43,8 +51,12 @@ export default function JobFormModal({
   const [feeRefundType, setFeeRefundType] = useState('100% Refundable');
   const [feeRefundDetails, setFeeRefundDetails] = useState('');
 
-  // Interview Crack Fee
+  // Interview Crack Fee & Offer
   const [interviewCrackFee, setInterviewCrackFee] = useState('');
+  const [ficTrainingOfferEnabled, setFicTrainingOfferEnabled] = useState(false);
+  const [ficTrainingOfferFee, setFicTrainingOfferFee] = useState('');
+  const [ficTrainingOfferLabel, setFicTrainingOfferLabel] = useState('');
+  const [ficTrainingOfferEndDate, setFicTrainingOfferEndDate] = useState('');
   const [interviewFeeStage, setInterviewFeeStage] = useState('After Clearing Interview');
   const [interviewFeeDetails, setInterviewFeeDetails] = useState('');
 
@@ -78,6 +90,8 @@ export default function JobFormModal({
         setSalary(jobToEdit.salary || '');
         setSalarySubtext(jobToEdit.salarySubtext || '');
         setLocationSubtext(jobToEdit.locationSubtext || '');
+        setBondPeriod(jobToEdit.bondPeriod || '');
+        setOriginalsRequired(jobToEdit.originalsRequired || '');
 
         setHasTraining(jobToEdit.hasTraining !== undefined ? jobToEdit.hasTraining : 'Yes');
         setTrainingTitle(jobToEdit.trainingTitle || '');
@@ -89,6 +103,10 @@ export default function JobFormModal({
         setFeeRefundDetails(jobToEdit.feeRefundDetails || '');
 
         setInterviewCrackFee(jobToEdit.interviewCrackFee || '');
+        setFicTrainingOfferEnabled(Boolean(jobToEdit.ficTrainingOfferEnabled));
+        setFicTrainingOfferFee(jobToEdit.ficTrainingOfferFee || '');
+        setFicTrainingOfferLabel(jobToEdit.ficTrainingOfferLabel || '');
+        setFicTrainingOfferEndDate(jobToEdit.ficTrainingOfferEndDate || '');
         setInterviewFeeStage(jobToEdit.interviewFeeStage || 'After Clearing Interview');
         setInterviewFeeDetails(jobToEdit.interviewFeeDetails || '');
 
@@ -120,6 +138,8 @@ export default function JobFormModal({
         setSalary('');
         setSalarySubtext('');
         setLocationSubtext('');
+        setBondPeriod('');
+        setOriginalsRequired('');
         setHasTraining('Yes');
         setTrainingTitle('');
         setTrainingSubtext('');
@@ -129,6 +149,10 @@ export default function JobFormModal({
         setFeeRefundType('100% Refundable');
         setFeeRefundDetails('');
         setInterviewCrackFee('');
+        setFicTrainingOfferEnabled(false);
+        setFicTrainingOfferFee('');
+        setFicTrainingOfferLabel('');
+        setFicTrainingOfferEndDate('');
         setInterviewFeeStage('After Clearing Interview');
         setInterviewFeeDetails('');
         setTrainingPhases([{ duration: '', mode: '', stipend: '' }]);
@@ -225,6 +249,8 @@ export default function JobFormModal({
         salary,
         salarySubtext,
         locationSubtext,
+        bondPeriod,
+        originalsRequired,
         trainingPeriod: formattedTrainingPeriod,
         trainingFee,
         feeRefundType,
@@ -234,6 +260,10 @@ export default function JobFormModal({
         stipendTitle,
         stipendSubtext,
         interviewCrackFee,
+        ficTrainingOfferEnabled,
+        ficTrainingOfferFee: ficTrainingOfferEnabled ? ficTrainingOfferFee.trim() : '',
+        ficTrainingOfferLabel: ficTrainingOfferEnabled ? (ficTrainingOfferLabel.trim() || 'Special Offer') : '',
+        ficTrainingOfferEndDate: ficTrainingOfferEnabled ? ficTrainingOfferEndDate.trim() : '',
         interviewFeeStage,
         interviewFeeDetails,
         trainingPhases: validPhases,
@@ -532,6 +562,156 @@ export default function JobFormModal({
                       onChangeText={setFeeRefundType}
                     />
                   </View>
+                </View>
+                <View style={[styles.row, { marginTop: 8 }]}>
+                  <View style={[styles.col, { marginRight: 8 }]}>
+                    <Text style={styles.label}>Agreement / Bond</Text>
+                    <TextInput
+                      style={styles.input}
+                      placeholder="e.g. 3 Years Agreement"
+                      placeholderTextColor="#94a3b8"
+                      value={bondPeriod}
+                      onChangeText={setBondPeriod}
+                    />
+                  </View>
+                  <View style={styles.col}>
+                    <Text style={styles.label}>Originals Note</Text>
+                    <TextInput
+                      style={styles.input}
+                      placeholder="Originals + 2 Cheque"
+                      placeholderTextColor="#94a3b8"
+                      value={originalsRequired}
+                      onChangeText={setOriginalsRequired}
+                    />
+                  </View>
+                </View>
+
+                <View style={{ marginTop: 8 }}>
+                  <Text style={styles.label}>FIC Training Cost (100% Placement Flow)</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="e.g. 2,20,000"
+                    placeholderTextColor="#94a3b8"
+                    value={interviewCrackFee}
+                    onChangeText={(nextBase) => {
+                      setInterviewCrackFee(nextBase);
+                      if (ficTrainingOfferEnabled && extractOfferPercent(ficTrainingOfferLabel)) {
+                        const calc = computeOfferFromLabel(nextBase, ficTrainingOfferLabel);
+                        if (calc) setFicTrainingOfferFee(calc.formattedOfferFee);
+                      }
+                    }}
+                  />
+                </View>
+
+                <View style={{ backgroundColor: '#fff7ed', borderWidth: 1, borderColor: '#fdba74', borderRadius: 10, padding: 10, marginTop: 6 }}>
+                  <TouchableOpacity
+                    onPress={() => {
+                      setFicTrainingOfferEnabled((v) => {
+                        const next = !v;
+                        if (next && ficTrainingOfferLabel) {
+                          const calc = computeOfferFromLabel(interviewCrackFee, ficTrainingOfferLabel);
+                          if (calc) setFicTrainingOfferFee(calc.formattedOfferFee);
+                        }
+                        return next;
+                      });
+                    }}
+                    activeOpacity={0.8}
+                    style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
+                  >
+                    <Text style={{ fontSize: 12.5, fontWeight: '800', color: '#9a3412', flex: 1 }}>
+                      🎁 FIC Banking Training Fee Offer
+                    </Text>
+                    <View style={{ backgroundColor: ficTrainingOfferEnabled ? '#ea580c' : '#e2e8f0', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12 }}>
+                      <Text style={{ fontSize: 11, fontWeight: '800', color: ficTrainingOfferEnabled ? '#fff' : '#475569' }}>
+                        {ficTrainingOfferEnabled ? 'ON ✓' : 'OFF'}
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                  {ficTrainingOfferEnabled && (
+                    <View style={{ marginTop: 8 }}>
+                      <View style={styles.row}>
+                        <View style={[styles.col, { marginRight: 8 }]}>
+                          <Text style={[styles.label, { color: '#9a3412' }]}>Offer Price *</Text>
+                          <TextInput
+                            style={styles.input}
+                            placeholder="e.g. 1,50,000"
+                            placeholderTextColor="#94a3b8"
+                            value={ficTrainingOfferFee}
+                            onChangeText={(nextFee) => {
+                              setFicTrainingOfferFee(nextFee);
+                              const baseNum = parseFeeAmount(interviewCrackFee);
+                              const offerNum = parseFeeAmount(nextFee);
+                              if (baseNum > 0 && offerNum >= 500 && offerNum < baseNum) {
+                                const summary = computeDiscountSummary(interviewCrackFee, nextFee);
+                                const lblTrim = String(ficTrainingOfferLabel || '').trim();
+                                const isAutoLbl = !lblTrim || /^\d+(?:\.\d+)?%(\s*off)?$/i.test(lblTrim) || /^\d+(?:\.\d+)?$/.test(lblTrim);
+                                if (summary && summary.suggestedBadge && isAutoLbl) {
+                                  setFicTrainingOfferLabel(summary.suggestedBadge);
+                                }
+                              }
+                            }}
+                          />
+                        </View>
+                        <View style={styles.col}>
+                          <Text style={[styles.label, { color: '#9a3412' }]}>Offer Tag / %</Text>
+                          <TextInput
+                            style={styles.input}
+                            placeholder="20% or Special Offer"
+                            placeholderTextColor="#94a3b8"
+                            value={ficTrainingOfferLabel}
+                            onChangeText={(nextLabel) => {
+                              setFicTrainingOfferLabel(nextLabel);
+                              const calc = computeOfferFromLabel(interviewCrackFee, nextLabel);
+                              if (calc) setFicTrainingOfferFee(calc.formattedOfferFee);
+                            }}
+                          />
+                        </View>
+                      </View>
+                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginTop: 6 }}>
+                        {['10% OFF', '15% OFF', '20% OFF', '25% OFF', '30% OFF', '50% OFF'].map((preset) => (
+                          <TouchableOpacity
+                            key={preset}
+                            onPress={() => {
+                              setFicTrainingOfferLabel(preset);
+                              const calc = computeOfferFromLabel(interviewCrackFee, preset);
+                              if (calc) setFicTrainingOfferFee(calc.formattedOfferFee);
+                            }}
+                            style={{
+                              backgroundColor: ficTrainingOfferLabel === preset ? '#ea580c' : '#ffffff',
+                              borderWidth: 1,
+                              borderColor: '#fdba74',
+                              paddingHorizontal: 8,
+                              paddingVertical: 4,
+                              borderRadius: 12,
+                            }}
+                          >
+                            <Text style={{ fontSize: 10.5, fontWeight: '800', color: ficTrainingOfferLabel === preset ? '#fff' : '#9a3412' }}>
+                              {preset}
+                            </Text>
+                          </TouchableOpacity>
+                        ))}
+                      </View>
+                      {(() => {
+                        const summary = computeDiscountSummary(interviewCrackFee, ficTrainingOfferFee);
+                        if (!summary) return null;
+                        return (
+                          <View style={{ marginTop: 6, backgroundColor: '#ecfdf5', borderWidth: 1, borderColor: '#a7f3d0', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 5 }}>
+                            <Text style={{ fontSize: 11, fontWeight: '800', color: '#065f46' }}>
+                              ✅ ₹{summary.baseNum.toLocaleString('en-IN')} − {summary.pct}% = ₹{summary.offerNum.toLocaleString('en-IN')} (Save ₹{summary.savingsNum.toLocaleString('en-IN')})
+                            </Text>
+                          </View>
+                        );
+                      })()}
+                      <Text style={[styles.label, { color: '#9a3412', marginTop: 6 }]}>⏳ Offer Valid Till (YYYY-MM-DD)</Text>
+                      <TextInput
+                        style={styles.input}
+                        placeholder="e.g. 2026-12-31"
+                        placeholderTextColor="#94a3b8"
+                        value={ficTrainingOfferEndDate}
+                        onChangeText={setFicTrainingOfferEndDate}
+                      />
+                    </View>
+                  )}
                 </View>
               </View>
             )}

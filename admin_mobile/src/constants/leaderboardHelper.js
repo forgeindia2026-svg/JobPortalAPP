@@ -17,7 +17,11 @@ export const DOCUMENT_STAGE_STATUSES = [
   'CRM Applied',
   'CRM Not Applied',
   'L1 Finished',
+  'L1 Result Waiting',
+  'L1 Reject',
   'L2 Finished',
+  'L2 Result Waiting',
+  'L2 Reject',
   'Enrollment Waiting',
 ];
 
@@ -31,8 +35,14 @@ export const CANONICAL_DOCUMENT_STATUSES = [
   'crm not applied',
   'l1 finished',
   'l1 fininshed',
+  'l1 result waiting',
+  'l1 reject',
+  'l1 rejected',
   'l2 finished',
   'l2 fininshed',
+  'l2 result waiting',
+  'l2 reject',
+  'l2 rejected',
   'enrollment waiting',
   'enrollement waiting',
 ];
@@ -42,7 +52,9 @@ export function matchesDocumentStage(status, stage) {
   const t = String(stage || '').toLowerCase().trim();
   if (!s || !t) return false;
   if (t === 'l1 finished' || t === 'l1 fininshed') return s === 'l1 finished' || s === 'l1 fininshed';
+  if (t === 'l1 reject' || t === 'l1 rejected') return s === 'l1 reject' || s === 'l1 rejected';
   if (t === 'l2 finished' || t === 'l2 fininshed') return s === 'l2 finished' || s === 'l2 fininshed';
+  if (t === 'l2 reject' || t === 'l2 rejected') return s === 'l2 reject' || s === 'l2 rejected';
   if (t === 'enrollment waiting' || t === 'enrollement waiting') return s === 'enrollment waiting' || s === 'enrollement waiting';
   return s === t;
 }
@@ -50,6 +62,9 @@ export function matchesDocumentStage(status, stage) {
 export function isApplicationDocumentSubmitted(app, interviews = []) {
   if (!app) return false;
   const s = String(app.status || '').toLowerCase().trim();
+  if (CANONICAL_DOCUMENT_STATUSES.includes(s) || s.includes('document')) {
+    return true;
+  }
   const TERMINAL = [
     'rejected', 'not interested', 'cancelled', 'loan process dropped',
     'training dropped', 'selected', 'closed', 'joined', 'joined manipal',
@@ -57,9 +72,6 @@ export function isApplicationDocumentSubmitted(app, interviews = []) {
   ];
   if (TERMINAL.includes(s) || s.includes('reject') || s.includes('drop') || s.includes('select') || s.includes('close') || s.includes('join')) {
     return false;
-  }
-  if (CANONICAL_DOCUMENT_STATUSES.includes(s) || s.includes('document')) {
-    return true;
   }
   if (Array.isArray(interviews) && interviews.length > 0) {
     return interviews.some((int) =>

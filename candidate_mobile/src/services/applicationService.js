@@ -1,4 +1,4 @@
-﻿import api from './api';
+import api from './api';
 import { API_CONFIG } from '../constants/config';
 import { getReferralCode } from './referralService';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -48,17 +48,39 @@ export const submitApplication = async (jobId, applicationData) => {
 export const fetchCandidateApplications = async (identifier) => {
   try {
     if (!identifier) return [];
-    const cleanNum = String(identifier).replace(/\D/g, '');
-    const isMobile = cleanNum.length >= 10;
-    const url = isMobile
-      ? `${API_CONFIG.ENDPOINTS.APPLICATIONS}?mobile=${cleanNum}`
-      : `${API_CONFIG.ENDPOINTS.APPLICATIONS}?candidateId=${identifier}`;
-
-    const response = await api.get(url);
+    const cleanNum = String(identifier).replace(/\D/g, '').slice(-10);
+    if (cleanNum.length >= 10) {
+      const response = await api.get(`${API_CONFIG.ENDPOINTS.APPLICATIONS}/track?mobile=${cleanNum}`);
+      return Array.isArray(response.data?.applications) ? response.data.applications : [];
+    }
+    const response = await api.get(`${API_CONFIG.ENDPOINTS.APPLICATIONS}?candidateId=${identifier}`);
     return Array.isArray(response.data) ? response.data : [];
   } catch (error) {
     console.error('Error fetching candidate applications:', error);
     return [];
+  }
+};
+
+export const sendCallRequest = async (applicationId, note = 'Requested a callback from Candidate Mobile App') => {
+  try {
+    if (!applicationId) {
+      return { success: false, error: 'Missing application reference' };
+    }
+    const response = await api.post(
+      `${API_CONFIG.ENDPOINTS.APPLICATIONS}/${encodeURIComponent(applicationId)}/call-request`,
+      { note }
+    );
+    return {
+      success: true,
+      alreadyPending: Boolean(response.data?.alreadyPending),
+      message: response.data?.message || 'Call Request sent! Your HR has been notified.',
+      callRequest: response.data?.callRequest || null,
+    };
+  } catch (error) {
+    return {
+      success: false,
+      error: error.response?.data?.error || 'Unable to send call request right now.',
+    };
   }
 };
 

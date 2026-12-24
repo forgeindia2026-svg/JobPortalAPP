@@ -13,6 +13,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { fetchJobById } from '../../services/jobService';
 import { ApplyModal } from '../../components/ApplyModal';
+import ElevateSmartBankersView from '../../components/ElevateSmartBankersView';
 
 const BANK_LOGOS = {
   axis: require('../../assets/images/logos/axis_bank.png'),
@@ -153,6 +154,9 @@ export const JobDetailsScreen = ({ route, navigation }) => {
   const isCourse = itCategory === 'Course';
   const isInternship = itCategory === 'Internship';
   const isPlacement = itCategory === 'Placement';
+  const isElevateSmartProgram =
+    job?.id === 'job_idfc_elevate_smart_bankers' ||
+    /elevate\s*smart\s*bankers/i.test(`${job?.programName || ''} ${job?.title || ''}`);
 
   // Process list for process switcher
   const processList =
@@ -490,6 +494,10 @@ export const JobDetailsScreen = ({ route, navigation }) => {
           </View>
         )}
 
+        {isElevateSmartProgram ? (
+          <ElevateSmartBankersView job={job} />
+        ) : (
+          <>
         {/* Infographic Poster Card (Matching Website Infographic Grid) */}
         <View style={styles.programCard}>
           {activeProgramName ? (
@@ -797,6 +805,38 @@ export const JobDetailsScreen = ({ route, navigation }) => {
           </View>
         )}
 
+        {/* About Company & Gallery Photos */}
+        {Boolean(job.companyDescription || (Array.isArray(job.companyGallery) && job.companyGallery.length > 0)) && (
+          <View style={styles.sectionContainer}>
+            <Text style={[styles.sectionHeading, { color: '#881337' }]}>
+              About {activeCompany}
+            </Text>
+            {job.companyDescription ? (
+              <Text style={[styles.overviewText, { marginBottom: 12 }]}>
+                {job.companyDescription}
+              </Text>
+            ) : null}
+            {Array.isArray(job.companyGallery) && job.companyGallery.length > 0 && (
+              <View style={styles.galleryGrid}>
+                {job.companyGallery.filter(p => p && p.url).map((photo, idx) => (
+                  <View key={idx} style={styles.galleryCard}>
+                    <Image
+                      source={{ uri: photo.url }}
+                      style={styles.galleryImage}
+                      resizeMode="cover"
+                    />
+                    {photo.caption ? (
+                      <Text style={styles.galleryCaption}>{photo.caption}</Text>
+                    ) : null}
+                  </View>
+                ))}
+              </View>
+            )}
+          </View>
+        )}
+          </>
+        )}
+
         {/* Bottom Floating Apply Now Button or Hold On Banner */}
         {isHoldOn ? (
           <TouchableOpacity
@@ -846,6 +886,7 @@ export const JobDetailsScreen = ({ route, navigation }) => {
           companyName: activeCompany,
           location: activeLocation,
           salary: activeSalary,
+          isFicFlow: Boolean(isFicFlow || routeJob?.isFicFlow),
         }}
         onSuccess={(applicationId) => {
           navigation.navigate('ApplicationSuccess', {
@@ -1596,5 +1637,31 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 16,
     fontWeight: '800',
+  },
+  galleryGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  galleryCard: {
+    width: '48%',
+    marginBottom: 10,
+  },
+  galleryImage: {
+    width: '100%',
+    height: 105,
+    borderRadius: 8,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  galleryCaption: {
+    fontSize: 11,
+    color: '#1E293B',
+    fontWeight: '600',
+    textAlign: 'center',
+    marginTop: 5,
+    lineHeight: 15,
   },
 });

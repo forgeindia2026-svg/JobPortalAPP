@@ -80,10 +80,26 @@ export const ApplyScreen = ({ route, navigation }) => {
       (job?.description || '').toLowerCase().includes('casa')
     );
 
-  const isFicFlow = Boolean(job?.isFicFlow) && !isInternship;
+  const isFicHrFreeWfh = job?.id === 'job_fic_hr_wfh';
+  const isFicHr69Job = !isFicHrFreeWfh && Boolean(
+    job?.id === 'job_fic_hr_wfo' ||
+    job?.id === 'job_1797957069908'
+  );
+  const isFicHrCompany = Boolean(
+    job?.companyId === 'comp_fic_hr' ||
+    /fic\s*(hr\s*)?hiring/i.test(String(job?.companyName || job?.company || '')) ||
+    /fic\s*hr\s*executive/i.test(String(job?.title || ''))
+  );
+  const isFicFlow = !isFicHrFreeWfh && !isFicHr69Job && !isFicHrCompany && Boolean(job?.isFicFlow) && !isInternship;
 
-  // 1. CASA Process: 149, 2. FIC Training 100% Placement flow: 1499, 3. Free Internship Roles & regular jobs (including Suryoday): 49
-  const feeAmount = isSuryoday ? 49 : (isCasaProcess ? 149 : (isFicFlow ? 1499 : 49));
+  // 1. FIc Hiring WFO & BDM: 69, 2. FIC Training 100% Placement / IT Paid flow: 1499, 3. CASA Process: 149, 4. Regular/Free Internship jobs: 49
+  const feeAmount = isFicHrFreeWfh
+    ? 0
+    : (isFicHr69Job
+      ? 69
+      : (isFicFlow
+        ? 1499
+        : (isSuryoday ? 49 : (isCasaProcess ? 149 : 49))));
 
   // Step 1: Validate, save "Payment Pending" record to database, and move to payment step
   const handleProceedToPayment = async () => {
@@ -142,6 +158,7 @@ export const ApplyScreen = ({ route, navigation }) => {
         candidateExperience: experience.trim(),
         status: 'Payment Pending',
         paymentAmount: feeAmount,
+        isFicFlow: Boolean(isFicFlow),
         paymentId: null,
         referredBy: activeReferral || null,
         candidateDetails: {
@@ -380,6 +397,7 @@ export const ApplyScreen = ({ route, navigation }) => {
       status: 'Applied',
       paymentId: finalPaymentId,
       paymentAmount: feeAmount,
+      isFicFlow: Boolean(isFicFlow),
       referredBy: activeReferral || (await getReferralCode()) || null,
       candidateDetails: {
         userId: 'usr_guest',

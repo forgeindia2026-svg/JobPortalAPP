@@ -36,6 +36,14 @@ export const ApplicationSuccessScreen = ({ route, navigation }) => {
         )}
 
         <TouchableOpacity
+          style={[styles.homeBtn, { backgroundColor: '#F59E0B', marginBottom: 10 }]}
+          onPress={() => navigation.navigate('CandidateDashboard')}
+          activeOpacity={0.85}
+        >
+          <Text style={styles.homeBtnText}>📋 Check Application Status</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
           style={styles.homeBtn}
           onPress={() => navigation.popToTop()}
           activeOpacity={0.8}
